@@ -126,7 +126,9 @@ jobs:
       - name: Verify the packaged licenses
         shell: bash
         run: |
-          resources=$(ls -d dist/*-unpacked/resources dist/mac*/Plyhouse.app/Contents/Resources 2>/dev/null)
+          shopt -s nullglob
+          found=(dist/*-unpacked/resources dist/mac*/Plyhouse.app/Contents/Resources)
+          resources=${found[0]}
           cmp LICENSE "$resources/LICENSE.txt"
           cmp resources/engines/regicide/*/LICENSE.txt "$resources/engine/regicide/LICENSE.txt"
           cmp node_modules/stockfish/Copying.txt "$resources/engine/Copying.txt"
