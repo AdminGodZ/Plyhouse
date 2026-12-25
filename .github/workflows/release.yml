@@ -1,8 +1,9 @@
 name: Release
 
-# Builds the downloads for Windows, Linux and macOS, installs each one on a clean machine and uses the
-# app there (scripts/test-package.ts). A tag such as v1.0.0 then publishes them as a GitHub release.
-# Without a tag, by hand or on a pull request that touches the packaging, it stops after the tests.
+# Builds the downloads for Windows, Linux and macOS, installs each one and uses the app
+# (scripts/test-package.ts), on a clean machine except for Apple silicon. A tag such as v1.0.0 then
+# publishes them as a GitHub release. Without a tag, by hand or on a pull request that touches the
+# packaging, it stops after the tests.
 on:
   push:
     tags: ['v*']
@@ -38,8 +39,9 @@ jobs:
             # (Ubuntu 22.04, Debian 12 and newer).
             os: ubuntu-22.04
             target: --linux AppImage deb
-          # GitHub often has no macos-26 machine with Apple silicon free. This one needs a newer
-          # Xcode than its default, for C++26 #embed.
+          # GitHub often has no machine with Apple silicon free, least of all macos-26. So this one
+          # also tests its download, instead of waiting for a second machine. It needs a newer Xcode
+          # than its default, for C++26 #embed.
           - name: macOS (Apple silicon)
             os: macos-15
             xcode: /Applications/Xcode_26.3.app
@@ -131,6 +133,15 @@ jobs:
               echo "$bin needs $newest, newer than glibc 2.35"; exit 1
             fi
           done
+      - name: Check that the Mac engine needs only what macOS brings along
+        if: runner.os == 'macOS'
+        run: |
+          for bin in resources/engines/regicide/darwin-*/regicide; do
+            otool -L "$bin"
+            if otool -L "$bin" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+              echo "$bin depends on a library that is not part of macOS"; exit 1
+            fi
+          done
       # Making a .dmg sometimes hangs on GitHub's Macs, and works on the next try.
       - name: Package
         id: package
@@ -170,6 +181,22 @@ jobs:
             dist/*.AppImage
             dist/*.deb
             dist/*.dmg
+      - name: Install (Apple silicon)
+        if: matrix.os == 'macos-15'
+        run: &install-mac |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" dist/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/Plyhouse.app" /Applications/
+          codesign --verify --deep --strict --verbose=2 /Applications/Plyhouse.app
+          echo "PLYHOUSE=/Applications/Plyhouse.app/Contents/MacOS/Plyhouse" >> "$GITHUB_ENV"
+      - name: Use the app (Apple silicon)
+        if: matrix.os == 'macos-15'
+        run: node --import tsx scripts/test-package.ts "$PLYHOUSE" screenshots
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.os == 'macos-15'
+        with:
+          name: screenshots-macos-15
+          path: screenshots
+          retention-days: 7
 
   test:
     name: Test on ${{ matrix.name }}
@@ -183,7 +210,6 @@ jobs:
           - { name: Windows, os: windows-2025, package: windows-2022 }
           - { name: Ubuntu (deb), os: ubuntu-24.04, package: ubuntu-22.04, file: deb }
           - { name: Ubuntu (AppImage), os: ubuntu-24.04, package: ubuntu-22.04, file: AppImage }
-          - { name: macOS (Apple silicon), os: macos-15, package: macos-15 }
           - { name: macOS (Intel), os: macos-15-intel, package: macos-26-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -208,11 +234,7 @@ jobs:
           echo "PLYHOUSE=$(cygpath -m "$LOCALAPPDATA")/Programs/plyhouse/plyhouse.exe" >> "$GITHUB_ENV"
       - name: Install (macOS)
         if: runner.os == 'macOS'
-        run: |
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" dist/*.dmg
-          cp -R "$RUNNER_TEMP/dmg/Plyhouse.app" /Applications/
-          codesign --verify --deep --strict --verbose=2 /Applications/Plyhouse.app
-          echo "PLYHOUSE=/Applications/Plyhouse.app/Contents/MacOS/Plyhouse" >> "$GITHUB_ENV"
+        run: *install-mac
       # As on a fresh Ubuntu desktop: no libfuse2, and AppArmor restricts Chromium's sandbox.
       - name: Install (Linux)
         if: runner.os == 'Linux'

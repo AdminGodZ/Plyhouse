@@ -55,13 +55,23 @@ async function paste(page: Page, text: string): Promise<void> {
   }, text)
 }
 
-async function study(page: Page, text: string, move: string, engine: RegExp): Promise<void> {
+/** `next` starts the engine's line after `move`, so an earlier position's analysis doesn't count. */
+async function study(
+  page: Page,
+  text: string,
+  move: string,
+  next: string,
+  engine: RegExp
+): Promise<void> {
   await paste(page, text)
   await page.getByRole('button', { name: move }).click()
   const started = Date.now()
   const analysis = page.getByRole('region', { name: 'Engine analysis' })
   await analysis.getByText(engine).waitFor({ timeout: MINUTE })
-  await analysis.getByText(/depth (1[4-9]|[2-9]\d)/).waitFor({ timeout: 2 * MINUTE })
+  await analysis
+    .filter({ hasText: next })
+    .getByText(/depth (1[4-9]|[2-9]\d)/)
+    .waitFor({ timeout: 2 * MINUTE })
   console.log(`  depth 14 after ${((Date.now() - started) / 1000).toFixed(1)} s`)
   console.log(`  analysis: ${(await analysis.innerText()).replace(/\s+/g, ' ').slice(0, 160)}`)
   const review = page.getByRole('region', { name: 'Game review' })
@@ -85,13 +95,13 @@ async function main(): Promise<void> {
   await page.screenshot({ path: join(screenshots, 'home.png') })
 
   console.log('Chess')
-  await study(page, CHESS, 'Go to 3 white Qh5', /Stockfish 19 Full/)
+  await study(page, CHESS, 'Go to 3 white Qh5', '3… ', /Stockfish 19 Full/)
   await page.screenshot({ path: join(screenshots, 'chess.png') })
   await page.getByRole('button', { name: 'Plyhouse home' }).click()
 
   console.log('Checkers')
   // Regicide plays the first moves from its opening book, without a search.
-  await study(page, CHECKERS, 'Go to 8 white 26-22', /Regicide/)
+  await study(page, CHECKERS, 'Go to 8 white 26-22', '9. ', /Regicide/)
   await page.screenshot({ path: join(screenshots, 'checkers.png') })
   await page.getByRole('button', { name: 'Plyhouse home' }).click()
   await page.getByRole('main', { name: 'Home' }).waitFor()
