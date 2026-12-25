@@ -28,6 +28,7 @@ const MINUTE = 60_000
 const [executable, folder = 'package-test'] = process.argv.slice(2)
 if (!executable) throw new Error('Name the installed Plyhouse executable.')
 const screenshots = resolve(folder)
+let running: { app: ElectronApplication; page: Page } | undefined
 const library = mkdtempSync(join(tmpdir(), 'plyhouse-package-'))
 const { version } = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version: string }
 
@@ -38,6 +39,7 @@ async function open(): Promise<{ app: ElectronApplication; page: Page; errors: s
     timeout: 2 * MINUTE
   })
   const page = await app.firstWindow({ timeout: 2 * MINUTE })
+  running = { app, page }
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.getByRole('main', { name: 'Home' }).waitFor({ timeout: MINUTE })
@@ -56,9 +58,11 @@ async function paste(page: Page, text: string): Promise<void> {
 async function study(page: Page, text: string, move: string, engine: RegExp): Promise<void> {
   await paste(page, text)
   await page.getByRole('button', { name: move }).click()
+  const started = Date.now()
   const analysis = page.getByRole('region', { name: 'Engine analysis' })
   await analysis.getByText(engine).waitFor({ timeout: MINUTE })
   await analysis.getByText(/depth (1[4-9]|[2-9]\d)/).waitFor({ timeout: 2 * MINUTE })
+  console.log(`  depth 14 after ${((Date.now() - started) / 1000).toFixed(1)} s`)
   console.log(`  analysis: ${(await analysis.innerText()).replace(/\s+/g, ' ').slice(0, 160)}`)
   const review = page.getByRole('region', { name: 'Game review' })
   await review.getByRole('button', { name: 'Review game' }).click()
@@ -106,8 +110,13 @@ async function main(): Promise<void> {
 }
 
 main()
-  .catch((error) => {
+  .catch(async (error) => {
     console.error(error)
     process.exitCode = 1
+    if (!running) return
+    console.error(`On the screen: ${await running.page.innerText('body').catch(String)}`)
+    await running.page.screenshot({ path: join(screenshots, 'failure.png') }).catch(() => {})
+    // Without this, the open app would keep the test from ending.
+    running.app.process().kill('SIGKILL')
   })
   .finally(() => rmSync(library, { recursive: true, force: true, maxRetries: 5 }))

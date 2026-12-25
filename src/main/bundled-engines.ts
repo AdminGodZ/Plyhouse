@@ -16,6 +16,13 @@ export const REGICIDE_ID = 'regicide'
 export const REGICIDE_NAME = 'Regicide'
 export const REGICIDE_BUILD_COMMAND = 'npm run build:regicide'
 
+/**
+ * How long a bundled engine may take to answer after it starts. The first start is the slow one: the
+ * system checks the new files, and Stockfish compiles its 100 MB. An older computer needs more than
+ * 15 seconds for that. An engine that stops or fails is noticed at once, without this wait.
+ */
+export const BUNDLED_ENGINE_START_MS = 60000
+
 export type BundledEngineId = (typeof bundledEngines)[number]['id'] | typeof REGICIDE_ID
 
 /** Engines that come with Plyhouse: they cannot be removed, and a stored copy is ignored. */
