@@ -29,6 +29,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
+import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
 import { parseFen, toFen, type CheckersPosition } from '../shared/games/checkers/board'
 import { findMove, legalMoves, playMove } from '../shared/games/checkers/moves'
 import type {
@@ -326,7 +327,10 @@ export class RegicideEngine {
     let timer: ReturnType<typeof setTimeout> | undefined
     const failed = new Promise<never>((_, reject) => {
       const name = this.kind.name
-      timer = setTimeout(() => reject(new Error(`${name} did not respond in time.`)), 15000)
+      timer = setTimeout(
+        () => reject(new Error(`${name} did not respond in time.`)),
+        BUNDLED_ENGINE_START_MS
+      )
       this.child.once('error', (error) =>
         reject(new Error(`${name} could not start: ${error.message}`))
       )

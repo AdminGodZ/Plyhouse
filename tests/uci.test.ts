@@ -243,6 +243,39 @@ test('a fatal protocol error terminates an engine that does not exit itself', as
   }
 })
 
+test('a bundled engine gets a minute to start, a custom one 15 seconds', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'plyhouse-uci-'))
+  const silent = join(directory, 'silent.cjs')
+  await writeFile(silent, 'setInterval(() => {}, 1000)')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const engines: UciEngine[] = []
+  try {
+    for (const [bundled, seconds] of [
+      [true, 60],
+      [false, 15]
+    ] as const) {
+      // A custom engine runs its own executable: Node without a script waits for input in silence.
+      const profile = { id: 'silent', name: 'Silent', bundled, path: process.execPath, options: {} }
+      const engine = new UciEngine(profile, silent)
+      engines.push(engine)
+      let failure = ''
+      const settled = engine.inspect().catch((error: Error) => {
+        failure = error.message
+      })
+      t.mock.timers.tick(seconds * 1000 - 1)
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.equal(failure, '')
+      t.mock.timers.tick(1)
+      await settled
+      assert.match(failure, /did not respond in time/)
+    }
+  } finally {
+    t.mock.timers.reset()
+    for (const engine of engines) engine.dispose()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('a timed out search closes its process before a queued search can reuse it', async (t) => {
   const f = await fixture(`console.log('info depth 1 score cp 0 pv e2e4');`)
   try {

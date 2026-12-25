@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { EventEmitter } from 'node:events'
 import { Chess } from 'chess.js'
+import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
 import type {
   EngineLine,
   EngineOption,
@@ -9,6 +10,9 @@ import type {
   SearchRequest,
   SearchResult
 } from '../shared/types'
+
+/** A custom engine that stays silent is probably not an engine, so it gets less time. */
+const CUSTOM_ENGINE_START_MS = 15000
 
 export function parseInfo(text: string, fen: string): EngineLine | null {
   if (
@@ -91,6 +95,7 @@ export class UciEngine {
   }
   private child: ChildProcessWithoutNullStreams
   private events = new EventEmitter()
+  private startMs: number
   private ready: Promise<void>
   private active: {
     request: SearchRequest
@@ -151,9 +156,10 @@ export class UciEngine {
         )
       )
     )
-    this.ready = this.waitFor('uciok', 15000).then(async () => {
+    this.startMs = profile.bundled ? BUNDLED_ENGINE_START_MS : CUSTOM_ENGINE_START_MS
+    this.ready = this.waitFor('uciok', this.startMs).then(async () => {
       this.send('isready')
-      await this.waitFor('readyok', 15000)
+      await this.waitFor('readyok', this.startMs)
     })
     this.send('uci')
   }
@@ -352,7 +358,7 @@ export class UciEngine {
       if (!request.history || this.gameRoot !== request.history.initialFen) this.send('ucinewgame')
       this.gameRoot = request.history?.initialFen ?? null
       this.send('isready')
-      await this.waitFor('readyok', 10000)
+      await this.waitFor('readyok', this.startMs)
       const legal = new Chess(request.fen)
         .moves({ verbose: true })
         .map((move) => move.from + move.to + (move.promotion || ''))
