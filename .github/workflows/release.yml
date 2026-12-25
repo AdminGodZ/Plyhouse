@@ -45,7 +45,7 @@ jobs:
             os: macos-26-intel
             target: --mac dmg
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Check that the tag matches the version
@@ -120,9 +120,20 @@ jobs:
               echo "$bin needs $newest, newer than glibc 2.35"; exit 1
             fi
           done
+      # Making a .dmg sometimes hangs on GitHub's Macs, and works on the next try.
       - name: Package
+        id: package
+        continue-on-error: true
+        timeout-minutes: 10
         shell: bash
         run: npx electron-builder ${{ matrix.target }} --publish never
+      - name: Package, second try
+        if: steps.package.outcome != 'success'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          rm -rf dist
+          npx electron-builder ${{ matrix.target }} --publish never
       - name: Verify the packaged licenses
         shell: bash
         run: |
@@ -149,6 +160,8 @@ jobs:
   test:
     name: Test on ${{ matrix.name }}
     needs: package
+    # One failed package doesn't keep the others from being tested. Publishing needs all of them.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -213,7 +226,7 @@ jobs:
   release:
     name: Publish the release
     if: github.ref_type == 'tag'
-    needs: test
+    needs: [package, test]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
