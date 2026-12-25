@@ -1,0 +1,338 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Chess } from 'chess.js'
+import { UciEngine } from '../src/main/uci'
+import { validateSearch } from '../src/shared/validation'
+import type { SearchRequest } from '../src/shared/types'
+
+async function fixture(search: string): Promise<{
+  engine: UciEngine
+  profile: { id: string; name: string; bundled: boolean; options: { Hash: number } }
+  directory: string
+  dispose: () => Promise<void>
+}> {
+  const directory = await mkdtemp(join(tmpdir(), 'plyhouse-uci-'))
+  const path = join(directory, 'engine.cjs')
+  await writeFile(
+    path,
+    `
+    let resets = 0, hashes = 0, position = '';
+    require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+      if (line === 'uci') {
+        console.log('id name Protocol fixture');
+        console.log('option name MultiPV type spin default 1 min 1 max 5');
+        console.log('option name Hash type spin default 16 min 1 max 128');
+        console.log('uciok');
+      } else if (line === 'isready') console.log('readyok');
+      else if (line === 'ucinewgame') resets++;
+      else if (line.startsWith('setoption name Hash ')) hashes++;
+      else if (line.startsWith('position ')) position = line;
+      else if (line.startsWith('go ')) { ${search} }
+      else if (line === 'quit') process.exit(0);
+    });
+  `
+  )
+  const profile = { id: 'fixture', name: 'Protocol fixture', bundled: true, options: { Hash: 32 } }
+  const engine = new UciEngine(profile, path)
+  return {
+    engine,
+    profile,
+    directory,
+    dispose: async () => {
+      engine.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  }
+}
+
+const request: SearchRequest = {
+  id: 'test',
+  engineId: 'fixture',
+  channel: 'live',
+  fen: new Chess().fen(),
+  depth: 5,
+  multiPV: 3
+}
+
+test('incomplete MultiPV iterations never combine candidate scores from different depths', async () => {
+  const f = await fixture(`
+    console.log('info depth 4 multipv 1 score cp 30 pv e2e4');
+    console.log('info depth 4 multipv 2 score cp 20 pv d2d4');
+    console.log('info depth 4 multipv 3 score cp 10 pv g1f3');
+    console.log('info depth 5 multipv 1 score cp 50 pv d2d4');
+    console.log('info depth 5 multipv 2 score cp 40 lowerbound pv e2e4');
+    console.log('bestmove d2d4');
+  `)
+  try {
+    const result = await f.engine.search(request, f.profile, () => {})
+    assert.deepEqual(
+      result.lines.map((line) => [line.depth, line.cp]),
+      [
+        [4, 30],
+        [4, 20],
+        [4, 10]
+      ]
+    )
+    assert.equal(result.bestMove, 'd2d4')
+    assert.deepEqual(
+      result.recentRoots?.map((line) => [line.depth, line.pv[0]]),
+      [[4, 'e2e4']]
+    )
+    assert.deepEqual(
+      result.recentIterations?.map((iteration) => iteration.depth),
+      [4]
+    )
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('recent root metadata retains only the three latest complete same-depth candidate sets', async () => {
+  const f = await fixture(`
+    for (let depth = 1; depth <= 5; depth++) {
+      console.log('info depth ' + depth + ' multipv 1 score cp 30 pv e2e4');
+      console.log('info depth ' + depth + ' multipv 2 score cp 20 pv d2d4');
+      console.log('info depth ' + depth + ' multipv 3 score cp 10 pv g1f3');
+    }
+    console.log('info depth 6 multipv 1 score cp 80 pv d2d4');
+    console.log('bestmove d2d4');
+  `)
+  try {
+    const result = await f.engine.search(request, f.profile, () => {})
+    assert.deepEqual(
+      result.recentRoots?.map((line) => line.depth),
+      [3, 4, 5]
+    )
+    assert.deepEqual(
+      result.recentIterations?.map((iteration) => iteration.depth),
+      [3, 4, 5]
+    )
+    for (const iteration of result.recentIterations!) {
+      assert.equal(iteration.lines.length, 3)
+      assert.ok(iteration.lines.every((line) => line.depth === iteration.depth))
+      assert.equal(new Set(iteration.lines.map((line) => line.pv[0])).size, 3)
+    }
+    assert.equal(
+      result.lines[0].depth,
+      5,
+      'The unfinished final iteration is not used for grading.'
+    )
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('explicit node mode does not stop at the metadata depth and records unfinished-iteration work', async () => {
+  const f = await fixture(`
+    console.log('info depth 7 score cp 20 nodes 1200 nps ' + (line === 'go nodes 1234' ? 1 : 0) + ' pv e2e4');
+    console.log('info depth 8 score cp 40 lowerbound nodes 1250 pv e2e4');
+    console.log('bestmove e2e4');
+  `)
+  try {
+    const result = await f.engine.search(
+      validateSearch({ ...request, depth: 1, multiPV: 1, nodes: 1234 }),
+      f.profile,
+      () => {}
+    )
+    assert.equal(result.lines[0].depth, 7)
+    assert.equal(result.lines[0].nps, 1, 'Node mode sends no simultaneous depth limit.')
+    assert.equal(result.lines[0].nodes, 1200)
+    assert.equal(
+      result.searchedNodes,
+      1250,
+      'Discarded score bounds still count towards consumed work.'
+    )
+    assert.ok(result.elapsedMs! >= 0)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('node limits are finite positive bounded integers and cannot be mixed with move time', () => {
+  for (const nodes of [-1, 0, 1.5, NaN, Infinity, 1000000001])
+    assert.throws(() => validateSearch({ ...request, nodes }), /Search nodes must be an integer/)
+  assert.equal(validateSearch({ ...request, nodes: 1000 }).nodes, 1000)
+  assert.throws(
+    () => validateSearch({ ...request, nodes: 1000, moveTime: 500 }),
+    /either a node limit or a move time/
+  )
+})
+
+test('related review positions preserve hash and send full repetition history', async () => {
+  const f = await fixture(`
+    console.log('info depth 1 score cp ' + resets + ' nodes ' + hashes + ' nps ' + (position.includes(' moves g1f3 g8f6 f3g1 f6g8') ? 2 : 1) + ' pv e2e4');
+    console.log('bestmove e2e4');
+  `)
+  try {
+    const first = { ...request, multiPV: 1, history: { initialFen: request.fen, moves: [] } }
+    await f.engine.search(first, f.profile, () => {})
+    const position = new Chess()
+    const moves = ['g1f3', 'g8f6', 'f3g1', 'f6g8']
+    for (const move of moves) position.move({ from: move.slice(0, 2), to: move.slice(2, 4) })
+    const related = { ...first, fen: position.fen(), history: { initialFen: request.fen, moves } }
+    const result = await f.engine.search(validateSearch(related), f.profile, () => {})
+    assert.equal(result.lines[0].cp, 1, 'ucinewgame is sent once per review')
+    assert.equal(result.lines[0].nodes, 1, 'unchanged Hash does not clear the transposition table')
+    assert.equal(result.lines[0].nps, 2, 'the UCI command retains every prior move')
+    const independent = await f.engine.search({ ...request, multiPV: 1 }, f.profile, () => {})
+    assert.equal(independent.lines[0].cp, 2)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('position history must be legal and match the requested board', () => {
+  assert.throws(
+    () => validateSearch({ ...request, history: { initialFen: request.fen, moves: ['e2e5'] } }),
+    /illegal move/
+  )
+  assert.throws(
+    () => validateSearch({ ...request, history: { initialFen: request.fen, moves: ['e2e4'] } }),
+    /does not match/
+  )
+  assert.throws(
+    () =>
+      validateSearch({
+        ...request,
+        history: { initialFen: request.fen, moves: ['e2e4\ngo infinite'] }
+      }),
+    /illegal move/
+  )
+})
+
+test('Stockfish critical errors are reported with their actual reason', async () => {
+  const f = await fixture(
+    `console.log('info string CRITICAL ERROR: Invalid FEN'); process.exit(1);`
+  )
+  try {
+    await assert.rejects(
+      f.engine.search(request, f.profile, () => {}),
+      /CRITICAL ERROR: Invalid FEN/
+    )
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a fatal protocol error terminates an engine that does not exit itself', async () => {
+  const f = await fixture(`
+    require('node:fs').writeFileSync(require('node:path').join(__dirname, 'pid.txt'), String(process.pid));
+    console.log('info string CRITICAL ERROR: Unusable evaluation');
+  `)
+  try {
+    await assert.rejects(
+      f.engine.search(request, f.profile, () => {}),
+      /Unusable evaluation/
+    )
+    const pid = Number(await readFile(join(f.directory, 'pid.txt'), 'utf8'))
+    let running = true
+    for (let attempt = 0; running && attempt < 30; attempt++) {
+      try {
+        process.kill(pid, 0)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      } catch {
+        running = false
+      }
+    }
+    assert.equal(running, false, 'The failed engine process must not remain alive.')
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a timed out search closes its process before a queued search can reuse it', async (t) => {
+  const f = await fixture(`console.log('info depth 1 score cp 0 pv e2e4');`)
+  try {
+    await f.engine.inspect()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let started!: () => void
+    const active = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    // Only play and review searches have a deadline; live analysis runs until cancelled.
+    const search = f.engine.search({ ...request, channel: 'play', multiPV: 1 }, f.profile, () =>
+      started()
+    )
+    const rejected = assert.rejects(search, /search timed out/)
+    const queued = f.engine.search({ ...request, id: 'queued' }, f.profile, () => {})
+    const queuedRejected = assert.rejects(queued, /Engine is closed/)
+    await active
+    t.mock.timers.tick(120000)
+    // The fixture ignores stop, so the grace period ends in a failure.
+    t.mock.timers.tick(10000)
+    await rejected
+    await queuedRejected
+    assert.equal(f.engine.isClosed(), true)
+  } finally {
+    t.mock.timers.reset()
+    await f.dispose()
+  }
+})
+
+test('a search past its deadline is stopped and keeps its last complete iteration', async (t) => {
+  const f = await fixture(`
+    console.log('info depth 1 multipv 1 score cp 20 pv e2e4');
+    console.log('info depth 2 multipv 1 score cp 25 pv d2d4');
+    process.stdin.once('data', () => console.log('bestmove d2d4'));
+  `)
+  try {
+    await f.engine.inspect()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let lines = 0
+    let reachedDepth2!: () => void
+    const searching = new Promise<void>((resolve) => {
+      reachedDepth2 = resolve
+    })
+    const search = f.engine.search(
+      { ...request, channel: 'play', multiPV: 1, depth: 30 },
+      f.profile,
+      () => {
+        if (++lines === 2) reachedDepth2()
+      }
+    )
+    await searching
+    t.mock.timers.tick(120000)
+    const result = await search
+    assert.equal(result.bestMove, 'd2d4')
+    assert.equal(result.lines[0].depth, 2)
+    assert.equal(result.lines[0].pv[0], 'd2d4')
+    assert.equal(f.engine.isClosed(), false)
+  } finally {
+    t.mock.timers.reset()
+    await f.dispose()
+  }
+})
+
+test('live analysis at unlimited depth sends go infinite and has no deadline', async (t) => {
+  const f = await fixture(`
+    // Anything but an unlimited search ends the engine, which would settle the search.
+    if (line !== 'go infinite') process.exit(3);
+    console.log('info depth 1 multipv 1 score cp 20 pv e2e4');
+  `)
+  try {
+    await f.engine.inspect()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let reached!: () => void
+    const searching = new Promise<void>((resolve) => {
+      reached = resolve
+    })
+    let settled = false
+    void f.engine
+      .search({ ...request, multiPV: 1, depth: 0 }, f.profile, () => reached())
+      .then(
+        () => (settled = true),
+        () => (settled = true)
+      )
+    await searching
+    t.mock.timers.tick(600000)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(settled, false, 'Live analysis keeps running until it is cancelled.')
+    assert.equal(f.engine.isClosed(), false)
+  } finally {
+    t.mock.timers.reset()
+    await f.dispose()
+  }
+})

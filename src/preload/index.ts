@@ -1,0 +1,56 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { PlyhouseAPI, EngineUpdate, ReviewProgress } from '../shared/types'
+
+const api: PlyhouseAPI = {
+  platform: process.platform,
+  checkpointGame: (game) => {
+    const result = ipcRenderer.sendSync('plyhouse:checkpoint', game)
+    if (!result?.ok) throw new Error(result?.error || 'Could not save the last position.')
+  },
+  onCloseRequested: (callback) => {
+    const listener = (): void => {
+      void callback().then(
+        () => ipcRenderer.send('plyhouse:close-ready'),
+        () => ipcRenderer.send('plyhouse:close-cancelled')
+      )
+    }
+    ipcRenderer.on('plyhouse:request-close', listener)
+    return () => {
+      ipcRenderer.removeListener('plyhouse:request-close', listener)
+    }
+  },
+  bootstrap: () => ipcRenderer.invoke('plyhouse:bootstrap'),
+  saveGame: (game) => ipcRenderer.invoke('plyhouse:save-game', game),
+  loadGame: (id) => ipcRenderer.invoke('plyhouse:load-game', id),
+  deleteGame: (id) => ipcRenderer.invoke('plyhouse:delete-game', id),
+  importFile: () => ipcRenderer.invoke('plyhouse:import-file'),
+  exportFile: (text, title, format) =>
+    ipcRenderer.invoke('plyhouse:export-file', text, title, format),
+  savePreferences: (preferences) => ipcRenderer.invoke('plyhouse:preferences', preferences),
+  addEngine: () => ipcRenderer.invoke('plyhouse:add-engine'),
+  chooseFolder: (title) => ipcRenderer.invoke('plyhouse:choose-folder', title),
+  updateEngine: (engine) => ipcRenderer.invoke('plyhouse:update-engine', engine),
+  removeEngine: (id) => ipcRenderer.invoke('plyhouse:remove-engine', id),
+  inspectEngine: (id) => ipcRenderer.invoke('plyhouse:inspect-engine', id),
+  search: (request) => ipcRenderer.invoke('plyhouse:search', request),
+  cancelSearch: (channel) => ipcRenderer.invoke('plyhouse:cancel-search', channel),
+  review: (request) => ipcRenderer.invoke('plyhouse:review', request),
+  cancelReview: (id) => ipcRenderer.invoke('plyhouse:cancel-review', id),
+  onEngineUpdate: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, update: EngineUpdate): void =>
+      callback(update)
+    ipcRenderer.on('plyhouse:engine-update', listener)
+    return () => {
+      ipcRenderer.removeListener('plyhouse:engine-update', listener)
+    }
+  },
+  onReviewProgress: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: ReviewProgress): void =>
+      callback(progress)
+    ipcRenderer.on('plyhouse:review-progress', listener)
+    return () => {
+      ipcRenderer.removeListener('plyhouse:review-progress', listener)
+    }
+  }
+}
+contextBridge.exposeInMainWorld('api', api)

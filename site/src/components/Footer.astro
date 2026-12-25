@@ -1,0 +1,62 @@
+---
+import { SETS } from '../lib/pieces'
+import { blob, REPO } from '../lib/site'
+import Brand from './Brand.astro'
+
+// "Colin M. L. Burnett, BSD 3-Clause" becomes "Colin M. L. Burnett (Cburnett, BSD 3-Clause)".
+const credits = SETS.map(({ name, credit }) => {
+  const [author, license] = credit.split(', ')
+  return author === name ? `${author} (${license})` : `${author} (${name}, ${license})`
+}).join('; ')
+---
+
+<footer class="wrap">
+  <Brand label="Plyhouse, back to the top" />
+  <nav aria-label="More">
+    <a href={REPO}>Source</a>
+    <a href={`${REPO}/issues/new`}>Report a problem</a>
+    <a href={blob('LICENSE')}>MIT license</a>
+    <a href={blob('THIRD_PARTY_NOTICES.md')}>Third-party notices</a>
+  </nav>
+  <p>Piece sets by {credits}. Mona Sans by GitHub (SIL Open Font License).</p>
+</footer>
+
+<style>
+  footer {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 20px 40px;
+    padding-block: 36px 56px;
+    border-top: 1px solid var(--line);
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px 26px;
+  }
+  nav a {
+    text-decoration: none;
+    color: var(--soft);
+  }
+  nav a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  p {
+    grid-column: 1 / -1;
+    max-width: 78em;
+    color: #98a1be;
+    font-size: 0.84rem;
+  }
+
+  @media (max-width: 560px) {
+    footer {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    nav {
+      justify-content: flex-start;
+    }
+  }
+</style>

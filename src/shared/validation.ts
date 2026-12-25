@@ -1,0 +1,252 @@
+import { Chess } from 'chess.js'
+import type { EngineProfile, GameDocument, GameKind, Preferences, SearchRequest } from './types'
+import { setupPosition } from './game'
+import { applyMove, parseFen, toFen } from './games/checkers'
+import {
+  DEFAULT_BOARD_STYLE,
+  DEFAULT_PIECE_STYLE,
+  currentBoardStyle,
+  currentPieceStyle
+} from './appearance'
+
+/** Longest comment a saved study may hold on one position. */
+export const MAX_COMMENT_LENGTH = 100_000
+
+export function safeId(id: unknown): string {
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id))
+    throw new Error('Invalid identifier.')
+  return id
+}
+export function validateGame(value: unknown): GameDocument {
+  if (!value || typeof value !== 'object') throw new Error('Invalid game document.')
+  const game = structuredClone(value) as GameDocument
+  safeId(game.id)
+  if (game.kind !== undefined && game.kind !== 'chess' && game.kind !== 'checkers')
+    throw new Error('Unknown game type.')
+  const checkPosition =
+    game.kind === 'checkers' ? (fen: string) => parseFen(fen) : (fen: string) => new Chess(fen)
+  if (
+    !game.nodes ||
+    typeof game.nodes !== 'object' ||
+    !game.nodes[game.rootId] ||
+    !game.nodes[game.currentId]
+  )
+    throw new Error('Game has an invalid move tree.')
+  if (typeof game.title !== 'string' || game.title.length > 200)
+    throw new Error('Study title must be at most 200 characters.')
+  if (
+    !game.headers ||
+    Object.values(game.headers).some((value) => typeof value !== 'string' || value.length > 2000)
+  )
+    throw new Error('Invalid PGN headers.')
+  if (Object.keys(game.headers).some((key) => !/^[A-Za-z0-9_]+$/.test(key)))
+    throw new Error('Invalid PGN header name.')
+  if (Object.keys(game.nodes).length > 10001) throw new Error('Study exceeds 10,000 moves.')
+  const visited = new Set<string>()
+  const pending = [game.rootId]
+  while (pending.length) {
+    const nodeId = pending.pop()!
+    if (visited.has(nodeId)) throw new Error('Move tree contains a cycle.')
+    visited.add(nodeId)
+    const node = game.nodes[nodeId]
+    if (
+      !node ||
+      node.id !== nodeId ||
+      !Array.isArray(node.children) ||
+      typeof node.fen !== 'string' ||
+      typeof node.san !== 'string' ||
+      typeof node.uci !== 'string' ||
+      typeof node.comment !== 'string' ||
+      node.comment.length > MAX_COMMENT_LENGTH ||
+      !Array.isArray(node.nags) ||
+      !Array.isArray(node.arrows)
+    )
+      throw new Error('Invalid move node.')
+    checkPosition(node.fen)
+    for (const child of node.children) {
+      if (!game.nodes[child] || game.nodes[child].parentId !== nodeId)
+        throw new Error('Move tree has a broken parent link.')
+      pending.push(child)
+    }
+  }
+  if (visited.size !== Object.keys(game.nodes).length || game.nodes[game.rootId].parentId !== null)
+    throw new Error('Move tree contains disconnected positions.')
+  if (JSON.stringify(game).length > 10_000_000) throw new Error('Study exceeds the 10 MB limit.')
+  return game
+}
+/** The games an engine plays: engines stored before checkers existed play chess. */
+export function engineGames(engine: Pick<EngineProfile, 'games'>): GameKind[] {
+  return engine.games?.length ? engine.games : ['chess']
+}
+const GAME_NAMES: Record<GameKind, string> = { chess: 'chess', checkers: 'checkers' }
+/** Throws unless the engine plays `game`. */
+export function assertEnginePlays(
+  engine: Pick<EngineProfile, 'name' | 'games'>,
+  game: GameKind
+): void {
+  if (!engineGames(engine).includes(game))
+    throw new Error(`${engine.name} does not play ${GAME_NAMES[game]}. Choose another engine.`)
+}
+/** Checkers move text as Regicide writes and reads it: `11-15`, `9x18x27` (also `X` or `:`). */
+const CHECKERS_MOVE = /^\d{1,2}(?:[-xX:]\d{1,2})+$/
+
+/**
+ * Checks a search request with the rules of its game. With `engine`, also checks that the engine
+ * plays that game.
+ */
+export function validateSearch(
+  value: SearchRequest,
+  engine?: Pick<EngineProfile, 'name' | 'games'>
+): SearchRequest {
+  const request = structuredClone(value)
+  safeId(request.id)
+  safeId(request.engineId)
+  if (!['live', 'play', 'review'].includes(request.channel))
+    throw new Error('Invalid search channel.')
+  if (request.game !== undefined && request.game !== 'chess' && request.game !== 'checkers')
+    throw new Error('Unknown game type.')
+  const game = request.game ?? 'chess'
+  if (engine) assertEnginePlays(engine, game)
+  if (game === 'checkers') validateCheckersPosition(request)
+  else validateChessPosition(request)
+  validateLimits(request)
+  if (game === 'checkers') {
+    if (request.searchMoves !== undefined)
+      throw new Error('Checkers analysis cannot be limited to chosen moves.')
+  } else if (
+    request.searchMoves &&
+    (request.searchMoves.length > 256 ||
+      request.searchMoves.some((move) => !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)))
+  )
+    throw new Error('Invalid candidate moves.')
+  return request
+}
+function validateCheckersPosition(request: SearchRequest): void {
+  if (typeof request.fen !== 'string') throw new Error('Invalid checkers position.')
+  const position = parseFen(request.fen)
+  if (request.history === undefined) return
+  if (
+    !request.history ||
+    typeof request.history.initialFen !== 'string' ||
+    !Array.isArray(request.history.moves) ||
+    request.history.moves.length > 10000
+  )
+    throw new Error('Invalid position history.')
+  let current = parseFen(request.history.initialFen)
+  try {
+    for (const move of request.history.moves) {
+      if (typeof move !== 'string' || !CHECKERS_MOVE.test(move))
+        throw new Error('Invalid history move.')
+      current = applyMove(current, move)
+    }
+  } catch {
+    throw new Error('Position history contains an illegal move.')
+  }
+  if (toFen(current) !== toFen(position))
+    throw new Error('Position history does not match the requested position.')
+}
+function validateChessPosition(request: SearchRequest): void {
+  // Stockfish crashes on a position whose side not to move is in check.
+  setupPosition(request.fen)
+  if (request.history !== undefined) {
+    if (
+      !request.history ||
+      !Array.isArray(request.history.moves) ||
+      request.history.moves.length > 10000
+    )
+      throw new Error('Invalid position history.')
+    setupPosition(request.history.initialFen)
+    const position = new Chess(request.history.initialFen)
+    try {
+      for (const move of request.history.moves) {
+        if (typeof move !== 'string' || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move))
+          throw new Error('Invalid history move.')
+        position.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] })
+      }
+    } catch {
+      throw new Error('Position history contains an illegal move.')
+    }
+    if (position.fen() !== new Chess(request.fen).fen())
+      throw new Error('Position history does not match the requested position.')
+  }
+}
+/**
+ * The depth an engine opponent searches to. It follows the analysis depth, but an unlimited
+ * analysis depth (0) is only for live analysis, so the move time alone limits the search.
+ */
+export function playSearchDepth(analysisDepth: number): number {
+  return analysisDepth === 0 ? 30 : analysisDepth
+}
+function validateLimits(request: SearchRequest): void {
+  // Depth 0 is unlimited: live analysis that runs until it is cancelled.
+  const lowest = request.channel === 'live' ? 0 : 1
+  if (!Number.isInteger(request.depth) || request.depth < lowest || request.depth > 30)
+    throw new Error('Depth must be between 1 and 30.')
+  if (!Number.isInteger(request.multiPV) || request.multiPV < 1 || request.multiPV > 5)
+    throw new Error('Candidate lines must be between 1 and 5.')
+  if (
+    request.moveTime !== undefined &&
+    (!Number.isFinite(request.moveTime) || request.moveTime < 50 || request.moveTime > 60000)
+  )
+    throw new Error('Move time must be between 50 ms and 60 seconds.')
+  if (
+    request.nodes !== undefined &&
+    (!Number.isSafeInteger(request.nodes) || request.nodes < 1 || request.nodes > 1000000000)
+  )
+    throw new Error('Search nodes must be an integer between 1 and 1000000000.')
+  if (request.nodes !== undefined && request.moveTime !== undefined)
+    throw new Error('Choose either a node limit or a move time.')
+  if (
+    request.elo !== undefined &&
+    (!Number.isFinite(request.elo) || request.elo < 400 || request.elo > 3500)
+  )
+    throw new Error('Invalid playing strength.')
+}
+export const defaultPreferences: Preferences = {
+  engineId: 'stockfish',
+  checkersEngineId: 'regicide',
+  depth: 14,
+  // Deeper review searches were slower without improving agreement with Chess.com's
+  // reviews in a comparison of 17 games.
+  reviewDepth: 14,
+  multiPV: 3,
+  rating: 1500,
+  theme: 'dark',
+  orientation: 'w',
+  showArrows: true,
+  sound: false,
+  pieceStyle: DEFAULT_PIECE_STYLE,
+  boardStyle: DEFAULT_BOARD_STYLE
+}
+export function validatePreferences(value: Preferences): Preferences {
+  if (
+    !value ||
+    !['light', 'dark', 'system'].includes(value.theme) ||
+    !['w', 'b'].includes(value.orientation)
+  )
+    throw new Error('Invalid preferences.')
+  if (
+    !Number.isInteger(value.depth) ||
+    value.depth < 0 ||
+    value.depth > 30 ||
+    (value.reviewDepth !== undefined &&
+      (!Number.isInteger(value.reviewDepth) || value.reviewDepth < 1 || value.reviewDepth > 30)) ||
+    !Number.isInteger(value.multiPV) ||
+    value.multiPV < 1 ||
+    value.multiPV > 5 ||
+    !Number.isFinite(value.rating) ||
+    value.rating < 400 ||
+    value.rating > 2800
+  )
+    throw new Error('Invalid analysis settings.')
+  safeId(value.engineId)
+  if (value.checkersEngineId !== undefined) safeId(value.checkersEngineId)
+  return {
+    ...defaultPreferences,
+    ...value,
+    reviewDepth: value.reviewDepth ?? defaultPreferences.reviewDepth,
+    // Only known names come back, so a stored path or URL can never reach an image source.
+    pieceStyle: currentPieceStyle(value.pieceStyle),
+    boardStyle: currentBoardStyle(value.boardStyle)
+  }
+}

@@ -1,0 +1,305 @@
+<p align="center">
+  <img src="resources/icon.png" width="96" height="96" alt="">
+</p>
+
+<h1 align="center">Plyhouse</h1>
+
+<p align="center">
+  <strong>Play and study chess and American checkers.</strong><br>
+  Stockfish 19 and Regicide run locally on your desktop.
+</p>
+
+<p align="center">
+  <a href="https://plyhouse.admingod.ch">Website</a> &nbsp;·&nbsp;
+  <a href="#install">Install</a> &nbsp;·&nbsp;
+  <a href="#at-the-board">Play</a> &nbsp;·&nbsp;
+  <a href="#analysis-engines">Engines</a> &nbsp;·&nbsp;
+  <a href="#game-review">Review</a> &nbsp;·&nbsp;
+  <a href="#development">Build</a> &nbsp;·&nbsp;
+  <a href="LICENSE">MIT</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/opera-game-dark.png">
+  <img src="docs/screenshots/opera-game-light.png" width="100%" alt="Plyhouse reviewing the Opera Game. Morphy's knight has taken on b5. Stockfish 19 Full shows three replies beside the board.">
+</picture>
+
+<p align="center">
+  <em>The Opera Game, Paris, 1858. Morphy offers his knight with 10.Nxb5. Would you take it?</em>
+</p>
+
+<details>
+<summary><strong>Play through the Opera Game</strong> · Copy the PGN</summary>
+
+Paste this game anywhere on the Home screen. Select **10.Nxb5** in the move list. Black played **10…cxb5** and Morphy replied **11.Bxb5+**. Try **10…Qb4+** on the board to keep a second line alongside the game.
+
+```text
+[Event "Paris Opera"]
+[Date "1858.??.??"]
+[White "Paul Morphy"]
+[Black "Duke Karl / Count Isouard"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6
+7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 {If 10…cxb5, the bishop recaptures with check.}
+10... cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6
+15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0
+```
+
+</details>
+
+## Install
+
+Check [GitHub Releases](https://github.com/AdminGodZ/Plyhouse/releases) for installers. Until a build is available for your system, [run Plyhouse from source](#development).
+
+| Platform | Installation                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------- |
+| Windows  | Run `plyhouse-<version>-setup.exe`. The installer is unsigned and may trigger a SmartScreen warning. |
+| Linux    | Make the `.AppImage` executable and open it, or install the `.deb` on Debian or Ubuntu.              |
+| macOS    | [Build locally](#packaging) with `npm run build:mac`. There is no prebuilt macOS release yet.        |
+
+Both engines are included. Once installed, Plyhouse works offline without an account.
+
+## At the board
+
+- **Play** against an engine or a friend at the same computer, with or without a clock. Engine hints stay hidden during play.
+- **Analyze a game** by opening a file or pasting it on Home. Use PGN for chess, PDN for checkers or FEN for a position. You can also set up either board by hand.
+- **Explore a variation** by playing a different move or clicking a move in an engine line. Plyhouse keeps the original line alongside yours.
+- **Run an engine match** from any position. Set a time per move, choose each side's strength and swap colors between games.
+
+Click the study title to rename it. Click **Plyhouse** to save and return Home. Your library keeps the moves, notes, variations and review together.
+
+<details>
+<summary><strong>Keyboard shortcuts and board controls</strong></summary>
+
+| Action                   | Shortcut                    |
+| ------------------------ | --------------------------- |
+| Open the import dialog   | `Ctrl` + `O` or `⌘` + `O`   |
+| Start a study            | `Ctrl` + `N` or `⌘` + `N`   |
+| Step back or forward     | `←` / `→`                   |
+| Jump to the start or end | `↑` / `↓` or `Home` / `End` |
+| Flip the board           | `F`                         |
+
+In chess, drag with the right mouse button to draw a yellow arrow. Hold `Shift` for red or `Alt` for green. **Board & pieces** lets you change the board, switch chess sets or hide the pieces for blindfold practice.
+
+</details>
+
+<details>
+<summary><strong>File formats, local storage and Chessium libraries</strong></summary>
+
+Chess PGN and checkers PDN preserve variations, comments, numeric annotation glyphs and custom starting positions. Chess PGN also preserves colored arrows. Export a game to share its moves, or back up the library to keep review reports and preferences as well.
+
+Plyhouse saves each study in its own file under Electron's `userData/library` directory. It writes changes to a temporary file before replacing the original. If one study is damaged, the others can still load.
+
+Plyhouse was called Chessium until November 2026. On first launch, it moves your old Chessium library and settings into the Plyhouse data folder if you don't already have a Plyhouse library.
+
+</details>
+
+## Analysis engines
+
+| Game     | Live analysis                                                             | Game review                                                       |
+| -------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Chess    | **Stockfish 19 Full** by default, Lite or a local UCI engine              | Selected Stockfish profile or **Stockfish 19 Full** as a fallback |
+| Checkers | **[Regicide](https://github.com/AdminGodZ/Regicide)**, one line at a time | **Regicide** with the opening book and avoid list off             |
+
+In **Analyze**, the engine name and depth appear above the moves. Open **Analysis settings** next to the live analysis switch to change them.
+
+- **Search depth** controls live analysis. Choose 1–30 or **Unlimited**. Chess can display up to five lines.
+- **Review depth** controls a full pass through the game. Both depths default to **14** and can be set independently.
+- In an **engine match**, the selected analysis engine evaluates both sides at depth 14 for the evaluation bar.
+
+<details>
+<summary><strong>Custom engines, playing strength and endgame databases</strong></summary>
+
+Stockfish 19 Full and Stockfish 19 Lite run as separate, single-threaded JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Choose **Manage → Add engine** in analysis settings to add a local UCI chess engine.
+
+A native Stockfish 19 or newer can also review games if it passes inspection. Plyhouse checks the engine identity and its support for hash size, threads, at least three candidate lines (MultiPV) and win/draw/loss scores. For other custom engines, Plyhouse switches to Stockfish 19 Full for review. The review panel names the engine it will use.
+
+**Full strength** removes the playing handicap. For Stockfish this disables the Elo limit and restores the maximum skill level. Regicide approximates lower strengths by limiting depth and nodes. Its strength labels are estimates.
+
+Regicide is a native checkers engine. To use an optional endgame database, select its folder in **Engine settings**. Regicide's `egdb_gen` builds these databases.
+
+</details>
+
+## Game review
+
+Choose **Review game** after playing or importing a game. Click the graph to jump to a move, or use the arrows beside the accuracy scores to step through key moments. When you see **Best was**, click the suggested move to try it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/triple-jump-dark.png">
+  <img src="docs/screenshots/triple-jump-light.png" width="100%" alt="Regicide traces White's forced triple jump from square 27 through 18 and 11 to the crown on square 2. The review marks the preceding capture as forced.">
+</picture>
+
+<p align="center">
+  <em>Three jumps to the crown. After Black takes on 23, White must play 27×18×11×2.</em>
+</p>
+
+<details>
+<summary><strong>Try the triple jump</strong> · Copy the PDN</summary>
+
+Paste this game on Home and select Black's **9. 16x23**. In American checkers, Black moves first and captures are compulsory. Select the white piece on **27**, then square **2**. Plyhouse plays all three jumps and crowns the piece.
+
+```text
+[Event "Three jumps to the crown"]
+[GameType "21"]
+[Result "*"]
+
+1. 11-15 23-19 2. 8-11 22-17 3. 9-14 25-22 4. 6-9 17-13
+5. 14-17 21x14 6. 9x18x25 29x22 7. 2-6 22-17 8. 11-16 26-22
+9. 16x23 {White has to jump three times, all the way to square 2.} 27x18x11x2 *
+```
+
+</details>
+
+The engines evaluate positions. **Plyhouse assigns move labels and estimates each player's accuracy.** Forced moves don't count toward overall accuracy. Reports stay with the study until you change the main line. Choose **Review again** to refresh an older report.
+
+<details>
+<summary><strong>How chess moves are graded</strong></summary>
+
+Stockfish searches at full strength and compares up to three candidate lines from the same position. If the played move is missing, Plyhouse searches that move separately at the depth the candidates reached. Scores are shown from White's perspective. The review uses player ratings from PGN when available and falls back to the rating in analysis settings.
+
+- A single verification pass can revisit an unstable result, a close grading decision or a tactical sequence. Plyhouse checks material recoveries and whether a sacrifice can be accepted. An exchange it cannot finish evaluating within budget stays unresolved.
+- A provisional notice marks uncertain evidence. A separate check can run one more search for a reported mate. Its findings appear alongside the original grade without changing the score.
+- A forced move gets **Best** and full move accuracy. Opening recognition uses [Lichess opening and game data](THIRD_PARTY_NOTICES.md) to restore eligible **Book** labels after grading, leaving the search and accuracy unchanged.
+
+Plyhouse uses its own model. Its labels and accuracy can differ from Chess.com's Game Review, whose full scoring rules are unpublished.
+
+</details>
+
+<details>
+<summary><strong>How checkers moves are graded</strong></summary>
+
+Regicide returns one line per search. Plyhouse searches each nonterminal position on the main line once. The position before a move supplies the best move and its score. The next position supplies the played move's score and doubles as the starting point for the next comparison. A finished game uses its actual result.
+
+Plyhouse converts scores in hundredths of a man to expected points with `1 / (1 + exp(-score / 110))`. The scale comes from Regicide's self-play. The chess review rating has no effect on checkers.
+
+| Grade      | Expected points lost         |
+| ---------- | ---------------------------- |
+| Forced     | Only one legal move          |
+| Best       | Regicide's choice or no loss |
+| Excellent  | Below 0.02                   |
+| Good       | 0.02 to below 0.05           |
+| Inaccuracy | 0.05 to below 0.10           |
+| Mistake    | 0.10 to below 0.20           |
+| Blunder    | 0.20 or more                 |
+
+A slower proven win or faster proven loss earns **Excellent** when the search establishes the distance. Database distances measure time to the next conversion, so Plyhouse leaves them out of this comparison. Checkers uses the same accuracy formulas as chess and omits the chess-specific Book, Brilliant, Great and Miss labels.
+
+The scale has yet to be calibrated against human checkers games. The search after a move sees one ply farther into the game. Small opening evaluations can shift enough with depth to change a label.
+
+</details>
+
+## Development
+
+Use **Node.js 24 or newer** and npm. For Regicide, install CMake 3.30 or newer, Ninja and a C++26 compiler with `#embed` support. The Linux CI build uses Clang 20.
+
+```sh
+npm ci --include=dev --strict-peer-deps
+npm run build:regicide
+npm run dev
+```
+
+For chess alone, skip `npm run build:regicide`. The locked npm dependencies include both Stockfish builds. Plyhouse marks Regicide as unavailable until its executable is built.
+
+<details>
+<summary><strong>Development workflow and engine builds</strong></summary>
+
+The renderer uses React, TypeScript, Tailwind CSS 4 and shadcn/ui. A typed, context-isolated Electron preload API handles access to engines, files and storage. [chess.js](https://github.com/jhlywa/chess.js) handles chess rules. The [checkers rules](src/shared/games/checkers) cover compulsory captures, branching jumps, crowning and game endings.
+
+`npm run dev` updates the renderer through Vite, restarts Electron after main-process edits and reloads the window after preload changes. Restart the command after changing dependencies, environment variables or build configuration. Packaged apps in `dist/` keep their original build.
+
+The [Regicide build script](scripts/build-regicide.ts) checks `REGICIDE_SRC` first, then a sibling `../Regicide` checkout, then a clone in `node_modules/.cache/regicide/src`.
+
+| Variable                | Purpose                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `REGICIDE_SRC`          | Build a specific local checkout as it stands.                                                                          |
+| `REGICIDE_REF`          | Select a branch, tag or commit for the cached clone. The default follows the remote's default branch.                  |
+| `REGICIDE_TARGET_FLAGS` | Override the portable CPU flags. The defaults include `-mcpu=apple-m1` on Apple Silicon and `-march=x86-64-v2` on x64. |
+
+The script places the executable and `build-info.json` in `resources/engines/regicide/<platform>-<arch>/` and checks that the executable returns a move.
+
+</details>
+
+<details>
+<summary><strong>Checks</strong></summary>
+
+Run the build before the tests. Some tests read compiled files from `out/`.
+
+```sh
+npm run build
+npm run lint
+npx prettier --check .
+npm test
+```
+
+[CI](.github/workflows/ci.yml) builds Regicide and runs these checks on pull requests and pushes to `master`. Local Regicide tests need a built executable. The optional native Stockfish test reads `PLYHOUSE_NATIVE_STOCKFISH_PATH`.
+
+Type checking uses TypeScript 7 through the `typescript-compiler` alias. Keep the explicit compiler commands in [package.json](package.json). The `typescript` package stays at 6.0.3 for the compiler API used by typescript-eslint. ESLint 10 uses `@eslint-react/eslint-plugin`.
+
+</details>
+
+### Packaging
+
+Build on the target platform. Each command builds the app and Regicide, then writes the output to `dist/`.
+
+```sh
+npm run build:unpack   # Test locally
+npm run build:win      # Installer
+npm run build:linux    # AppImage and .deb
+npm run build:mac      # macOS
+```
+
+The [package configuration](electron-builder.yml) includes Plyhouse's MIT license, both Stockfish builds and their GPL license, the platform's Regicide binary and its MIT license, and third-party notices. Custom UCI executables stay on the user's machine.
+
+<details>
+<summary><strong>Releasing</strong></summary>
+
+Run the [Release workflow](.github/workflows/release.yml) manually to build Windows and Linux installers as workflow artifacts. This lets you test the packages before creating a release.
+
+To prepare a release, merge the intended version in [package.json](package.json) and [package-lock.json](package-lock.json). From the verified commit, push a matching tag. This example assumes version `1.0.0`.
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+A `v*` tag triggers the workflow to attach the installers to a **draft** GitHub release. Check the files and release notes before publishing. Distribution signing and Apple notarization require the distributor's own credentials.
+
+</details>
+
+### Website
+
+The home and download page is in [`site/`](site), built with [Astro](https://astro.build) as a static site. Vercel publishes `master` at [plyhouse.admingod.ch](https://plyhouse.admingod.ch). It has its own dependencies and reads the piece sets, board colors, icon, version and screenshots from the app.
+
+```sh
+cd site
+npm ci
+npm run dev        # http://localhost:4321
+npm run check      # Astro and TypeScript diagnostics
+npm run build      # static files in site/dist
+npm run test:e2e   # browser tests of the built site; needs: npx playwright install chromium
+```
+
+Its grades and scores come from Plyhouse's own review. Refresh them from the repository's root after the review model or the bundled Stockfish changes; it takes about two minutes.
+
+```sh
+node --import tsx scripts/build-site-data.ts
+```
+
+### Comparing reviews
+
+To measure a change to the chess review, compare its grades with a reference you supply. The reference is a JSON list of games. Each game needs a `name`, `pgn`, `source`, `capturedAt`, `depth` and `rating`, and can add `classifications` (one per move), `whiteAccuracy` and `blackAccuracy`.
+
+```sh
+npm run review:benchmark -- reference.json report.json
+```
+
+Add `--depth N` to change the depth, `--native-engine /absolute/stockfish` to use a local Stockfish instead of the bundled Full engine, or `--replay snapshot.json` to grade saved evaluations again without a new search.
+
+## License and credits
+
+Plyhouse and its [Knight logo](resources/icon.svg) are distributed under the [MIT License](LICENSE). In the app, open **Help → Plyhouse license (MIT)** to read the full text.
+
+The bundled engines, chess pieces, fonts and opening data retain their own licenses. See **Help → Third-party notices** or the [notices in this repository](THIRD_PARTY_NOTICES.md) for credits and source information.
+
+Plyhouse draws the boards and checkers pieces in code.

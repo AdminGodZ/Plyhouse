@@ -1,0 +1,40 @@
+---
+import AppWindow from '../components/AppWindow.astro'
+import Download from '../components/Download.astro'
+import Engines from '../components/Engines.astro'
+import Footer from '../components/Footer.astro'
+import Header from '../components/Header.astro'
+import Hero from '../components/Hero.astro'
+import Pieces from '../components/Pieces.astro'
+import Review from '../components/Review.astro'
+import Base from '../layouts/Base.astro'
+---
+
+<Base
+  title="Plyhouse"
+  description="A desktop app for playing and studying chess and checkers, with engines that run on your own computer."
+>
+  <Header />
+  <main id="main">
+    <Hero />
+    <AppWindow />
+    <Review />
+    <Pieces />
+    <Engines />
+  </main>
+  <div class="end">
+    <Download />
+    <Footer />
+  </div>
+</Base>
+
+<style>
+  .end {
+    background: var(--navy);
+    color: #fff;
+    --ink: #fff;
+    --ground: var(--navy);
+    --soft: rgb(255 255 255 / 0.72);
+    --line: rgb(255 255 255 / 0.17);
+  }
+</style>

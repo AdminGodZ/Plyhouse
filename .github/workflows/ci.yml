@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build, lint and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the native toolchain
+        # Regicide uses C++26 #embed, which needs Clang 19 or GCC 15 or later.
+        run: |
+          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 20
+          sudo apt-get install -y ninja-build clang-tools-20
+      - run: npm ci --include=dev --strict-peer-deps
+      - name: Build the checkers engines
+        env:
+          CC: clang-20
+          CXX: clang++-20
+        run: npm run build:regicide
+      - run: npm run build
+      - run: npm run lint
+      - run: npx prettier --check .
+      - run: npm test

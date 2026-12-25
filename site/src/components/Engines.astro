@@ -1,0 +1,101 @@
+---
+const ENGINES = [
+  {
+    name: 'Stockfish 19',
+    text: 'Plays, analyzes and reviews your chess games. Use the full version for strength or the lite one to go easy on your computer. You can also add any chess engine that speaks UCI.',
+    facts: {
+      Game: 'Chess',
+      'Lines at once': 'Up to 5',
+      'Search depth': '1 to 30, or unlimited',
+      License: 'GPL 3.0'
+    }
+  },
+  {
+    name: 'Regicide',
+    text: 'A checkers engine from the maker of Plyhouse. It plays, analyzes and reviews American checkers, and can use an endgame database if you build one.',
+    facts: {
+      Game: 'American checkers',
+      'Lines at once': '1',
+      'Search depth': '1 to 30, or unlimited',
+      License: 'MIT'
+    }
+  }
+]
+---
+
+<section class="wrap" id="engines">
+  <div class="heading">
+    <h2>Two engines, running on your machine</h2>
+    <p class="lead">
+      Both come with the app. Your games are never uploaded, and nothing stops working when you're
+      offline.
+    </p>
+  </div>
+  <div class="pair">
+    {ENGINES.map(({ name, text, facts }) => (
+      <article>
+        <h3>{name}</h3>
+        <p>{text}</p>
+        <dl>
+          {Object.entries(facts).map(([fact, value]) => (
+            <div>
+              <dt>{fact}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </article>
+    ))}
+  </div>
+</section>
+
+<style>
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(40px, 7vw, 112px);
+    margin-top: clamp(36px, 4.5vw, 64px);
+  }
+  article {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 3;
+    gap: 16px;
+  }
+  h3 {
+    font-size: clamp(1.7rem, 2.6vw, 2.2rem);
+    letter-spacing: -0.03em;
+    font-stretch: 112%;
+  }
+  article p {
+    color: var(--soft);
+    text-wrap: pretty;
+  }
+  dl {
+    margin-top: 12px;
+  }
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 13px 0;
+    border-top: 1px solid var(--line);
+  }
+  dt {
+    color: var(--soft);
+  }
+  dd {
+    font-weight: 580;
+    text-align: right;
+  }
+
+  @media (max-width: 860px) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    article {
+      grid-row: auto;
+      grid-template-rows: none;
+    }
+  }
+</style>

@@ -1,0 +1,6 @@
+out
+dist
+.astro
+test-results
+tsconfig.json
+tsconfig.*.json

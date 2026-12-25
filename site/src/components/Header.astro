@@ -1,0 +1,146 @@
+---
+import Brand from './Brand.astro'
+
+const SIDES = [
+  { side: 'w', name: 'White', title: "View from White's side" },
+  { side: 'b', name: 'Black', title: "View from Black's side" }
+]
+---
+
+<header>
+  <div class="wrap row">
+    <Brand label="Plyhouse, back to the top" />
+    <nav aria-label="Page">
+      <a href="#app">The app</a>
+      <a href="#review">Review</a>
+      <a href="#pieces">Pieces</a>
+      <a href="#engines">Engines</a>
+    </nav>
+    <div class="side" role="group" aria-label="Choose your side">
+      {SIDES.map(({ side, name, title }) => (
+        <button type="button" data-side={side} title={title}>
+          <svg class={side} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3.2a4 4 0 0 0-2.5 7.1c-.9.5-1.6 1.2-1.6 2h1.8c0 2.900-1 4.300-2.600 5.700-.6.5-.9 1.200-.9 2V21h11.600v-1c0-.8-.3-1.500-.9-2-1.600-1.400-2.600-2.800-2.600-5.700h1.800c0-.8-.7-1.500-1.600-2A4 4 0 0 0 12 3.200Z" />
+          </svg>
+          <span>{name}</span>
+        </button>
+      ))}
+    </div>
+    <a class="button button-small" href="#download">
+      Download
+    </a>
+  </div>
+</header>
+
+<script>
+  import { chooseSide, isFlipped, SIDE_CHANGED } from '../lib/side'
+
+  const buttons = document.querySelectorAll<HTMLElement>('[data-side]')
+  const show = (): void => {
+    for (const button of buttons)
+      button.ariaPressed = String((button.dataset.side === 'b') === isFlipped())
+  }
+  for (const button of buttons)
+    button.addEventListener('click', () => chooseSide(button.dataset.side === 'b' ? 'b' : 'w'))
+  document.addEventListener(SIDE_CHANGED, show)
+  show()
+</script>
+
+<style>
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--ground);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    height: 72px;
+  }
+  nav {
+    display: flex;
+    gap: 4px;
+    margin-inline-end: auto;
+  }
+  nav a {
+    padding: 8px 12px;
+    border-radius: 8px;
+    color: var(--soft);
+    font-size: 0.97rem;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: var(--ink);
+  }
+  .side {
+    display: flex;
+    padding: 3px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  .side button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 12px 0 9px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--soft);
+    font-size: 0.92rem;
+    font-weight: 540;
+    cursor: pointer;
+  }
+  .side button:hover {
+    color: var(--ink);
+  }
+  .side button[aria-pressed='true'] {
+    background: var(--ground);
+    color: var(--ink);
+    box-shadow: 0 1px 3px rgb(13 22 53 / 0.16);
+  }
+  .side svg {
+    width: 20px;
+    height: 20px;
+    stroke: light-dark(var(--navy), #b4bacd);
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+  }
+  .side .w {
+    fill: #fff;
+  }
+  .side .b {
+    fill: var(--navy);
+  }
+
+  @media (max-width: 1080px) {
+    nav {
+      display: none;
+    }
+    .side {
+      margin-inline-start: auto;
+    }
+  }
+  @media (max-width: 560px) {
+    .row {
+      height: 64px;
+      gap: 10px;
+    }
+    .side button {
+      padding: 0 9px;
+      min-width: 44px;
+      justify-content: center;
+    }
+    .side span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+</style>

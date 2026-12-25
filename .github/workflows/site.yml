@@ -1,0 +1,44 @@
+name: Website
+
+# The home and download page (site/): diagnostics, build and browser tests. It reads the pieces,
+# board colors, icon, version and screenshots from the app.
+on:
+  pull_request:
+    paths: &paths
+      - site/**
+      - src/shared/appearance.ts
+      - src/renderer/src/assets/pieces/**
+      - resources/icon.svg
+      - docs/screenshots/**
+      - package.json
+      - .github/workflows/site.yml
+  push:
+    branches: [master]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    name: Check, build and test
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

@@ -1,0 +1,59 @@
+---
+import type { VerdictText } from '../lib/verdict'
+
+type Props = VerdictText
+const { title, text, action } = Astro.props
+---
+
+<div class="verdict">
+  <div role="status" class="verdict-text">
+    <strong>{title}</strong>
+    {text}
+  </div>
+  <button type="button" class="button button-quiet">
+    {action}
+  </button>
+</div>
+
+{/* Global, because lib/verdict.ts writes a new text after each move. */}
+<style is:global>
+  .verdict {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    min-height: 84px;
+  }
+  .verdict-text {
+    display: grid;
+    gap: 2px;
+    text-wrap: balance;
+    line-height: 1.42;
+    color: var(--soft);
+  }
+  .verdict-text strong {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--ink);
+    font-size: 1.12rem;
+    font-weight: 640;
+    font-stretch: 106%;
+    letter-spacing: -0.01em;
+  }
+  .verdict .badge {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+    letter-spacing: -0.04em;
+  }
+  .verdict .button {
+    flex: none;
+  }
+
+  @media (max-width: 560px) {
+    .verdict {
+      min-height: 124px;
+    }
+  }
+</style>

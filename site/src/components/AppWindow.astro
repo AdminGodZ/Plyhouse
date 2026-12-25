@@ -1,0 +1,101 @@
+---
+import { Image } from 'astro:assets'
+import dark from '../../../docs/screenshots/opera-game-dark.png'
+import light from '../../../docs/screenshots/opera-game-light.png'
+
+const MODES = [
+  {
+    name: 'Play',
+    text: 'Take on the engine at the strength you choose, or a friend at the same computer. Add a clock if you like.'
+  },
+  {
+    name: 'Analyze',
+    text: "Paste a game and follow the engine's best lines. Try your own ideas and the original stays intact beside them."
+  },
+  {
+    name: 'Set up',
+    text: 'Place the pieces yourself, then play or study from that position.'
+  },
+  {
+    name: 'Match',
+    text: 'Let two engines play each other from any position, and watch.'
+  }
+]
+const shot = {
+  alt: 'Plyhouse analyzing the Opera Game: the board, three engine lines, the move list and the evaluation graph.',
+  widths: [1240, 2000, 2500],
+  sizes: '(max-width: 560px) 720px, (max-width: 1304px) 95vw, 1240px'
+}
+---
+
+<section class="wrap" id="app">
+  <div class="heading">
+    <h2>One window for both games</h2>
+    <p class="lead">
+      Your library keeps each game together with its notes, variations and review, as files on your
+      own disk. Bring games in and out as PGN for chess and PDN for checkers.
+    </p>
+  </div>
+  <div class="shot">
+    <Image class="only-light" src={light} {...shot} />
+    <Image class="only-dark" src={dark} {...shot} />
+  </div>
+  <ul>
+    {MODES.map(({ name, text }) => (
+      <li>
+        <h3>{name}</h3>
+        <p>{text}</p>
+      </li>
+    ))}
+  </ul>
+</section>
+
+<style>
+  .shot {
+    margin-top: clamp(32px, 4.5vw, 64px);
+  }
+  .shot img {
+    width: 100%;
+    height: auto;
+    border-radius: clamp(8px, 1.1vw, 14px);
+    box-shadow:
+      0 0 0 1px light-dark(rgb(13 22 53 / 0.14), rgb(255 255 255 / 0.16)),
+      0 40px 80px -32px rgb(0 0 0 / 0.42);
+  }
+  ul {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 32px clamp(24px, 3.4vw, 48px);
+    margin-top: clamp(36px, 4.5vw, 60px);
+  }
+  li {
+    display: grid;
+    gap: 8px;
+    align-content: start;
+  }
+  li p {
+    color: var(--soft);
+    text-wrap: pretty;
+  }
+
+  @media (max-width: 1080px) {
+    ul {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 560px) {
+    ul {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .shot {
+      overflow-x: auto;
+      margin-inline: -20px;
+      padding: 0 20px 40px;
+      scrollbar-width: none;
+    }
+    .shot img {
+      width: 720px;
+      max-width: none;
+    }
+  }
+</style>

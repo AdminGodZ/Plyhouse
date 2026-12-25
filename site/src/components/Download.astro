@@ -1,0 +1,164 @@
+---
+import { RELEASE_PAGE, REPO, VERSION } from '../lib/site'
+---
+
+<section class="download wrap" id="download">
+  <div class="text">
+    <h2>Download Plyhouse</h2>
+    <p class="lead">Version {VERSION}, with both engines included.</p>
+  </div>
+  <ul>
+    <li data-platform="windows">
+      <div>
+        <h3>Windows</h3>
+        <p>
+          The installer isn't signed, so Windows may warn you. Choose <b>More info</b>, then
+          <b>Run anyway</b>.
+        </p>
+      </div>
+      <div class="files">
+        <a class="button" href={RELEASE_PAGE}>
+          Installer
+        </a>
+      </div>
+    </li>
+    <li data-platform="linux">
+      <div>
+        <h3>Linux</h3>
+        <p>
+          For Ubuntu 22.04, Debian 12 and newer. Make the AppImage executable before you open it.
+        </p>
+      </div>
+      <div class="files">
+        <a class="button" href={RELEASE_PAGE}>
+          AppImage
+        </a>
+        <a class="button" href={RELEASE_PAGE}>
+          Debian package
+        </a>
+      </div>
+    </li>
+    <li data-platform="mac">
+      <div>
+        <h3>macOS</h3>
+        <p>
+          There's no ready-made app yet. With the <a href={`${REPO}#development`}>build tools</a>
+          installed, run this in the source folder.
+        </p>
+        <pre><code>{'npm ci --include=dev\nnpm run build:mac'}</code></pre>
+      </div>
+      <div class="files">
+        <button type="button" class="button" data-copy>
+          Copy commands
+        </button>
+      </div>
+    </li>
+  </ul>
+</section>
+
+<script>
+  // The visitor's own system comes first. Phones can't run Plyhouse, so there the order stays.
+  const agent = navigator.userAgent
+  const phone = /Android|iPhone|iPad/.test(agent)
+  const platform =
+    phone || agent.includes('Windows') ? 'windows' : agent.includes('Mac OS X') ? 'mac' : 'linux'
+  const yours = document.querySelector(`[data-platform="${platform}"]`)!
+  yours.classList.add('yours')
+  yours.parentElement!.prepend(yours)
+
+  const button = document.querySelector<HTMLElement>('[data-copy]')!
+  const commands = document.querySelector('.download pre')!
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(commands.textContent!.trim())
+      button.textContent = 'Copied'
+    } catch {
+      getSelection()?.selectAllChildren(commands)
+      button.textContent = 'Press Ctrl or ⌘ + C'
+    }
+    setTimeout(() => (button.textContent = 'Copy commands'), 2000)
+  })
+</script>
+
+<style>
+  .download {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: clamp(36px, 6vw, 96px);
+  }
+  .text {
+    display: grid;
+    align-content: start;
+    gap: 20px;
+  }
+  ul {
+    display: grid;
+  }
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 192px;
+    align-items: start;
+    gap: 16px 32px;
+    padding-block: 28px;
+    border-top: 1px solid var(--line);
+  }
+  li:first-child {
+    padding-top: 6px;
+    border-top: 0;
+  }
+  li > div:first-child {
+    display: grid;
+    gap: 8px;
+  }
+  li p {
+    color: var(--soft);
+    text-wrap: pretty;
+  }
+  b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  a:not(.button) {
+    color: var(--ink);
+  }
+  .files {
+    display: grid;
+    gap: 10px;
+    min-width: 172px;
+  }
+  li:not(.yours) .button {
+    background: transparent;
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.3);
+  }
+  li:not(.yours) .button:hover {
+    background: rgb(255 255 255 / 0.1);
+  }
+  pre {
+    margin-top: 6px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 0.07);
+    font:
+      0.9rem/1.6 ui-monospace,
+      SFMono-Regular,
+      Menlo,
+      Consolas,
+      monospace;
+    overflow-x: auto;
+  }
+  code {
+    font: inherit;
+  }
+
+  @media (max-width: 860px) {
+    .download {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 560px) {
+    li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

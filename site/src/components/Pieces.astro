@@ -1,0 +1,184 @@
+---
+import { BOARDS, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '../lib/pieces'
+
+const squares = (light: string, dark: string) =>
+  `repeating-conic-gradient(${dark} 0 25%, ${light} 0 50%) 0 0 / 100% 100%`
+---
+
+<section class="pieces" id="pieces">
+  <div class="wrap heading">
+    <h2>Eleven piece sets, twelve boards</h2>
+    <p class="lead">
+      Pick one and every board on this page changes, the same way it does in the app.
+    </p>
+  </div>
+  <div class="rank" aria-hidden="true">
+    {[...'rnbqkbnrRNBQKBNR'].map((piece) => (
+      <img src={pieceUrl(DEFAULT_SET, piece)} alt="" data-piece={piece} loading="lazy" />
+    ))}
+  </div>
+  <form class="wrap" autocomplete="off">
+    <fieldset class="sets">
+      <legend>Pieces</legend>
+      <div class="options">
+        {SETS.map(({ id, name }) => (
+          <label>
+            <input type="radio" name="set" value={id} checked={id === DEFAULT_SET} />
+            <img src={pieceUrl(id, 'N')} alt="" loading="lazy" />
+            <span>{name}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+    <fieldset class="boards">
+      <legend>Board</legend>
+      <div class="options">
+        {BOARDS.map(({ id, name, light, dark }) => (
+          <label>
+            <input type="radio" name="board" value={id} checked={id === DEFAULT_BOARD} />
+            <i style={`background:${squares(light, dark)}`} />
+            <span>{name}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  </form>
+</section>
+
+<script>
+  import { boardImage } from '../lib/board-image'
+  import { BOARDS, pieceUrl } from '../lib/pieces'
+
+  const root = document.documentElement
+  const picked = (event: Event): string => (event.target as HTMLInputElement).value
+
+  document.querySelector('.sets')!.addEventListener('change', async (event) => {
+    const set = picked(event)
+    root.dataset.pieces = set
+    // Load the whole set first, so the boards change all at once.
+    await Promise.all(
+      [...'prnbqkPRNBQK'].map((piece) => {
+        const image = new Image()
+        image.src = pieceUrl(set, piece)
+        return image.decode().catch(() => {})
+      })
+    )
+    if (root.dataset.pieces !== set) return
+    for (const image of document.querySelectorAll<HTMLImageElement>('img[data-piece]'))
+      image.src = pieceUrl(set, image.dataset.piece!)
+  })
+
+  document.querySelector('.boards')!.addEventListener('change', (event) => {
+    const style = BOARDS.find(({ id }) => id === picked(event))!
+    const image = boardImage(style)
+    const values = {
+      '--square-light': style.light,
+      '--square-dark': style.dark,
+      '--board-image': image,
+      '--board-size': image && '100% 100%',
+      '--rank-size': image && '100% 400%'
+    }
+    // An empty value takes the property away, back to global.css.
+    for (const [name, value] of Object.entries(values)) root.style.setProperty(name, value)
+  })
+</script>
+
+<style>
+  .pieces {
+    overflow: clip;
+  }
+  .rank {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    margin-top: clamp(36px, 4.5vw, 64px);
+    background: var(--board-image) 0 0 / var(--rank-size, 25% 100%);
+  }
+  .rank img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    padding: 5%;
+  }
+  form {
+    display: grid;
+    gap: 36px;
+    margin-top: 40px;
+  }
+  legend {
+    padding: 0;
+    margin-bottom: 14px;
+    font-size: 1.3rem;
+    font-weight: 620;
+    font-stretch: 106%;
+    letter-spacing: -0.015em;
+  }
+  .options {
+    display: grid;
+    gap: 8px;
+  }
+  .sets .options {
+    grid-template-columns: repeat(11, minmax(0, 1fr));
+  }
+  .boards .options {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  label {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 10px 4px 9px;
+    border-radius: 12px;
+    color: var(--soft);
+    font-size: 0.84rem;
+    line-height: 1.2;
+    text-align: center;
+    cursor: pointer;
+  }
+  label:hover {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+  label:has(input:checked) {
+    color: var(--ink);
+    background: var(--lift);
+    box-shadow: 0 0 0 2px var(--ink);
+  }
+  label:has(input:focus-visible) {
+    outline: 3px solid var(--ink);
+    outline-offset: 4px;
+  }
+  label img {
+    width: min(60px, 86%);
+    aspect-ratio: 1;
+  }
+  label i {
+    width: min(52px, 80%);
+    aspect-ratio: 1;
+    border-radius: 7px;
+    background-position: 0 0;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
+  }
+
+  @media (max-width: 1080px) {
+    .sets .options {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .boards .options {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 560px) {
+    .sets .options,
+    .boards .options {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+</style>

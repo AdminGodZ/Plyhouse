@@ -1,0 +1,33 @@
+# Third-party notices
+
+Plyhouse's own MIT license is in `LICENSE.txt` in the packaged app's resources directory. The paths below are relative to that directory.
+
+## Engines
+
+[Regicide](https://github.com/AdminGodZ/Regicide) powers American checkers. Copyright (c) 2026 AdminGod. Its [MIT license](https://github.com/AdminGodZ/Regicide/blob/master/LICENSE) ships alongside the executable as `engine/regicide/LICENSE.txt`. The file `engine/regicide/build-info.json` identifies the source used for the build.
+
+Plyhouse bundles the unmodified Stockfish.js 19.0.1 Full and Lite single-threaded engines, maintained by Nathan Rugg and the Stockfish contributors, under GNU GPL version 3. Each engine runs as a separate UCI process. The license is included at `engine/Copying.txt`.
+
+Corresponding source and build instructions for the exact engine package are available at [Stockfish.js 19.0.1](https://github.com/nmrugg/stockfish.js/tree/0d5dd7944f88c817c07a26bc4fb1905d5f9c46d6), the verified commit behind tag `v19.0.1`. The [npm stockfish 19.0.1 distribution](https://www.npmjs.com/package/stockfish/v/19.0.1) contains the binaries. Upstream Stockfish is at [official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish).
+
+## Libraries and artwork
+
+Chess rules use [chess.js](https://github.com/jhlywa/chess.js), BSD-2-Clause. Interface components use [shadcn/ui](https://github.com/shadcn-ui/ui) and Radix UI, MIT, with Lucide icons, ISC. The bundled Geist font uses the SIL Open Font License. Its license file remains in the installed dependency package.
+
+The chess piece sets are unmodified SVG files, taken from the [lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece) repository, whose `COPYING.md` records each set's licence. Only the file names were changed, to lower case:
+
+- Cburnett by [Colin M. L. Burnett](https://en.wikipedia.org/wiki/User:Cburnett), used under the 3-clause BSD licence, one of the licences he offers on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) (the others are GPL, GFDL and CC BY-SA 3.0).
+- Chessnut by [Alexis Luengas](https://github.com/LexLuengas/chessnut-pieces), Apache 2.0.
+- Fantasy, Spatial and Celtic by [Maurizio Monge](https://github.com/maurimo/chess-art), MIT.
+- Firi by [James Faure](https://github.com/jfaure/Firi-pieceset), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Papercut by [Nikolay Anzarov](https://nikoichu.itch.io/), CC BY 4.0.
+- Totoy by Kosal Sen, CC BY 4.0.
+- Kiwen-suwi by [neverRare](https://github.com/neverRare), CC BY 4.0.
+- RhosGFX by [RhosGFX](https://rhosgfx.itch.io/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- Shapes by [flugsio](https://github.com/flugsio/chess_shapes), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+The boards, the checkers pieces and the move-quality icons are drawn in Plyhouse's own code. The Book icon is Lucide's `book-open`, ISC.
+
+## Opening data
+
+Opening positions are derived from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings/tree/a6189a30dc273ccb21fc2536a9a2fefd5592a67a), CC0 1.0 Universal, containing 3,865 named lines and 7,982 unique positions. A further 4,060 positions come from the [lichess.org open database](https://database.lichess.org/), CC0 1.0 Universal: the first 3,000,000,000 bytes of each of `lichess_db_standard_rated_2026-06.pgn.zst` through `2026-09`, which contain 623,337 rated blitz, rapid and classical games between players rated 2200+. Positions within 40 plies that occur in at least 1 of 5,000 of those games are kept. To rebuild, run `for m in 06 07 08 09; do curl -s -r 0-2999999999 https://database.lichess.org/standard/lichess_db_standard_rated_2026-$m.pgn.zst | zstd -dc 2>/dev/null; done | npx tsx scripts/build-opening-book.ts <chess-openings checkout> - "<source description>"`, then Prettier. The CC0 text is included in `resources/openings/CC0.txt`. This is opening data only; Plyhouse's analysis and interface are independently implemented.

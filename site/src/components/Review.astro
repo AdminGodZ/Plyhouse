@@ -1,0 +1,330 @@
+---
+import { ends, positionOf } from '../lib/position'
+import { describe, FIRST_PLY, game, GLYPHS, titled, winning } from '../lib/review'
+import Board from './Board.astro'
+import Icon from './Icon.astro'
+
+const last = game.moves.length
+const first = describe(FIRST_PLY)
+const move = game.moves[FIRST_PLY - 1]
+const values = [winning(game.moves[0].score), ...game.moves.map(({ score }) => winning(score))]
+const area = `M0 100${values.map((value, i) => `L${i} ${100 - value}`).join('')}V100Z`
+const across = (ply: number) => `${(ply / last) * 100}%`
+---
+
+<section class="review" id="review">
+  <div class="wrap heading">
+    <h2>See where the game turned</h2>
+    <p class="lead">
+      Review grades every move and estimates each player's accuracy. This is Morphy's Opera Game,
+      reviewed in Plyhouse. Drag along the graph to move through it.
+    </p>
+  </div>
+  <div class="wrap grid">
+    <Board
+      game="chess"
+      position={positionOf(move.fen)}
+      last={ends(move.uci)}
+      role="img"
+      aria-label={`Position after ${first.spoken}`}
+    />
+    <div class="move">
+      <p class="name" aria-live="polite">
+        {first.name}
+      </p>
+      <p class="says">
+        <span class="grade" data-grade={first.grade}>
+          {titled(first.grade!)}
+        </span>
+        <span class="text">{first.text}</span>
+      </p>
+      <div class="graph">
+        <svg viewBox={`0 0 ${last} 100`} preserveAspectRatio="none" aria-hidden="true">
+          <path d={area}></path>
+        </svg>
+        {game.moves.map(
+          ({ grade }, i) =>
+            GLYPHS[grade] && (
+              <i
+                class="mark"
+                data-grade={grade}
+                style={`left:${across(i + 1)};top:${Math.max(100 - values[i + 1], 7)}%`}
+              />
+            )
+        )}
+        <i class="cursor" style={`left:${across(FIRST_PLY)}`}></i>
+        <input
+          type="range"
+          min="0"
+          max={last}
+          step="1"
+          value={FIRST_PLY}
+          autocomplete="off"
+          aria-label="Move in the game"
+          aria-valuetext={`${first.spoken}, ${first.grade}`}
+        />
+      </div>
+      <div class="foot">
+        <div class="controls">
+          <button type="button" data-step="-1" aria-label="Previous move">
+            <Icon name="previous" />
+          </button>
+          <button type="button" data-play aria-label="Play the game">
+            <Icon name="play" />
+            <Icon name="pause" />
+          </button>
+          <button type="button" data-step="1" aria-label="Next move">
+            <Icon name="next" />
+          </button>
+        </div>
+        <dl>
+          {[game.white, game.black].map(({ name, accuracy }) => (
+            <div>
+              <dt>{name}</dt>
+              <dd>{accuracy.toFixed(1)}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { Board } from '../lib/board'
+  import { isCalm } from '../lib/motion'
+  import { currentPiece } from '../lib/pieces'
+  import { ends, positionOf } from '../lib/position'
+  import { describe, FIRST_PLY, game, titled } from '../lib/review'
+
+  const section = document.querySelector<HTMLElement>('#review')!
+  const find = <T extends HTMLElement>(selector: string): T => section.querySelector<T>(selector)!
+  const board = new Board(find('.board'), currentPiece)
+  const slider = find<HTMLInputElement>('input')
+  const playButton = find('[data-play]')
+  const grade = find('.grade')
+  const steps = [...section.querySelectorAll<HTMLButtonElement>('[data-step]')]
+  const last = game.moves.length
+  let ply = FIRST_PLY
+  let timer = 0
+
+  function show(next: number): void {
+    ply = Math.max(0, Math.min(last, next))
+    const move = ply ? game.moves[ply - 1] : null
+    const says = describe(ply)
+    board.show(positionOf(move?.fen ?? game.start))
+    board.stamp()
+    if (move) {
+      const [from, to] = ends(move.uci)
+      board.mark([
+        [from, 'last'],
+        [to, 'last']
+      ])
+      board.stamp(to, move.grade)
+      grade.dataset.grade = move.grade
+      grade.textContent = titled(move.grade)
+    } else board.mark([])
+    grade.hidden = !move
+    find('.name').textContent = says.name
+    find('.text').textContent = says.text
+    find('.cursor').style.left = `${(ply / last) * 100}%`
+    slider.value = String(ply)
+    slider.ariaValueText = move ? `${says.spoken}, ${move.grade}` : says.spoken
+    board.element.ariaLabel = move ? `Position after ${says.spoken}` : says.spoken
+    for (const button of steps) button.disabled = ply === (button.dataset.step === '1' ? last : 0)
+  }
+
+  function stop(): void {
+    clearInterval(timer)
+    timer = 0
+    playButton.ariaLabel = 'Play the game'
+    playButton.classList.remove('playing')
+  }
+
+  function start(): void {
+    if (ply === last) show(0)
+    timer = window.setInterval(() => {
+      show(ply + 1)
+      if (ply === last) stop()
+    }, 1000)
+    playButton.ariaLabel = 'Pause'
+    playButton.classList.add('playing')
+  }
+
+  slider.addEventListener('input', () => {
+    stop()
+    show(slider.valueAsNumber)
+  })
+  playButton.addEventListener('click', () => (timer ? stop() : start()))
+  for (const button of steps)
+    button.addEventListener('click', () => {
+      stop()
+      show(ply + Number(button.dataset.step))
+    })
+  // "See the rest", under the board on the first screen.
+  document.addEventListener('plyhouse:watch', () => {
+    stop()
+    show(FIRST_PLY)
+    section.scrollIntoView()
+    setTimeout(() => !timer && start(), isCalm() ? 0 : 900)
+  })
+  show(ply)
+</script>
+
+<style>
+  /* The heading, board and graph fit on one screen. */
+  .review {
+    padding-block: clamp(48px, 5vw, 72px);
+    background: var(--tint);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: clamp(360px, 100svh - 372px, 544px) minmax(0, 1fr);
+    gap: clamp(32px, 4.4vw, 64px);
+    margin-top: clamp(28px, 3.2vw, 44px);
+  }
+  .move {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 18px;
+    min-width: 0;
+  }
+  .name {
+    font-stretch: 112%;
+    font-weight: 640;
+    font-size: clamp(3rem, 7.4vw, 6.4rem);
+    line-height: 0.95;
+    letter-spacing: -0.05em;
+    white-space: nowrap;
+  }
+  .says {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-height: 34px;
+    color: var(--soft);
+  }
+  .grade {
+    padding: 4px 12px;
+    border-radius: 8px;
+    background: color-mix(in oklab, var(--grade) 82%, #000);
+    color: #fff;
+    font-weight: 620;
+  }
+  .controls {
+    display: flex;
+    gap: 8px;
+  }
+  .controls button {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 48px;
+    border: 0;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    cursor: pointer;
+    transition: background-color 0.16s;
+  }
+  .controls button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ink) 15%, transparent);
+  }
+  .controls button:disabled {
+    opacity: 0.38;
+    cursor: default;
+  }
+  .controls :not(.playing) > :global(.icon-pause),
+  .controls .playing > :global(.icon-play) {
+    display: none;
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px 32px;
+    width: 100%;
+  }
+  dl {
+    display: flex;
+    gap: 36px;
+  }
+  dl div {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+  dt {
+    color: var(--soft);
+  }
+  dd {
+    font-size: 2.3rem;
+    font-weight: 640;
+    font-stretch: 112%;
+    line-height: 1.1;
+    letter-spacing: -0.035em;
+  }
+  .graph {
+    position: relative;
+    flex: 1 0 128px;
+    width: 100%;
+    margin-block: 14px 10px;
+    border-radius: 14px;
+    background: var(--night);
+  }
+  .graph svg {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    border-radius: 14px;
+    fill: #fff;
+    box-shadow: 0 0 0 1.5px var(--night-edge);
+  }
+  .mark {
+    position: absolute;
+    width: 15px;
+    height: 15px;
+    margin: -7.5px;
+    border-radius: 50%;
+    background: var(--grade);
+    box-shadow: 0 0 0 2.5px var(--navy);
+  }
+  .cursor {
+    position: absolute;
+    top: -8px;
+    bottom: -8px;
+    width: 4px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: var(--square-dark);
+    box-shadow: 0 0 0 2px var(--ground);
+    transition: left 0.16s var(--ease);
+  }
+  .graph input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+    touch-action: pan-y;
+  }
+  .graph:has(input:focus-visible) {
+    outline: 3px solid var(--ink);
+    outline-offset: 5px;
+  }
+
+  @media (max-width: 860px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .move {
+      gap: 14px;
+    }
+    .graph {
+      flex-basis: 136px;
+    }
+  }
+</style>

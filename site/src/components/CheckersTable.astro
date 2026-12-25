@@ -1,0 +1,119 @@
+---
+import { CHECKERS_LAST, CHECKERS_START, CHECKERS_TASK } from '../lib/puzzles'
+import Board from './Board.astro'
+import Verdict from './Verdict.astro'
+---
+
+<div class="table away" id="jump" data-table="checkers" inert>
+  <Board
+    game="checkers"
+    position={CHECKERS_START}
+    last={CHECKERS_LAST}
+    role="group"
+    aria-label="A checkers position, White to move"
+  />
+  <Verdict {...CHECKERS_TASK} />
+</div>
+
+<script>
+  import { Board, type Mark } from '../lib/board'
+  import { wait } from '../lib/motion'
+  import { checkersPiece } from '../lib/pieces'
+  import { NUMBERS } from '../lib/position'
+  import { CHECKERS_LAST, CHECKERS_START, CHECKERS_TASK, JUMP, TAKEN } from '../lib/puzzles'
+  import { say } from '../lib/verdict'
+
+  const START = JUMP[0]
+  const END = JUMP[JUMP.length - 1]
+  const last = CHECKERS_LAST.map((index): Mark => [index, 'last'])
+  const table = document.querySelector<HTMLElement>('#jump')!
+  const board = new Board(table.querySelector<HTMLElement>('.board')!, checkersPiece)
+  let state: 'ready' | 'chosen' | 'played' = 'ready'
+  let run = 0
+
+  function reset(): void {
+    run++
+    state = 'ready'
+    board.show(CHECKERS_START)
+    board.mark(last)
+    say(table, CHECKERS_TASK)
+    relabel()
+  }
+
+  async function play(): Promise<void> {
+    const mine = ++run
+    state = 'played'
+    const position = new Map(CHECKERS_START)
+    for (let i = 1; i < JUMP.length; i++) {
+      position.delete(JUMP[i - 1])
+      position.delete(TAKEN[i - 1])
+      position.set(JUMP[i], 'w')
+      board.show(position)
+      board.mark([
+        ...JUMP.slice(0, i + 1).map((index): Mark => [index, 'last']),
+        ...TAKEN.slice(0, i).map((index): Mark => [index, 'gone'])
+      ])
+      await wait(380)
+      if (mine !== run) return
+    }
+    position.set(END, 'W')
+    board.show(position)
+    say(table, {
+      title: '27x18x11x2',
+      text: 'Three pieces taken in one move, and White has a king.',
+      action: 'Play it again'
+    })
+    relabel()
+  }
+
+  function press(index: number): void {
+    if (state === 'played') return
+    if (index === START) {
+      state = state === 'chosen' ? 'ready' : 'chosen'
+      board.mark(
+        state === 'chosen'
+          ? [
+              [START, 'chosen'],
+              [END, 'target']
+            ]
+          : last
+      )
+    } else if (state === 'chosen' && index === END) void play()
+    else if (CHECKERS_START.get(index) === 'w')
+      say(table, {
+        title: 'A capture is required.',
+        text: 'Only the piece on 27 can take.',
+        action: 'Show me'
+      })
+  }
+
+  const relabel = board.addKeys((index) => {
+    const number = NUMBERS.get(index)
+    if (!number) return null
+    const piece = state === 'played' ? null : CHECKERS_START.get(index)
+    return `Square ${number}${piece ? `, ${piece === 'w' ? 'white' : 'black'} piece` : ''}`
+  }, press)
+
+  board.element.addEventListener('pointerdown', (event) => {
+    const index = board.at(event)
+    if (!event.button && index !== null) press(index)
+  })
+  board.element.addEventListener('pointermove', (event) => {
+    const index = board.at(event)
+    const canMove = index === START || (state === 'chosen' && index === END)
+    board.element.classList.toggle('movable', state !== 'played' && canMove)
+  })
+  table
+    .querySelector('.verdict .button')!
+    .addEventListener('click', () => (state === 'played' ? reset() : void play()))
+</script>
+
+<style is:global>
+  #jump .piece svg {
+    padding: 9%;
+    overflow: visible;
+  }
+  #jump .movable {
+    cursor: pointer;
+  }
+</style>

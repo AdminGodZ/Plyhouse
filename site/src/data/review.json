@@ -1,0 +1,672 @@
+{
+  "engine": "Stockfish 19 Full, depth 16",
+  "puzzle": {
+    "fen": "rn2kb1r/p3qppp/2p2n2/1p2p1B1/2B1P3/1QN5/PPP2PPP/R3K2R w KQkq - 0 10",
+    "moves": [
+      {
+        "san": "Bf4",
+        "uci": "g5f4",
+        "grade": "blunder",
+        "before": 439,
+        "after": -708,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Bxf6",
+        "uci": "g5f6",
+        "grade": "mistake",
+        "before": 472,
+        "after": 157,
+        "reply": "Qxf6",
+        "replyUci": "e7f6"
+      },
+      {
+        "san": "Bh6",
+        "uci": "g5h6",
+        "grade": "blunder",
+        "before": 482,
+        "after": -824,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Bh4",
+        "uci": "g5h4",
+        "grade": "blunder",
+        "before": 482,
+        "after": -530,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Be3",
+        "uci": "g5e3",
+        "grade": "blunder",
+        "before": 452,
+        "after": -559,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Bd2",
+        "uci": "g5d2",
+        "grade": "blunder",
+        "before": 483,
+        "after": -565,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Bxb5",
+        "uci": "c4b5",
+        "grade": "blunder",
+        "before": 472,
+        "after": 0,
+        "reply": "cxb5",
+        "replyUci": "c6b5"
+      },
+      {
+        "san": "Bd5",
+        "uci": "c4d5",
+        "grade": "miss",
+        "before": 481,
+        "after": 32,
+        "reply": "a6",
+        "replyUci": "a7a6"
+      },
+      {
+        "san": "Bc1",
+        "uci": "g5c1",
+        "grade": "blunder",
+        "before": 500,
+        "after": -607,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Be6",
+        "uci": "c4e6",
+        "grade": "blunder",
+        "before": 486,
+        "after": -661,
+        "reply": "Qxe6",
+        "replyUci": "e7e6"
+      },
+      {
+        "san": "Bd3",
+        "uci": "c4d3",
+        "grade": "miss",
+        "before": 460,
+        "after": -8,
+        "reply": "Nbd7",
+        "replyUci": "b8d7"
+      },
+      {
+        "san": "Bf1",
+        "uci": "c4f1",
+        "grade": "miss",
+        "before": 528,
+        "after": 0,
+        "reply": "Nbd7",
+        "replyUci": "b8d7"
+      },
+      {
+        "san": "Bxf7+",
+        "uci": "c4f7",
+        "grade": "blunder",
+        "before": 468,
+        "after": -573,
+        "reply": "Qxf7",
+        "replyUci": "e7f7"
+      },
+      {
+        "san": "Be2",
+        "uci": "c4e2",
+        "grade": "mistake",
+        "before": 532,
+        "after": 13,
+        "reply": "Nbd7",
+        "replyUci": "b8d7"
+      },
+      {
+        "san": "Qa4",
+        "uci": "b3a4",
+        "grade": "blunder",
+        "before": 453,
+        "after": -849,
+        "reply": "bxa4",
+        "replyUci": "b5a4"
+      },
+      {
+        "san": "Qb4",
+        "uci": "b3b4",
+        "grade": "blunder",
+        "before": 483,
+        "after": -870,
+        "reply": "Qxb4",
+        "replyUci": "e7b4"
+      },
+      {
+        "san": "Na4",
+        "uci": "c3a4",
+        "grade": "blunder",
+        "before": 435,
+        "after": -593,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Nxb5",
+        "uci": "c3b5",
+        "grade": "brilliant",
+        "before": 520,
+        "after": 520,
+        "reply": "Na6",
+        "replyUci": "b8a6"
+      },
+      {
+        "san": "Qxb5",
+        "uci": "b3b5",
+        "grade": "blunder",
+        "before": 502,
+        "after": -677,
+        "reply": "cxb5",
+        "replyUci": "c6b5"
+      },
+      {
+        "san": "Ne2",
+        "uci": "c3e2",
+        "grade": "blunder",
+        "before": 454,
+        "after": -529,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Nd1",
+        "uci": "c3d1",
+        "grade": "blunder",
+        "before": 509,
+        "after": -613,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Nb1",
+        "uci": "c3b1",
+        "grade": "blunder",
+        "before": 535,
+        "after": -551,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Qa3",
+        "uci": "b3a3",
+        "grade": "blunder",
+        "before": 462,
+        "after": -661,
+        "reply": "Qxa3",
+        "replyUci": "e7a3"
+      },
+      {
+        "san": "a3",
+        "uci": "a2a3",
+        "grade": "blunder",
+        "before": 488,
+        "after": -496,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "f3",
+        "uci": "f2f3",
+        "grade": "blunder",
+        "before": 470,
+        "after": -543,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "f4",
+        "uci": "f2f4",
+        "grade": "blunder",
+        "before": 470,
+        "after": -543,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "g3",
+        "uci": "g2g3",
+        "grade": "blunder",
+        "before": 507,
+        "after": -561,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "g4",
+        "uci": "g2g4",
+        "grade": "blunder",
+        "before": 480,
+        "after": -560,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "a4",
+        "uci": "a2a4",
+        "grade": "blunder",
+        "before": 440,
+        "after": -541,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "h3",
+        "uci": "h2h3",
+        "grade": "blunder",
+        "before": 483,
+        "after": -529,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "h4",
+        "uci": "h2h4",
+        "grade": "blunder",
+        "before": 469,
+        "after": -544,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Rb1",
+        "uci": "a1b1",
+        "grade": "blunder",
+        "before": 484,
+        "after": -571,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Rd1",
+        "uci": "a1d1",
+        "grade": "blunder",
+        "before": 496,
+        "after": -398,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Ke2",
+        "uci": "e1e2",
+        "grade": "blunder",
+        "before": 449,
+        "after": -516,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Nd5",
+        "uci": "c3d5",
+        "grade": "blunder",
+        "before": 466,
+        "after": -472,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Kd2",
+        "uci": "e1d2",
+        "grade": "blunder",
+        "before": 455,
+        "after": -582,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Kd1",
+        "uci": "e1d1",
+        "grade": "blunder",
+        "before": 469,
+        "after": -563,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Kf1",
+        "uci": "e1f1",
+        "grade": "blunder",
+        "before": 522,
+        "after": -543,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Rc1",
+        "uci": "a1c1",
+        "grade": "blunder",
+        "before": 515,
+        "after": -584,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Rg1",
+        "uci": "h1g1",
+        "grade": "blunder",
+        "before": 478,
+        "after": -577,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "Rf1",
+        "uci": "h1f1",
+        "grade": "blunder",
+        "before": 505,
+        "after": -558,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "O-O",
+        "uci": "e1g1",
+        "grade": "blunder",
+        "before": 492,
+        "after": -488,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      },
+      {
+        "san": "O-O-O",
+        "uci": "e1c1",
+        "grade": "blunder",
+        "before": 501,
+        "after": -439,
+        "reply": "bxc4",
+        "replyUci": "b5c4"
+      }
+    ]
+  },
+  "game": {
+    "start": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "white": {
+      "name": "Paul Morphy",
+      "accuracy": 97
+    },
+    "black": {
+      "name": "Duke Karl and Count Isouard",
+      "accuracy": 79.7
+    },
+    "moves": [
+      {
+        "san": "e4",
+        "uci": "e2e4",
+        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "grade": "book",
+        "score": 36,
+        "best": "e4"
+      },
+      {
+        "san": "e5",
+        "uci": "e7e5",
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "grade": "book",
+        "score": 19,
+        "best": "e5"
+      },
+      {
+        "san": "Nf3",
+        "uci": "g1f3",
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+        "grade": "book",
+        "score": 21,
+        "best": "Nf3"
+      },
+      {
+        "san": "d6",
+        "uci": "d7d6",
+        "fen": "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+        "grade": "book",
+        "score": 55,
+        "best": "Nc6"
+      },
+      {
+        "san": "d4",
+        "uci": "d2d4",
+        "fen": "rnbqkbnr/ppp2ppp/3p4/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3",
+        "grade": "book",
+        "score": 60,
+        "best": "d4"
+      },
+      {
+        "san": "Bg4",
+        "uci": "c8g4",
+        "fen": "rn1qkbnr/ppp2ppp/3p4/4p3/3PP1b1/5N2/PPP2PPP/RNBQKB1R w KQkq - 1 4",
+        "grade": "book",
+        "score": 98,
+        "best": "Nf6"
+      },
+      {
+        "san": "dxe5",
+        "uci": "d4e5",
+        "fen": "rn1qkbnr/ppp2ppp/3p4/4P3/4P1b1/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 4",
+        "grade": "book",
+        "score": 103,
+        "best": "Nc3"
+      },
+      {
+        "san": "Bxf3",
+        "uci": "g4f3",
+        "fen": "rn1qkbnr/ppp2ppp/3p4/4P3/4P3/5b2/PPP2PPP/RNBQKB1R w KQkq - 0 5",
+        "grade": "inaccuracy",
+        "score": 185,
+        "best": "Nc6"
+      },
+      {
+        "san": "Qxf3",
+        "uci": "d1f3",
+        "fen": "rn1qkbnr/ppp2ppp/3p4/4P3/4P3/5Q2/PPP2PPP/RNB1KB1R b KQkq - 0 5",
+        "grade": "best",
+        "score": 176,
+        "best": "Qxf3"
+      },
+      {
+        "san": "dxe5",
+        "uci": "d6e5",
+        "fen": "rn1qkbnr/ppp2ppp/8/4p3/4P3/5Q2/PPP2PPP/RNB1KB1R w KQkq - 0 6",
+        "grade": "best",
+        "score": 174,
+        "best": "dxe5"
+      },
+      {
+        "san": "Bc4",
+        "uci": "f1c4",
+        "fen": "rn1qkbnr/ppp2ppp/8/4p3/2B1P3/5Q2/PPP2PPP/RNB1K2R b KQkq - 1 6",
+        "grade": "good",
+        "score": 131,
+        "best": "Qb3"
+      },
+      {
+        "san": "Nf6",
+        "uci": "g8f6",
+        "fen": "rn1qkb1r/ppp2ppp/5n2/4p3/2B1P3/5Q2/PPP2PPP/RNB1K2R w KQkq - 2 7",
+        "grade": "mistake",
+        "score": 309,
+        "best": "Qf6"
+      },
+      {
+        "san": "Qb3",
+        "uci": "f3b3",
+        "fen": "rn1qkb1r/ppp2ppp/5n2/4p3/2B1P3/1Q6/PPP2PPP/RNB1K2R b KQkq - 3 7",
+        "grade": "best",
+        "score": 326,
+        "best": "Qb3"
+      },
+      {
+        "san": "Qe7",
+        "uci": "d8e7",
+        "fen": "rn2kb1r/ppp1qppp/5n2/4p3/2B1P3/1Q6/PPP2PPP/RNB1K2R w KQkq - 4 8",
+        "grade": "best",
+        "score": 310,
+        "best": "Qe7"
+      },
+      {
+        "san": "Nc3",
+        "uci": "b1c3",
+        "fen": "rn2kb1r/ppp1qppp/5n2/4p3/2B1P3/1QN5/PPP2PPP/R1B1K2R b KQkq - 5 8",
+        "grade": "good",
+        "score": 255,
+        "best": "Qxb7"
+      },
+      {
+        "san": "c6",
+        "uci": "c7c6",
+        "fen": "rn2kb1r/pp2qppp/2p2n2/4p3/2B1P3/1QN5/PPP2PPP/R1B1K2R w KQkq - 0 9",
+        "grade": "best",
+        "score": 280,
+        "best": "c6"
+      },
+      {
+        "san": "Bg5",
+        "uci": "c1g5",
+        "fen": "rn2kb1r/pp2qppp/2p2n2/4p1B1/2B1P3/1QN5/PPP2PPP/R3K2R b KQkq - 1 9",
+        "grade": "best",
+        "score": 269,
+        "best": "Bg5"
+      },
+      {
+        "san": "b5",
+        "uci": "b7b5",
+        "fen": "rn2kb1r/p3qppp/2p2n2/1p2p1B1/2B1P3/1QN5/PPP2PPP/R3K2R w KQkq - 0 10",
+        "grade": "mistake",
+        "score": 565,
+        "best": "Kd8"
+      },
+      {
+        "san": "Nxb5",
+        "uci": "c3b5",
+        "fen": "rn2kb1r/p3qppp/2p2n2/1N2p1B1/2B1P3/1Q6/PPP2PPP/R3K2R b KQkq - 0 10",
+        "grade": "brilliant",
+        "score": 557,
+        "best": "Nxb5"
+      },
+      {
+        "san": "cxb5",
+        "uci": "c6b5",
+        "fen": "rn2kb1r/p3qppp/5n2/1p2p1B1/2B1P3/1Q6/PPP2PPP/R3K2R w KQkq - 0 11",
+        "grade": "inaccuracy",
+        "score": 797,
+        "best": "Qb4+"
+      },
+      {
+        "san": "Bxb5+",
+        "uci": "c4b5",
+        "fen": "rn2kb1r/p3qppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/R3K2R b KQkq - 0 11",
+        "grade": "best",
+        "score": 789,
+        "best": "Bxb5+"
+      },
+      {
+        "san": "Nbd7",
+        "uci": "b8d7",
+        "fen": "r3kb1r/p2nqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/R3K2R w KQkq - 1 12",
+        "grade": "best",
+        "score": 792,
+        "best": "Nbd7"
+      },
+      {
+        "san": "O-O-O",
+        "uci": "e1c1",
+        "fen": "r3kb1r/p2nqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR3R b kq - 2 12",
+        "grade": "best",
+        "score": 789,
+        "best": "O-O-O"
+      },
+      {
+        "san": "Rd8",
+        "uci": "a8d8",
+        "fen": "3rkb1r/p2nqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR3R w k - 3 13",
+        "grade": "excellent",
+        "score": 894,
+        "best": "Rb8"
+      },
+      {
+        "san": "Rxd7",
+        "uci": "d1d7",
+        "fen": "3rkb1r/p2Rqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2K4R b k - 0 13",
+        "grade": "best",
+        "score": 890,
+        "best": "Rxd7"
+      },
+      {
+        "san": "Rxd7",
+        "uci": "d8d7",
+        "fen": "4kb1r/p2rqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2K4R w k - 0 14",
+        "grade": "excellent",
+        "score": 930,
+        "best": "Nxd7"
+      },
+      {
+        "san": "Rd1",
+        "uci": "h1d1",
+        "fen": "4kb1r/p2rqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR4 b k - 1 14",
+        "grade": "best",
+        "score": 907,
+        "best": "Rd1"
+      },
+      {
+        "san": "Qe6",
+        "uci": "e7e6",
+        "fen": "4kb1r/p2r1ppp/4qn2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 2 15",
+        "grade": "excellent",
+        "score": 1038,
+        "best": "Qb4"
+      },
+      {
+        "san": "Bxd7+",
+        "uci": "b5d7",
+        "fen": "4kb1r/p2B1ppp/4qn2/4p1B1/4P3/1Q6/PPP2PPP/2KR4 b k - 0 15",
+        "grade": "best",
+        "score": 1029,
+        "best": "Bxd7+"
+      },
+      {
+        "san": "Nxd7",
+        "uci": "f6d7",
+        "fen": "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 0 16",
+        "grade": "excellent",
+        "score": "#2",
+        "best": "Qxd7"
+      },
+      {
+        "san": "Qb8+",
+        "uci": "b3b8",
+        "fen": "1Q2kb1r/p2n1ppp/4q3/4p1B1/4P3/8/PPP2PPP/2KR4 b k - 1 16",
+        "grade": "best",
+        "score": "#1",
+        "best": "Qb8+"
+      },
+      {
+        "san": "Nxb8",
+        "uci": "d7b8",
+        "fen": "1n2kb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2KR4 w k - 0 17",
+        "grade": "best",
+        "score": "#1",
+        "best": "Nxb8"
+      },
+      {
+        "san": "Rd8#",
+        "uci": "d1d8",
+        "fen": "1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k - 1 17",
+        "grade": "great",
+        "score": "#0",
+        "best": "Rd8#"
+      }
+    ]
+  }
+}

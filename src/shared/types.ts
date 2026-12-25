@@ -1,0 +1,238 @@
+import type { BoardStyleId, PieceStyleId } from './appearance'
+
+export type Side = 'w' | 'b'
+/** The games Plyhouse plays. Studies saved before checkers existed have no kind and are chess. */
+export type GameKind = 'chess' | 'checkers'
+export type Mode = 'analyze' | 'play' | 'match'
+export type Classification =
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'excellent'
+  | 'good'
+  | 'book'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'miss'
+  | 'blunder'
+  /** Checkers only: the sole legal move (captures are mandatory). Chess grades a sole move Best. */
+  | 'forced'
+export interface Arrow {
+  from: string
+  to: string
+  color?: string
+}
+export interface GameNode {
+  id: string
+  parentId: string | null
+  children: string[]
+  fen: string
+  san: string
+  uci: string
+  comment: string
+  nags: number[]
+  arrows: Arrow[]
+}
+export interface GameDocument {
+  id: string
+  /** Absent in studies saved before Plyhouse played more than chess. */
+  kind?: GameKind
+  title: string
+  headers: Record<string, string>
+  rootId: string
+  currentId: string
+  nodes: Record<string, GameNode>
+  updatedAt: string
+  review?: ReviewReport
+}
+export interface EngineOption {
+  name: string
+  type: 'spin' | 'check' | 'combo' | 'string' | 'button'
+  default?: string
+  min?: number
+  max?: number
+  values?: string[]
+}
+export interface EngineProfile {
+  id: string
+  name: string
+  path?: string
+  bundled: boolean
+  // Compatibility discovered by a UCI handshake, not a trust guarantee.
+  reviewBackend?: 'native-stockfish'
+  options: Record<string, string | number | boolean>
+  availableOptions?: EngineOption[]
+  /** The games this engine plays. Absent for engines stored before checkers existed: chess. */
+  games?: GameKind[]
+  /** Set when the engine cannot run here, saying why and how to fix it (a bundled engine not built). */
+  unavailable?: string
+}
+export interface EngineLine {
+  multipv: number
+  depth: number
+  cp: number
+  mate: number | null
+  pv: string[]
+  nodes: number
+  nps: number
+  wdl?: [number, number, number]
+  /**
+   * Checkers only: `mate` is a win the endgame database proves. Its distance counts the moves to
+   * the next capture or man move the tables require (or to reaching the tables), not to the end of
+   * the game, so read it as "won", not "wins in N".
+   */
+  proof?: 'database'
+}
+export interface SearchRequest {
+  id: string
+  /** The game of `fen`, `history` and the moves. Absent: chess. */
+  game?: GameKind
+  engineId: string
+  channel: 'live' | 'play' | 'review'
+  fen: string
+  depth: number
+  multiPV: number
+  moveTime?: number
+  nodes?: number
+  elo?: number
+  searchMoves?: string[]
+  history?: { initialFen: string; moves: string[] }
+}
+export interface SearchResult {
+  id: string
+  bestMove: string
+  lines: EngineLine[]
+  engineName: string
+  recentRoots?: EngineLine[]
+  recentIterations?: RootSearchIteration[]
+  searchedNodes?: number
+  elapsedMs?: number
+}
+export interface RootSearchIteration {
+  depth: number
+  lines: EngineLine[]
+}
+export interface EngineUpdate {
+  id: string
+  channel: SearchRequest['channel']
+  line: EngineLine
+}
+export type ReviewVerificationReason =
+  | 'critical-label'
+  | 'mate'
+  | 'classification-boundary'
+  | 'root-instability'
+  | 'played-outside-candidates'
+  | 'score-disagreement'
+  | 'tactical-opportunity'
+  | 'incomplete-search'
+export interface MoveReview {
+  nodeId: string
+  classification: Classification
+  before: EngineLine
+  after: EngineLine
+  alternatives?: EngineLine[]
+  // White-relative evaluation after the played move, restricted to accepting
+  // the offered material. Its PV starts with the opponent's capture.
+  sacrificeLine?: EngineLine
+  verification?: {
+    initialDepth: number
+    finalDepth: number
+    reasons: ReviewVerificationReason[]
+    unresolved: boolean
+    remainingReasons?: ReviewVerificationReason[]
+  }
+  bestMove: string
+  expectedPointsLoss: number
+  accuracy: number
+}
+export interface ReviewReport {
+  /** Optional neutral secondary evidence. Never an input to grading or game scores. */
+  mateEvidence?: import('./mate-evidence').ReviewMateEvidence
+  whiteRating?: number
+  blackRating?: number
+  engineId: string
+  engineName: string
+  depth: number
+  rating: number
+  completedAt: string
+  moves: MoveReview[]
+  whiteAccuracy: number | null
+  blackAccuracy: number | null
+  /** The game reviewed; absent: chess. A checkers report's `version` is its own model's. */
+  game?: GameKind
+  // 8 is the final Book annotation identity over unchanged primary model 7.
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+}
+export interface ReviewProgress {
+  id: string
+  completed: number
+  total: number
+  move?: MoveReview
+}
+export interface ReviewRequest {
+  id: string
+  game: GameDocument
+  engineId: string
+  depth: number
+  rating: number
+}
+export interface LibraryEntry {
+  id: string
+  kind?: GameKind
+  title: string
+  updatedAt: string
+  white: string
+  black: string
+  result: string
+  moves: number
+  /** The position the study was left on, for thumbnails. */
+  fen?: string
+}
+export interface Preferences {
+  /** The chess engine for analysis and play. */
+  engineId: string
+  /** The checkers engine; absent in preferences saved before checkers existed. */
+  checkersEngineId?: string
+  depth: number
+  reviewDepth: number
+  multiPV: number
+  rating: number
+  theme: 'light' | 'dark' | 'system'
+  orientation: Side
+  showArrows: boolean
+  sound: boolean
+  pieceStyle: PieceStyleId
+  boardStyle: BoardStyleId
+}
+export interface BootstrapData {
+  games: LibraryEntry[]
+  current: GameDocument | null
+  engines: EngineProfile[]
+  preferences: Preferences
+}
+export interface PlyhouseAPI {
+  platform?: string
+  checkpointGame?(game: GameDocument): void
+  onCloseRequested?(callback: () => Promise<void>): () => void
+  bootstrap(): Promise<BootstrapData>
+  saveGame(game: GameDocument): Promise<LibraryEntry>
+  loadGame(id: string): Promise<GameDocument>
+  deleteGame(id: string): Promise<void>
+  importFile(): Promise<string | null>
+  /** A native folder picker; null when cancelled. */
+  chooseFolder(title: string): Promise<string | null>
+  /** Saves a game file; `format` picks the extension (PGN unless given). */
+  exportFile(text: string, title: string, format?: 'PGN' | 'PDN'): Promise<boolean>
+  savePreferences(preferences: Preferences): Promise<void>
+  addEngine(): Promise<EngineProfile | null>
+  updateEngine(engine: EngineProfile): Promise<EngineProfile>
+  removeEngine(id: string): Promise<void>
+  inspectEngine(id: string): Promise<EngineProfile>
+  search(request: SearchRequest): Promise<SearchResult>
+  cancelSearch(channel: SearchRequest['channel']): Promise<void>
+  review(request: ReviewRequest): Promise<ReviewReport>
+  cancelReview(id: string): Promise<void>
+  onEngineUpdate(callback: (update: EngineUpdate) => void): () => void
+  onReviewProgress(callback: (progress: ReviewProgress) => void): () => void
+}

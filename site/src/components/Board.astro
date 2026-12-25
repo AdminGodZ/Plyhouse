@@ -1,0 +1,277 @@
+---
+// A board as the page first shows it. lib/board.ts takes it over in the browser.
+import type { HTMLAttributes } from 'astro/types'
+import { checkersPiece, chessPiece } from '../lib/pieces'
+import { checkersCoordinates, chessCoordinates, type Position } from '../lib/position'
+
+interface Props extends HTMLAttributes<'div'> {
+  game: 'chess' | 'checkers'
+  position: Position
+  /** The squares of the last move. */
+  last?: number[]
+  /** Plays the last move, along its file, once the board is on screen. */
+  arriving?: boolean
+}
+const { game, position, last = [], arriving = false, ...rest } = Astro.props
+const draw = game === 'chess' ? (piece: string) => chessPiece(piece) : checkersPiece
+const coordinates = game === 'chess' ? chessCoordinates : checkersCoordinates
+const at = (index: number) => `--c:${index % 8};--r:${index >> 3}`
+const [from, to] = last
+const rows = arriving ? (from >> 3) - (to >> 3) : 0
+---
+
+<div class="board" {...rest}>
+  {last.map((index) => (
+    <div class:list={['square square-last', { arriving }]} style={at(index)} />
+  ))}
+  {[false, true].flatMap((flipped) =>
+    coordinates(flipped).map(({ text, index, dark, x, y, corner: [h, v] }) => (
+      <span
+        class:list={[
+          'coordinate',
+          dark ? 'on-dark' : 'on-light',
+          flipped ? 'for-black' : 'for-white',
+          { 'on-mark': last.includes(index) }
+        ]}
+        style={`${h}:${((h === 'left' ? x : 7 - x) + 0.06) * 12.5}%;${v}:${((v === 'top' ? y : 7 - y) + 0.06) * 12.5}%`}
+        data-index={index}
+        aria-hidden="true"
+      >
+        {text}
+      </span>
+    ))
+  )}
+  {[...position].map(([index, piece]) => {
+    const moving = arriving && index === to
+    return (
+      <div
+        class:list={['piece', { arriving: moving }]}
+        style={at(index) + (moving ? `;--from:${rows}` : '')}
+        data-piece={piece}
+        set:html={draw(piece)}
+      />
+    )
+  })}
+</div>
+
+{/* Global, because the script adds pieces, marks and arrows of its own. */}
+<style is:global>
+  .board {
+    position: relative;
+    /* Whole pixels per square, so no seams show between them. */
+    width: 100%;
+    width: round(down, 100%, 8px);
+    aspect-ratio: 1;
+    container-type: inline-size;
+    border-radius: 6px;
+    background: var(--board-image) 0 0 / var(--board-size);
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+  .board > * {
+    position: absolute;
+  }
+  .square,
+  .piece {
+    --x: calc(var(--c) + var(--flip) * (7 - 2 * var(--c)));
+    --y: calc(var(--r) + var(--flip) * (7 - 2 * var(--r)));
+    transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%));
+  }
+  .square,
+  .piece,
+  .board .badge {
+    left: 0;
+    top: 0;
+    width: 12.5%;
+    height: 12.5%;
+  }
+  .square {
+    z-index: 0;
+    pointer-events: none;
+  }
+  .square-last {
+    background: #ffdc85;
+  }
+  .square-chosen {
+    background: #ffc94a;
+  }
+  .square-target::after {
+    content: '';
+    position: absolute;
+    inset: 35%;
+    border-radius: 50%;
+    background: rgb(13 22 53 / 0.45);
+  }
+  .square-target.square-taken::after {
+    inset: 5%;
+    background: none;
+    border: 4px solid rgb(13 22 53 / 0.42);
+  }
+  .square-gone::after {
+    content: '';
+    position: absolute;
+    inset: 26%;
+    border-radius: 50%;
+    border: 2px dashed rgb(13 22 53 / 0.55);
+  }
+  .piece {
+    z-index: 1;
+    transition:
+      transform 0.26s var(--ease),
+      translate 0.26s var(--ease),
+      opacity 0.18s;
+    will-change: transform;
+  }
+  .piece img,
+  .piece svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .piece.moving {
+    z-index: 3;
+  }
+  .piece.held {
+    z-index: 4;
+    transition: none;
+  }
+  .piece.leaving {
+    opacity: 0;
+  }
+  .coordinate {
+    z-index: 1;
+    font-size: clamp(8px, 1.9cqi, 12px);
+    font-weight: 640;
+    line-height: 1;
+    pointer-events: none;
+  }
+  .coordinate.for-white {
+    opacity: calc(1 - var(--flip));
+  }
+  .coordinate.for-black {
+    opacity: var(--flip);
+  }
+  .coordinate.on-dark {
+    color: var(--square-light);
+  }
+  .coordinate.on-light {
+    color: var(--square-dark);
+  }
+  .coordinate.on-mark {
+    color: #6b4a00;
+  }
+  .arrow {
+    inset: 0;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    rotate: calc(var(--flip) * 180deg);
+    pointer-events: none;
+    animation: appear 0.24s both;
+  }
+  .keys {
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    grid-template: repeat(8, 1fr) / repeat(8, 1fr);
+    pointer-events: none;
+  }
+  .keys button {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .keys button:focus-visible {
+    outline: 3px solid var(--navy);
+    outline-offset: -3px;
+    box-shadow: inset 0 0 0 5px #fff;
+  }
+  .movable {
+    cursor: grab;
+  }
+  .badge {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--grade);
+    color: #fff;
+    font-weight: 760;
+    line-height: 1;
+  }
+  .board .badge {
+    z-index: 4;
+    width: 5.4%;
+    height: 5.4%;
+    font-size: clamp(8px, 2.3cqi, 15px);
+    letter-spacing: -0.04em;
+    box-shadow: 0 0 0 2px var(--navy);
+    pointer-events: none;
+  }
+  .board .badge span {
+    animation: pop 0.3s var(--ease) both;
+  }
+  [data-grade='brilliant'] {
+    --grade: var(--brilliant);
+  }
+  [data-grade='great'] {
+    --grade: var(--great);
+  }
+  [data-grade='best'] {
+    --grade: var(--best);
+  }
+  [data-grade='excellent'] {
+    --grade: var(--excellent);
+  }
+  [data-grade='good'] {
+    --grade: var(--good);
+  }
+  [data-grade='book'] {
+    --grade: var(--book);
+  }
+  [data-grade='inaccuracy'] {
+    --grade: var(--inaccuracy);
+  }
+  [data-grade='mistake'] {
+    --grade: var(--mistake);
+  }
+  [data-grade='miss'] {
+    --grade: var(--miss);
+  }
+  [data-grade='blunder'] {
+    --grade: var(--blunder);
+  }
+  [data-grade='forced'] {
+    --grade: var(--forced);
+  }
+
+  .piece.arriving {
+    animation: arrive 0.26s var(--ease) 0.65s backwards;
+  }
+  .square.arriving {
+    animation: appear 1ms 0.65s backwards;
+  }
+  @keyframes arrive {
+    from {
+      translate: 0 calc(var(--from) * (1 - 2 * var(--flip)) * 100%);
+    }
+  }
+  @keyframes pop {
+    from {
+      transform: scale(0.2);
+      opacity: 0;
+    }
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (min-resolution: 2dppx) {
+    .board {
+      width: round(down, 100%, 4px);
+    }
+  }
+</style>

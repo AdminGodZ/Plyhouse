@@ -1,0 +1,431 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { EventEmitter } from 'node:events'
+import { Chess } from 'chess.js'
+import type {
+  EngineLine,
+  EngineOption,
+  EngineProfile,
+  SearchRequest,
+  SearchResult
+} from '../shared/types'
+
+export function parseInfo(text: string, fen: string): EngineLine | null {
+  if (
+    !text.startsWith('info ') ||
+    !text.includes(' pv ') ||
+    /\b(?:upperbound|lowerbound)\b/.test(text)
+  )
+    return null
+  const score = text.match(/\bscore (cp|mate) (-?\d+)/)
+  if (!score) return null
+  const n = (key: string): number =>
+    Number(text.match(new RegExp('\\b' + key + ' (\\d+)'))?.[1] || 0)
+  const sign = new Chess(fen).turn() === 'w' ? 1 : -1
+  const mate = score[1] === 'mate' ? Number(score[2]) * sign : null
+  const raw = Number(score[2])
+  const cp =
+    score[1] === 'cp'
+      ? raw * sign
+      : (raw === 0 ? -100000 : Math.sign(raw) * (100000 - Math.abs(raw))) * sign
+  const wdl = text.match(/\bwdl (\d+) (\d+) (\d+)/)
+  return {
+    depth: n('depth'),
+    multipv: n('multipv') || 1,
+    cp,
+    mate,
+    nodes: n('nodes'),
+    nps: n('nps'),
+    pv: text.split(' pv ')[1].trim().split(/\s+/),
+    ...(wdl
+      ? {
+          wdl: (sign === 1
+            ? [Number(wdl[1]), Number(wdl[2]), Number(wdl[3])]
+            : [Number(wdl[3]), Number(wdl[2]), Number(wdl[1])]) as [number, number, number]
+        }
+      : {})
+  }
+}
+export function parseOption(line: string): EngineOption | null {
+  const match = line.match(/^option name (.+?) type (spin|check|combo|string|button)(.*)$/)
+  if (!match) return null
+  const rest = match[3]
+  return {
+    name: match[1],
+    type: match[2] as EngineOption['type'],
+    default: rest.match(/ default (.*?)(?= min | max | var |$)/)?.[1],
+    min: rest.includes(' min ') ? Number(rest.match(/ min (-?\d+)/)?.[1]) : undefined,
+    max: rest.includes(' max ') ? Number(rest.match(/ max (-?\d+)/)?.[1]) : undefined,
+    values: [...rest.matchAll(/ var (.*?)(?= var |$)/g)].map((m) => m[1])
+  }
+}
+export interface UciTraceEvent {
+  direction: 'in' | 'out' | 'stderr'
+  text: string
+  elapsedMs: number
+  atUTC: string
+}
+export function engineTransport(
+  profile: EngineProfile,
+  bundledPath: string,
+  runtime = process.execPath
+): { executable: string; args: string[]; env: NodeJS.ProcessEnv } {
+  return {
+    executable: profile.bundled ? runtime : profile.path!,
+    args: profile.bundled ? [bundledPath] : [],
+    env: profile.bundled ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env
+  }
+}
+export class UciEngine {
+  private transportStart = performance.now()
+  private trace?: (event: UciTraceEvent) => void
+  private closePromise: Promise<{
+    pid?: number
+    code: number | null
+    signal: string | null
+  }>
+  private transportDescription: {
+    executable: string
+    args: string[]
+    electronRunAsNode: boolean
+  }
+  private child: ChildProcessWithoutNullStreams
+  private events = new EventEmitter()
+  private ready: Promise<void>
+  private active: {
+    request: SearchRequest
+    lines: Map<number, EngineLine>
+    iterations: Map<number, Map<number, EngineLine>>
+    expectedLines: number
+    legalMoves: Set<string>
+    searchedNodes: number
+    startedAt: number
+    resolve: (value: SearchResult) => void
+    reject: (error: Error) => void
+    timer: ReturnType<typeof setTimeout>
+    update: (line: EngineLine) => void
+  } | null = null
+  private closed = false
+  private queue: Promise<unknown> = Promise.resolve()
+  private configuredOptions = new Map<string, string>()
+  private gameRoot: string | null = null
+  private diagnostics = ''
+  name: string
+  options: EngineOption[] = []
+  constructor(
+    profile: EngineProfile,
+    bundledPath: string,
+    runtime = process.execPath,
+    trace?: (event: UciTraceEvent) => void
+  ) {
+    this.name = profile.name
+    this.trace = trace
+    const transport = engineTransport(profile, bundledPath, runtime)
+    this.transportDescription = {
+      executable: transport.executable,
+      args: transport.args,
+      electronRunAsNode: profile.bundled
+    }
+    this.child = spawn(transport.executable, transport.args, {
+      stdio: 'pipe',
+      windowsHide: true,
+      shell: false,
+      env: transport.env
+    })
+    this.closePromise = new Promise((resolve) =>
+      this.child.once('close', (code, signal) => resolve({ pid: this.child.pid, code, signal }))
+    )
+    this.child.stdin.on('error', () => {})
+    this.child.stderr.on('data', (data) => {
+      this.observe('stderr', String(data))
+      this.diagnostics = (this.diagnostics + String(data)).slice(-2048)
+    })
+    createInterface({ input: this.child.stdout }).on('line', (line) => this.onLine(line))
+    this.child.on('error', (error) =>
+      this.fail(new Error(`Engine could not start: ${error.message}`))
+    )
+    this.child.on('exit', () =>
+      this.fail(
+        new Error(
+          `Engine stopped unexpectedly.${this.diagnostics.trim() ? ' ' + this.diagnostics.trim() : ''} Start analysis again to restart it.`
+        )
+      )
+    )
+    this.ready = this.waitFor('uciok', 15000).then(async () => {
+      this.send('isready')
+      await this.waitFor('readyok', 15000)
+    })
+    this.send('uci')
+  }
+  private waitFor(event: string, ms: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const cleanup = (): void => {
+        clearTimeout(timer)
+        this.events.off(event, done)
+        this.events.off('failure', failed)
+      }
+      const done = (): void => {
+        cleanup()
+        resolve()
+      }
+      const failed = (error: Error): void => {
+        cleanup()
+        reject(error)
+      }
+      const timer = setTimeout(() => {
+        cleanup()
+        reject(new Error('Engine did not respond in time.'))
+      }, ms)
+      this.events.once(event, done)
+      this.events.once('failure', failed)
+      if (this.closed) failed(new Error('Engine is closed.'))
+    })
+  }
+  private observe(direction: UciTraceEvent['direction'], text: string): void {
+    this.trace?.({
+      direction,
+      text,
+      elapsedMs: performance.now() - this.transportStart,
+      atUTC: new Date().toISOString()
+    })
+  }
+  processId(): number | undefined {
+    return this.child.pid
+  }
+  transportInfo(): {
+    pid?: number
+    executable: string
+    args: string[]
+    electronRunAsNode: boolean
+  } {
+    return { pid: this.child.pid, ...this.transportDescription }
+  }
+  waitClosed(): Promise<{
+    pid?: number
+    code: number | null
+    signal: string | null
+  }> {
+    return this.closePromise
+  }
+  hardTerminate(): void {
+    this.child.kill('SIGKILL')
+  }
+  async closeGracefully(): Promise<{
+    pid?: number
+    code: number | null
+    signal: string | null
+  }> {
+    if (!this.closed) this.send('quit')
+    return await this.closePromise
+  }
+  private send(command: string): void {
+    if (!this.closed) {
+      this.observe('in', command)
+      this.child.stdin.write(command + '\n')
+    }
+  }
+  private fail(error: Error): void {
+    if (this.closed) return
+    this.closed = true
+    this.events.emit('failure', error)
+    if (this.active) {
+      clearTimeout(this.active.timer)
+      this.active.reject(error)
+      this.active = null
+    }
+    // A protocol failure can leave the process alive. End it before another
+    // queued search can consume output from the failed search.
+    this.child.kill()
+  }
+  private onLine(line: string): void {
+    this.observe('out', line)
+    if (line.startsWith('info string CRITICAL ERROR:')) {
+      this.fail(new Error(line.slice('info string '.length)))
+      return
+    }
+    if (line.startsWith('id name ')) this.name = line.slice(8)
+    const option = parseOption(line)
+    if (option) this.options.push(option)
+    if (line === 'uciok' || line === 'readyok') this.events.emit(line)
+    if (!this.active) return
+    const searchedNodes = line.startsWith('info ') ? line.match(/\bnodes (\d+)\b/) : null
+    if (searchedNodes)
+      this.active.searchedNodes = Math.max(this.active.searchedNodes, Number(searchedNodes[1]))
+    const info = parseInfo(line, this.active.request.fen)
+    if (info && this.active.legalMoves.has(info.pv[0])) {
+      this.active.lines.set(info.multipv, info)
+      const iteration = this.active.iterations.get(info.depth) ?? new Map<number, EngineLine>()
+      iteration.set(info.multipv, info)
+      this.active.iterations.set(info.depth, iteration)
+      this.active.update(info)
+    }
+    if (line.startsWith('bestmove ')) {
+      const active = this.active
+      this.active = null
+      clearTimeout(active.timer)
+      // Compare candidates from one completed iteration, never a mixture of depths.
+      const completeIterations = [...active.iterations.entries()]
+        .sort(([a], [b]) => a - b)
+        .filter(([, lines]) => {
+          const candidates = Array.from({ length: active.expectedLines }, (_, i) =>
+            lines.get(i + 1)
+          )
+          return (
+            candidates.every((candidate) => candidate !== undefined) &&
+            new Set(candidates.map((candidate) => candidate!.pv[0])).size === active.expectedLines
+          )
+        })
+      const complete = completeIterations.at(-1)?.[1]
+      const lines = complete
+        ? Array.from({ length: active.expectedLines }, (_, i) => complete.get(i + 1)!)
+        : active.lines.has(1)
+          ? [active.lines.get(1)!]
+          : []
+      active.resolve({
+        id: active.request.id,
+        bestMove: line.split(' ')[1],
+        lines,
+        searchedNodes: active.searchedNodes,
+        elapsedMs: Math.max(0, performance.now() - active.startedAt),
+        recentRoots: completeIterations.slice(-3).map(([, iteration]) => iteration.get(1)!),
+        recentIterations: completeIterations.slice(-3).map(([depth, iteration]) => ({
+          depth,
+          lines: Array.from({ length: active.expectedLines }, (_, i) => iteration.get(i + 1)!)
+        })),
+        engineName: this.name
+      })
+      this.events.emit('idle')
+    }
+  }
+  async inspect(): Promise<{ name: string; options: EngineOption[] }> {
+    await this.ready
+    return { name: this.name, options: this.options }
+  }
+  private setOption(name: string, value: string | number | boolean): void {
+    const option = this.options.find((option) => option.name === name)
+    if (!option || option.type === 'button') return
+    if (/[\r\n\0]/.test(name + String(value))) throw new Error('Invalid engine option.')
+    if (option.type === 'spin') {
+      const n = Number(value)
+      if (!Number.isFinite(n)) throw new Error(`Invalid value for ${name}.`)
+      value = Math.min(option.max ?? 4096, Math.max(option.min ?? 0, Math.round(n)))
+      if (name === 'Hash') value = Math.min(value, 1024)
+      if (name === 'Threads') value = Math.min(value, 16)
+    }
+    if (option.type === 'combo' && !option.values?.includes(String(value)))
+      throw new Error(`Invalid value for ${name}.`)
+    if (option.type === 'check') value = value === true || value === 'true'
+    if (this.configuredOptions.get(name) === String(value)) return
+    this.send(`setoption name ${name} value ${String(value)}`)
+    this.configuredOptions.set(name, String(value))
+  }
+  search(
+    request: SearchRequest,
+    profile: EngineProfile,
+    update: (line: EngineLine) => void
+  ): Promise<SearchResult> {
+    const task = this.queue.then(async () => {
+      await this.ready
+      if (this.closed) throw new Error('Engine is closed.')
+      // Stockfish recommends choosing Threads before allocating its Hash.
+      const { Threads: threads, Hash: hash, ...options } = profile.options
+      if (threads !== undefined) this.setOption('Threads', threads)
+      for (const [name, value] of Object.entries(options)) this.setOption(name, value)
+      if (hash !== undefined) this.setOption('Hash', hash)
+      this.setOption('MultiPV', request.multiPV)
+      this.setOption('UCI_ShowWDL', true)
+      const eloOption = this.options.find((option) => option.name === 'UCI_Elo')
+      this.setOption(
+        'UCI_LimitStrength',
+        request.elo !== undefined && request.elo >= (eloOption?.min ?? 1320)
+      )
+      this.setOption(
+        'Skill Level',
+        request.elo !== undefined
+          ? Math.round((request.elo - 400) / 100)
+          : (this.options.find((option) => option.name === 'Skill Level')?.max ?? 20)
+      )
+      if (request.elo !== undefined && request.elo >= (eloOption?.min ?? 1320))
+        this.setOption('UCI_Elo', request.elo)
+      // A review owns one engine and one game. Preserve its transposition table
+      // between related positions, but reset independent searches as before.
+      if (!request.history || this.gameRoot !== request.history.initialFen) this.send('ucinewgame')
+      this.gameRoot = request.history?.initialFen ?? null
+      this.send('isready')
+      await this.waitFor('readyok', 10000)
+      const legal = new Chess(request.fen)
+        .moves({ verbose: true })
+        .map((move) => move.from + move.to + (move.promotion || ''))
+      const legalMoves = new Set(
+        request.searchMoves ? legal.filter((move) => request.searchMoves!.includes(move)) : legal
+      )
+      return new Promise<SearchResult>((resolve, reject) => {
+        // A depth or node limit is not a time limit: a transposition table left
+        // by earlier searches can make one iteration take minutes. At the
+        // deadline, stop the search and keep its last complete iteration.
+        // Callers see the shallower attained depth. Only an engine that
+        // ignores stop is treated as failed.
+        // Live analysis is watched and ends when cancelled, so it has no deadline.
+        const timer = setTimeout(
+          () => {
+            if (this.active?.request !== request || request.channel === 'live') return
+            this.send('stop')
+            this.active.timer = setTimeout(() => {
+              this.fail(new Error('Engine search timed out. Choose a lower depth.'))
+            }, 10000)
+          },
+          Math.max(120000, (request.moveTime || 0) + 15000)
+        )
+        this.active = {
+          request,
+          lines: new Map(),
+          iterations: new Map(),
+          expectedLines: Math.min(request.multiPV, legalMoves.size),
+          legalMoves,
+          searchedNodes: 0,
+          startedAt: performance.now(),
+          resolve,
+          reject,
+          timer,
+          update
+        }
+        this.send(
+          request.history
+            ? `position fen ${request.history.initialFen}${request.history.moves.length ? ' moves ' + request.history.moves.join(' ') : ''}`
+            : `position fen ${request.fen}`
+        )
+        const limit =
+          request.nodes !== undefined
+            ? `nodes ${request.nodes}`
+            : request.moveTime
+              ? `movetime ${request.moveTime}`
+              : request.depth === 0
+                ? 'infinite'
+                : `depth ${request.depth}`
+        this.send(
+          `go ${limit}${request.searchMoves?.length ? ' searchmoves ' + request.searchMoves.join(' ') : ''}`
+        )
+      })
+    })
+    this.queue = task.catch(() => {})
+    return task
+  }
+  async stop(): Promise<void> {
+    if (!this.active) return
+    this.send('stop')
+    try {
+      await this.waitFor('idle', 3000)
+    } catch {
+      this.dispose()
+    }
+  }
+  isClosed(): boolean {
+    return this.closed
+  }
+  dispose(): void {
+    if (!this.closed) {
+      this.send('quit')
+      this.fail(new Error('Search cancelled'))
+    }
+  }
+}

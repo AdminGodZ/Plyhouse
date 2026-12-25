@@ -1,0 +1,214 @@
+import { useMemo, useState } from 'react'
+import { GAMES, type PlayableMove } from '../../../../shared/games'
+import { parseFen, pieceAt } from '../../../../shared/games/checkers'
+import { CheckersPieceArt } from './CheckersPieceArt'
+import type { Side } from '../../../../shared/types'
+import { boardImage, useBoardAppearance } from '@/components/chess/piece-theme'
+import { BoardArrow } from '@/components/board/BoardArrow'
+import { BEST_MOVE_ARROW, type BoardPoint } from '@/components/board/arrow-geometry'
+
+export interface CheckersBoardProps {
+  fen: string
+  /** The position before the last move, to show what it captured. */
+  previousFen?: string
+  /** The last move in Regicide's text (`11x18x25`). */
+  lastMove?: string
+  /** The engine's best move, drawn through every landing square. */
+  bestMove?: string
+  /** 'w' shows White at the bottom (the standard diagram, Black on 1–12 at the top). */
+  orientation: Side
+  disabled?: boolean
+  showNumbers?: boolean
+  onMove: (id: string) => void
+}
+
+/** Row and column (from Black's side, top-left) of a square numbered 1–32. */
+function cellOf(square: number): [number, number] {
+  const row = Math.floor((square - 1) / 4)
+  const k = (square - 1) % 4
+  return [row, row % 2 === 0 ? 2 * k + 1 : 2 * k]
+}
+function squareAt(row: number, col: number): number | null {
+  return (row + col) % 2 === 1 ? row * 4 + Math.floor(col / 2) + 1 : null
+}
+const pathOf = (move?: string): number[] =>
+  move ? move.split(/[-x:]/).map(Number).filter(Number.isFinite) : []
+
+export function CheckersBoard(props: CheckersBoardProps): React.JSX.Element {
+  const { fen, previousFen, lastMove, bestMove, orientation, disabled, onMove } = props
+  const { boardStyle } = useBoardAppearance()
+  const position = useMemo(() => parseFen(fen), [fen])
+  const previous = useMemo(() => (previousFen ? parseFen(previousFen) : null), [previousFen])
+  const legal = useMemo(() => GAMES.checkers.legalMoves(fen), [fen])
+  const [selection, setSelection] = useState<{ fen: string; from: string; steps: string[] } | null>(
+    null
+  )
+  const [hint, setHint] = useState<{ fen: string; text: string } | null>(null)
+  const active = selection?.fen === fen ? selection : null
+  const shownHint = hint?.fen === fen ? hint.text : null
+
+  // Moves still possible from the selected piece after the landing squares chosen so far.
+  const candidates = active
+    ? legal.filter(
+        (move) =>
+          move.from === active.from && active.steps.every((step, i) => move.path[i] === step)
+      )
+    : []
+  // Mark where each move ends. Only when two routes end on the same square does the board
+  // ask for the landing squares one at a time.
+  const routes = new Map<string, PlayableMove[]>()
+  for (const move of candidates) routes.set(move.to, [...(routes.get(move.to) ?? []), move])
+  const finals = new Map<string, PlayableMove>()
+  const nextSteps = new Set<string>()
+  for (const [to, moves] of routes)
+    if (moves.length === 1) finals.set(to, moves[0])
+    else for (const move of moves) nextSteps.add(move.path[active!.steps.length])
+  const movable = new Set(legal.map((move) => move.from))
+  const flip = orientation === 'b'
+  const turnColor = position.turn
+
+  const choose = (square: string): void => {
+    if (disabled) return
+    const final = finals.get(square)
+    if (active && final) {
+      setSelection(null)
+      onMove(final.id)
+      return
+    }
+    if (active && nextSteps.has(square)) {
+      const steps = [...active.steps, square]
+      const done = candidates.filter(
+        (move) => move.path.length === steps.length && move.to === square
+      )
+      if (done.length === 1) {
+        setSelection(null)
+        onMove(done[0].id)
+        return
+      }
+      setSelection({ ...active, steps })
+      return
+    }
+    const piece = pieceAt(position, Number(square))
+    if (piece && piece.color === turnColor) {
+      if (movable.has(square)) {
+        setHint(null)
+        setSelection(active?.from === square ? null : { fen, from: square, steps: [] })
+      } else if (legal.length) {
+        setSelection(null)
+        setHint({
+          fen,
+          text: legal.some((move: PlayableMove) => move.captures.length)
+            ? 'A capture is required. Highlighted pieces can take.'
+            : 'That piece is blocked. Highlighted pieces can move.'
+        })
+      }
+      return
+    }
+    setSelection(null)
+  }
+
+  const lastPath = pathOf(lastMove)
+  const captured = new Set<number>()
+  for (let i = 0; i + 1 < lastPath.length; i++) {
+    const [r1, c1] = cellOf(lastPath[i])
+    const [r2, c2] = cellOf(lastPath[i + 1])
+    if (Math.abs(r1 - r2) === 2) {
+      const middle = squareAt((r1 + r2) / 2, (c1 + c2) / 2)
+      if (middle) captured.add(middle)
+    }
+  }
+  const point = (square: number): BoardPoint => {
+    const [row, col] = cellOf(square)
+    const r = flip ? 7 - row : row
+    const c = flip ? 7 - col : col
+    return [c + 0.5, r + 0.5]
+  }
+  const best = pathOf(bestMove)
+
+  const cells: React.JSX.Element[] = []
+  for (let r = 0; r < 8; r++)
+    for (let c = 0; c < 8; c++) {
+      const row = flip ? 7 - r : r
+      const col = flip ? 7 - c : c
+      const square = squareAt(row, col)
+      if (!square) {
+        cells.push(<span key={`${r}-${c}`} />)
+        continue
+      }
+      const id = String(square)
+      const piece = pieceAt(position, square)
+      const onPath = lastPath.includes(square)
+      const ends = square === lastPath[0] || square === lastPath.at(-1)
+      const ghost = !piece && captured.has(square) ? previous && pieceAt(previous, square) : null
+      const target = finals.has(id) || nextSteps.has(id)
+      cells.push(
+        <button
+          key={id}
+          type="button"
+          data-square={id}
+          className="ph-ck-square"
+          data-last={ends ? 'end' : onPath ? 'path' : undefined}
+          data-selected={
+            active && (active.from === id || active.steps.includes(id)) ? true : undefined
+          }
+          data-hint={shownHint && movable.has(id) ? true : undefined}
+          aria-label={`Square ${id}${piece ? `, ${piece.color} ${piece.king ? 'king' : 'man'}` : ''}${target ? ', move here' : ''}`}
+          style={{ cursor: !disabled && (movable.has(id) || target) ? 'pointer' : 'default' }}
+          onClick={() => choose(id)}
+          draggable={!disabled && movable.has(id)}
+          onDragStart={(event) => {
+            if (disabled || !movable.has(id)) return event.preventDefault()
+            setHint(null)
+            setSelection({ fen, from: id, steps: [] })
+            event.dataTransfer.setData('text/plain', id)
+            event.dataTransfer.effectAllowed = 'move'
+            const disc = event.currentTarget.querySelector('.ph-ck-piece')
+            if (disc) {
+              const box = disc.getBoundingClientRect()
+              event.dataTransfer.setDragImage(disc, box.width / 2, box.height / 2)
+            }
+          }}
+          onDragOver={(event) => {
+            if (active) event.preventDefault()
+          }}
+          onDrop={(event) => {
+            event.preventDefault()
+            if (active && active.from !== id) choose(id)
+          }}
+        >
+          {props.showNumbers !== false ? <span className="ph-ck-number">{id}</span> : null}
+          {piece ? <CheckersPieceArt piece={piece} className="ph-ck-piece" /> : null}
+          {ghost ? <span className="ph-ck-ghost" title={`Captured on ${id}`} /> : null}
+          {target ? <span className={piece ? 'ph-ck-ring' : 'ph-ck-dot'} /> : null}
+        </button>
+      )
+    }
+
+  return (
+    <div className="ph-ck-board" onContextMenu={(event) => event.preventDefault()}>
+      <div
+        role="group"
+        aria-label="Checkers board"
+        className="ph-ck-grid"
+        style={{ backgroundImage: `url("${boardImage(boardStyle.id)}")` }}
+      >
+        {cells}
+      </div>
+      {best.length > 1 ? (
+        <svg viewBox="0 0 8 8" className="ph-ck-overlay" aria-hidden="true">
+          <BoardArrow
+            points={best.map(point)}
+            color={BEST_MOVE_ARROW.color}
+            outline={BEST_MOVE_ARROW.outline}
+            opacity={0.92}
+          />
+        </svg>
+      ) : null}
+      {shownHint ? (
+        <p role="status" className="ph-ck-hint">
+          {shownHint}
+        </p>
+      ) : null}
+    </div>
+  )
+}

@@ -1,0 +1,272 @@
+/* White and one dark navy. The review section and the graph take their color from the board, so
+   choosing another board recolors them. It starts on Sage. */
+:root {
+  color-scheme: light dark;
+  --navy: #0d1635;
+  --navy-raised: #18234c;
+
+  --ground: light-dark(#fff, var(--navy));
+  --ink: light-dark(var(--navy), #fff);
+  --soft: light-dark(#545b75, #b4bacd);
+  --line: light-dark(#dfe2ea, #2c3761);
+  --lift: light-dark(#fff, var(--navy-raised));
+  /* Black's share of the evaluation bar and graph. */
+  --night: light-dark(var(--navy), #060a1c);
+  --night-edge: light-dark(var(--navy), #48547d);
+
+  --square-light: #e6e9d8;
+  --square-dark: #95a37a;
+  --tint: light-dark(
+    color-mix(in oklab, var(--square-light) 50%, #fff),
+    color-mix(in oklab, var(--square-dark) 16%, var(--navy))
+  );
+  --board-image: repeating-conic-gradient(var(--square-dark) 0 25%, var(--square-light) 0 50%);
+  --board-size: 25% 25%;
+
+  /* The app's own move grades. */
+  --brilliant: #1a9c92;
+  --great: #3b82c4;
+  --best: #2f9e4f;
+  --excellent: #5d9948;
+  --good: #7b8a81;
+  --book: #9a7b55;
+  --inaccuracy: #d9a42c;
+  --mistake: #e07a30;
+  --miss: #e05a4a;
+  --blunder: #c0392b;
+  --forced: #7d8694;
+
+  --ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+/* 1 when the boards are seen from Black's side. That is the dark page, so the side is the scheme. */
+:root {
+  --flip: 0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --flip: 1;
+  }
+}
+:root[data-theme='dark'] {
+  --flip: 1;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 71px;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font:
+    400 17px/1.55 'Mona Sans Variable',
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd,
+pre,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+ul {
+  list-style: none;
+}
+fieldset {
+  border: 0;
+  min-width: 0;
+}
+h1,
+h2 {
+  font-stretch: 112%;
+  font-weight: 640;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(2.9rem, 6.3vw, 5.6rem);
+  line-height: 0.97;
+  letter-spacing: -0.045em;
+}
+h2 {
+  font-size: clamp(2.1rem, 4.4vw, 3.75rem);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+}
+h3 {
+  font-size: 1.3rem;
+  font-weight: 620;
+  font-stretch: 106%;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+.lead {
+  font-size: clamp(1.06rem, 1.35vw, 1.22rem);
+  line-height: 1.5;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+[hidden] {
+  display: none !important;
+}
+svg {
+  display: block;
+  fill: currentColor;
+}
+
+section {
+  padding-block: clamp(56px, 7.4vw, 108px);
+}
+.wrap {
+  width: min(1240px, 100% - 64px);
+  margin-inline: auto;
+}
+.heading {
+  display: grid;
+  gap: 20px;
+}
+.heading .lead {
+  max-width: 38em;
+}
+.only-dark {
+  display: none;
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -80px;
+  z-index: 20;
+  padding: 10px 16px;
+  background: var(--ink);
+  color: var(--ground);
+  border-radius: 8px;
+}
+.skip:focus {
+  top: 12px;
+}
+
+/* Buttons */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--ground);
+  font-weight: 600;
+  font-stretch: 104%;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.16s,
+    transform 0.16s var(--ease);
+}
+.button:hover {
+  background: color-mix(in oklab, var(--ink) 84%, var(--ground));
+}
+.button:active {
+  transform: scale(0.98);
+}
+.button-small {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 0.94rem;
+}
+.button-quiet {
+  min-height: 44px;
+  padding: 0 16px;
+  background: transparent;
+  color: inherit;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 26%, transparent);
+  font-size: 0.94rem;
+}
+.button-quiet:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .only-dark {
+    display: block;
+  }
+  :root:not([data-theme='light']) .only-light {
+    display: none;
+  }
+}
+:root[data-theme='dark'] .only-dark {
+  display: block;
+}
+:root[data-theme='dark'] .only-light {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .wrap {
+    width: calc(100% - 40px);
+  }
+}
+@media (max-width: 560px) {
+  body {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-delay: 0s !important;
+    animation-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+  }
+}

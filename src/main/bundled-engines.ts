@@ -1,0 +1,87 @@
+import { statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import type { EngineOption, EngineProfile } from '../shared/types'
+
+export const bundledEngines = [
+  { id: 'stockfish', name: 'Stockfish 19 Full', file: 'stockfish-19-single.js', hash: 32 },
+  { id: 'stockfish-lite', name: 'Stockfish 19 Lite', file: 'stockfish-19-lite-single.js', hash: 16 }
+] as const
+
+/**
+ * Regicide, the checkers engine, built from source by `npm run build:regicide` into
+ * resources/engines/regicide/<platform>-<arch>/ and shipped as engine/regicide/ in packaged apps.
+ * It is a native executable with its own text protocol (src/main/regicide.ts), not UCI.
+ */
+export const REGICIDE_ID = 'regicide'
+export const REGICIDE_NAME = 'Regicide'
+export const REGICIDE_BUILD_COMMAND = 'npm run build:regicide'
+
+export type BundledEngineId = (typeof bundledEngines)[number]['id'] | typeof REGICIDE_ID
+
+/** Engines that come with Plyhouse: they cannot be removed, and a stored copy is ignored. */
+export function isBundledEngineId(id: string): id is BundledEngineId {
+  return id === REGICIDE_ID || bundledEngines.some((engine) => engine.id === id)
+}
+
+/** The bundled Stockfish builds, the engines a chess review falls back to. */
+export function isBundledChessEngineId(id: string): boolean {
+  return bundledEngines.some((engine) => engine.id === id)
+}
+
+export function isRegicide(profile: Pick<EngineProfile, 'id' | 'bundled'>): boolean {
+  return profile.bundled && profile.id === REGICIDE_ID
+}
+
+/** Where the Regicide executable lives under a folder of per-platform builds. */
+export function regicideBinaryPath(
+  root: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): string {
+  return join(root, `${platform}-${arch}`, platform === 'win32' ? 'regicide.exe' : 'regicide')
+}
+
+/** Why Regicide cannot run from `path`, or undefined when it can. */
+export function regicideUnavailable(path: string): string | undefined {
+  try {
+    if (statSync(path).isFile()) return undefined
+  } catch {
+    /* Missing: explained below. */
+  }
+  return `Regicide is not built for this computer (${process.platform}-${process.arch}). Run "${REGICIDE_BUILD_COMMAND}" in the Plyhouse folder to build it from source, then restart Plyhouse.`
+}
+
+export function bundledEnginePath(fullPath: string, profile: EngineProfile): string {
+  const engine = profile.bundled
+    ? bundledEngines.find((engine) => engine.id === profile.id)
+    : undefined
+  return engine ? join(dirname(fullPath), engine.file) : fullPath
+}
+
+export function engineDisplayName(profile: EngineProfile, identity: string): string {
+  if (isRegicide(profile)) return REGICIDE_NAME
+  return (
+    (profile.bundled
+      ? bundledEngines.find((engine) => engine.id === profile.id)?.name
+      : undefined) ?? identity
+  )
+}
+
+export function nativeReviewBackend(
+  profile: EngineProfile,
+  identity: { name: string; options: EngineOption[] }
+): EngineProfile['reviewBackend'] {
+  const major = Number(identity.name.match(/^Stockfish\s+(\d+)\b/i)?.[1])
+  if (profile.bundled || !Number.isFinite(major) || major < 19) return undefined
+  const option = (name: string): EngineOption | undefined =>
+    identity.options.find((option) => option.name === name)
+  if (
+    option('Hash')?.type !== 'spin' ||
+    option('Threads')?.type !== 'spin' ||
+    option('MultiPV')?.type !== 'spin' ||
+    (option('MultiPV')?.max ?? 0) < 3 ||
+    option('UCI_ShowWDL')?.type !== 'check'
+  )
+    return undefined
+  return 'native-stockfish'
+}

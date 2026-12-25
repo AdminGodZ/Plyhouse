@@ -1,0 +1,200 @@
+---
+import CheckersTable from './CheckersTable.astro'
+import ChessTable from './ChessTable.astro'
+---
+
+<section class="hero">
+  <h1>
+    <button type="button" data-game="chess" aria-pressed="true">
+      Chess
+    </button>
+    <span class="unseen">and</span>
+    <button type="button" data-game="checkers" aria-pressed="false">
+      Checkers
+    </button>
+  </h1>
+  <p>A desktop app for playing and studying both games, offline and without an account.</p>
+  <div class="stage">
+    <div class="squares" aria-hidden="true"></div>
+    <ChessTable />
+    <CheckersTable />
+  </div>
+</section>
+
+<script>
+  const buttons = document.querySelectorAll<HTMLElement>('[data-game]')
+  for (const button of buttons)
+    button.addEventListener('click', () => {
+      for (const other of buttons) {
+        const chosen = other === button
+        const table = document.querySelector<HTMLElement>(`[data-table="${other.dataset.game}"]`)!
+        other.ariaPressed = String(chosen)
+        table.classList.toggle('away', !chosen)
+        table.inert = !chosen
+      }
+    })
+</script>
+
+<style>
+  /* Both games are played on the same 64 squares, so the two words of the heading swap the pieces on
+       one board. The chosen game is solid, the other hollow, like the two sides in a printed diagram.
+       White meets navy on the board's middle line, where the two camps meet. */
+  .hero {
+    --word: min(8.6vw, 12.6svh, 124px);
+    --board: round(
+      down,
+      clamp(432px, 100svh - 72px - 4svh - var(--word) * 0.94 - 172px, 680px),
+      8px
+    );
+    padding-block: 4svh 0;
+  }
+  h1 {
+    display: flex;
+    justify-content: center;
+    gap: 0.26em;
+    font-size: var(--word);
+    line-height: 0.78;
+    letter-spacing: -0.012em;
+  }
+  h1 button {
+    padding: 0.06em 0 0.1em;
+    border: 0;
+    background: none;
+    font-weight: 670;
+    font-stretch: 112%;
+    letter-spacing: inherit;
+    line-height: inherit;
+    color: var(--ground);
+    -webkit-text-stroke: 0.03em var(--ink);
+    paint-order: stroke fill;
+    cursor: pointer;
+    transition: color 0.3s var(--ease);
+  }
+  h1 button:hover {
+    color: color-mix(in oklab, var(--ink) 14%, var(--ground));
+  }
+  h1 button[aria-pressed='true'] {
+    color: var(--ink);
+  }
+  p {
+    margin: 20px 20px 30px;
+    color: var(--soft);
+    font-size: 1.2rem;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .stage {
+    --band: light-dark(var(--navy), var(--navy-raised));
+    display: grid;
+    grid-template: 'eval board .' auto '. status .' auto / 12px var(--board) 12px;
+    justify-content: center;
+    column-gap: 14px;
+    padding-bottom: clamp(20px, 3svh, 36px);
+    background: linear-gradient(transparent calc(var(--board) / 2), var(--band) 0);
+  }
+  .squares {
+    border-radius: 6px;
+    background: var(--board-image) 0 0 / var(--board-size);
+  }
+  .squares {
+    grid-area: board;
+  }
+
+  @media (max-width: 860px) {
+    .hero {
+      --word: 10.4vw;
+      --board: round(down, min(100vw - 40px - 22px, 640px), 8px);
+      padding-top: 28px;
+    }
+    p {
+      margin-block: 16px 24px;
+    }
+    .stage {
+      grid-template: 'eval board' auto 'status status' auto / 10px var(--board);
+      column-gap: 12px;
+    }
+  }
+  @media (max-width: 560px) {
+    p {
+      font-size: 1.1rem;
+    }
+    /* The verdict gives the evaluation in numbers, so the board gets the bar's room. */
+    .hero {
+      --board: round(down, 100vw - 40px, 8px);
+    }
+    .stage {
+      grid-template: 'board' auto 'status' auto / var(--board);
+    }
+  }
+</style>
+
+{/* The two tables share the stage's grid. Global, because their contents come from other components. */}
+<style is:global>
+  .stage .table {
+    display: contents;
+  }
+  .stage .board {
+    grid-area: board;
+    z-index: 1;
+    width: 100%;
+    background: none;
+  }
+  .stage .eval {
+    grid-area: eval;
+    --night-edge: #48547d;
+  }
+  .stage .verdict {
+    grid-area: status;
+    margin-top: 8px;
+    --ink: #fff;
+    --ground: var(--band);
+    --soft: #b4bacd;
+    color: #fff;
+  }
+
+  /* One game's pieces leave in a wave from the left while the other's arrive behind them. */
+  .stage .piece > * {
+    transition:
+      scale 0.36s var(--ease),
+      opacity 0.2s;
+    transition-delay: calc(var(--x) * 26ms + 150ms);
+  }
+  .stage .square,
+  .stage .coordinate,
+  .stage .arrow,
+  .stage .badge,
+  .stage .eval,
+  .stage .verdict {
+    transition: opacity 0.24s 0.15s;
+  }
+  .away .board {
+    z-index: 0;
+    pointer-events: none;
+  }
+  .away .piece > * {
+    scale: 0.3;
+    opacity: 0;
+    transition-delay: calc(var(--x) * 26ms);
+  }
+  .away :is(.square, .coordinate, .arrow, .badge, .eval, .verdict) {
+    opacity: 0;
+    transition-delay: 0s;
+  }
+  .away .verdict {
+    visibility: hidden;
+  }
+
+  @media (max-width: 860px) {
+    .stage .verdict {
+      align-items: flex-start;
+      margin-top: 18px;
+    }
+  }
+  @media (max-width: 560px) {
+    .stage .eval {
+      display: none;
+    }
+  }
+</style>

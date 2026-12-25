@@ -1,0 +1,204 @@
+---
+import { BEST, CHESS_START, CHESS_TASK, LAST_MOVE, SCORE_BEFORE_LAST } from '../lib/puzzles'
+import { winning } from '../lib/review'
+import Board from './Board.astro'
+import Verdict from './Verdict.astro'
+
+const share = winning(BEST.before) / 100
+const from = winning(SCORE_BEFORE_LAST) / 100
+---
+
+<div class="table" id="puzzle" data-table="chess">
+  <div class="eval" aria-hidden="true">
+    <i style={`--share:${share};--from:${from}`}></i>
+  </div>
+  <Board
+    game="chess"
+    position={CHESS_START}
+    last={LAST_MOVE}
+    arriving
+    role="group"
+    aria-label="The Opera Game after Black's ninth move"
+  />
+  <Verdict {...CHESS_TASK} />
+</div>
+
+<script>
+  import { Board, type Mark } from '../lib/board'
+  import { wait } from '../lib/motion'
+  import { currentPiece } from '../lib/pieces'
+  import { ends, moved, nameOf } from '../lib/position'
+  import { BEST, CHESS_START, CHESS_TASK, LAST_MOVE } from '../lib/puzzles'
+  import { puzzle, scoreText, titled, winning, type PuzzleMove, type Score } from '../lib/review'
+  import { say } from '../lib/verdict'
+
+  const NAMES: Record<string, string> = {
+    p: 'pawn',
+    n: 'knight',
+    b: 'bishop',
+    r: 'rook',
+    q: 'queen',
+    k: 'king'
+  }
+  const table = document.querySelector<HTMLElement>('#puzzle')!
+  const bar = table.querySelector<HTMLElement>('.eval i')!
+  const board = new Board(table.querySelector<HTMLElement>('.board')!, currentPiece)
+  const { element } = board
+  let chosen: number | null = null
+  let played: PuzzleMove | null = null
+  /** Counts the moves shown, so a move taken back leaves nothing behind. */
+  let run = 0
+
+  const movesFrom = (index: number): PuzzleMove[] =>
+    puzzle.moves.filter((move) => ends(move.uci)[0] === index)
+  const setBar = (score: Score): void =>
+    bar.style.setProperty('--share', String(winning(score) / 100))
+
+  function choose(index: number | null): void {
+    chosen = index
+    board.mark(
+      index === null
+        ? LAST_MOVE.map((square): Mark => [square, 'last'])
+        : [
+            [index, 'chosen'],
+            ...movesFrom(index).map((move): Mark => {
+              const [, to] = ends(move.uci)
+              return CHESS_START.has(to) ? [to, 'target', 'taken'] : [to, 'target']
+            })
+          ]
+    )
+  }
+
+  function reset(): void {
+    run++
+    played = null
+    board.point()
+    board.stamp()
+    board.show(CHESS_START)
+    choose(null)
+    setBar(BEST.before)
+    say(table, CHESS_TASK)
+    relabel()
+  }
+
+  async function play(move: PuzzleMove): Promise<void> {
+    const mine = ++run
+    const found = move === BEST
+    const [from, to] = ends(move.uci)
+    const reply = move.replyUci && ends(move.replyUci)
+    played = move
+    chosen = null
+    board.show(moved(CHESS_START, move.uci))
+    board.mark([
+      [from, 'last'],
+      [to, 'last']
+    ])
+    setBar(move.after)
+    say(table, {
+      grade: move.grade,
+      title: `${titled(move.grade)}: ${move.san}`,
+      text: found
+        ? 'Morphy played it in 1858. After cxb5, the bishop retakes with check.'
+        : `White goes from ${scoreText(BEST.before)} to ${scoreText(move.after)}. Black's best answer is ${move.reply}.`,
+      action: found ? 'See the rest' : 'Try again'
+    })
+    relabel()
+    await wait(240)
+    if (mine !== run) return
+    board.stamp(to, move.grade, reply ? reply[0] : undefined)
+    await wait(520)
+    if (mine === run && !found && reply) board.point(...reply)
+  }
+
+  function press(index: number): void {
+    if (played) return
+    const move = chosen !== null && movesFrom(chosen).find(({ uci }) => ends(uci)[1] === index)
+    if (move) void play(move)
+    else choose(index !== chosen && movesFrom(index).length ? index : null)
+  }
+
+  const relabel = board.addKeys((index) => {
+    const piece = (played ? moved(CHESS_START, played.uci) : CHESS_START).get(index)
+    if (!piece) return nameOf(index)
+    const color = piece === piece.toUpperCase() ? 'white' : 'black'
+    return `${nameOf(index)}, ${color} ${NAMES[piece.toLowerCase()]}`
+  }, press)
+
+  element.addEventListener('pointermove', (event) => {
+    const index = board.at(event)
+    const canMove =
+      !played &&
+      index !== null &&
+      (movesFrom(index).length > 0 ||
+        (chosen !== null && movesFrom(chosen).some(({ uci }) => ends(uci)[1] === index)))
+    element.classList.toggle('movable', canMove)
+  })
+
+  element.addEventListener('pointerdown', (event) => {
+    const index = board.at(event)
+    if (event.button || played || index === null) return
+    const wasChosen = chosen === index
+    if (!movesFrom(index).length) return press(index)
+    if (!wasChosen) choose(index)
+    // Touch keeps scrolling the page, so there a move is two taps.
+    if (event.pointerType === 'touch') {
+      if (wasChosen) choose(null)
+      return
+    }
+    event.preventDefault()
+    element.setPointerCapture(event.pointerId)
+    const piece = board.pieceAt(index)!
+    let dragging = false
+    const drag = (e: PointerEvent): void => {
+      const [dx, dy] = [e.clientX - event.clientX, e.clientY - event.clientY]
+      if (!dragging && Math.hypot(dx, dy) < 5) return
+      dragging = true
+      piece.classList.add('held')
+      piece.style.translate = `${dx}px ${dy}px`
+    }
+    const drop = (e: PointerEvent): void => {
+      element.removeEventListener('pointermove', drag)
+      element.removeEventListener('pointerup', drop)
+      element.removeEventListener('pointercancel', drop)
+      const to = e.type === 'pointerup' ? board.at(e) : null
+      piece.classList.remove('held')
+      piece.style.translate = ''
+      const move = movesFrom(index).find(({ uci }) => ends(uci)[1] === to)
+      if (dragging && move) void play(move)
+      else if (!dragging && wasChosen) choose(null)
+    }
+    element.addEventListener('pointermove', drag)
+    element.addEventListener('pointerup', drop)
+    element.addEventListener('pointercancel', drop)
+  })
+
+  table.querySelector('.verdict .button')!.addEventListener('click', () => {
+    if (!played) void play(BEST)
+    else if (played === BEST) document.dispatchEvent(new Event('plyhouse:watch'))
+    else reset()
+  })
+</script>
+
+<style>
+  .eval {
+    position: relative;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--night);
+    box-shadow: 0 0 0 1.5px var(--night-edge);
+  }
+  .eval i {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    transform-origin: 50% calc((1 - var(--flip)) * 100%);
+    transform: scaleY(var(--share));
+    transition: transform 0.7s var(--ease);
+    animation: settle 0.7s var(--ease) 0.65s backwards;
+  }
+  @keyframes settle {
+    from {
+      transform: scaleY(var(--from));
+    }
+  }
+</style>
