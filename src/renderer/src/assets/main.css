@@ -52,6 +52,8 @@
 }
 
 :root {
+  /* Scroll bars and other system-drawn controls follow the theme. */
+  color-scheme: light;
   /* One radius scale for the whole app: soft, never square, never pill. */
   --radius: 10px;
   --r-sm: 6px; /* board, eval bar, swatches, tiny badges */
@@ -117,6 +119,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --q-excellent: #81b64c;
   /* Coordinates on the Translucent board, whose squares are grey over the black page. */
   --ph-glass-coordinate-on-light: #2a2a2a;
