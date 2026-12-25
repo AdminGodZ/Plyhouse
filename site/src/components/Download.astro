@@ -1,5 +1,5 @@
 ---
-import { RELEASE_PAGE, REPO, VERSION } from '../lib/site'
+import { download, VERSION } from '../lib/site'
 ---
 
 <section class="download wrap" id="download">
@@ -17,7 +17,7 @@ import { RELEASE_PAGE, REPO, VERSION } from '../lib/site'
         </p>
       </div>
       <div class="files">
-        <a class="button" href={RELEASE_PAGE}>
+        <a class="button" href={download('plyhouse-windows-x64.exe')}>
           Installer
         </a>
       </div>
@@ -30,10 +30,10 @@ import { RELEASE_PAGE, REPO, VERSION } from '../lib/site'
         </p>
       </div>
       <div class="files">
-        <a class="button" href={RELEASE_PAGE}>
+        <a class="button" href={download('plyhouse-linux-x86_64.AppImage')}>
           AppImage
         </a>
-        <a class="button" href={RELEASE_PAGE}>
+        <a class="button" href={download('plyhouse-linux-amd64.deb')}>
           Debian package
         </a>
       </div>
@@ -42,15 +42,17 @@ import { RELEASE_PAGE, REPO, VERSION } from '../lib/site'
       <div>
         <h3>macOS</h3>
         <p>
-          There's no ready-made app yet. With the <a href={`${REPO}#development`}>build tools</a>
-          installed, run this in the source folder.
+          For macOS 13 and newer. The app isn't signed by Apple, so macOS blocks it the first time.
+          Then choose <b>Open Anyway</b> in System Settings, under <b>Privacy & Security</b>.
         </p>
-        <pre><code>{'npm ci --include=dev\nnpm run build:mac'}</code></pre>
       </div>
       <div class="files">
-        <button type="button" class="button" data-copy>
-          Copy commands
-        </button>
+        <a class="button" href={download('plyhouse-macos-arm64.dmg')}>
+          Apple silicon
+        </a>
+        <a class="button" href={download('plyhouse-macos-x64.dmg')}>
+          Intel
+        </a>
       </div>
     </li>
   </ul>
@@ -65,19 +67,6 @@ import { RELEASE_PAGE, REPO, VERSION } from '../lib/site'
   const yours = document.querySelector(`[data-platform="${platform}"]`)!
   yours.classList.add('yours')
   yours.parentElement!.prepend(yours)
-
-  const button = document.querySelector<HTMLElement>('[data-copy]')!
-  const commands = document.querySelector('.download pre')!
-  button.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(commands.textContent!.trim())
-      button.textContent = 'Copied'
-    } catch {
-      getSelection()?.selectAllChildren(commands)
-      button.textContent = 'Press Ctrl or ⌘ + C'
-    }
-    setTimeout(() => (button.textContent = 'Copy commands'), 2000)
-  })
 </script>
 
 <style>
@@ -118,9 +107,6 @@ import { RELEASE_PAGE, REPO, VERSION } from '../lib/site'
     color: var(--ink);
     font-weight: 600;
   }
-  a:not(.button) {
-    color: var(--ink);
-  }
   .files {
     display: grid;
     gap: 10px;
@@ -134,23 +120,6 @@ import { RELEASE_PAGE, REPO, VERSION } from '../lib/site'
   li:not(.yours) .button:hover {
     background: rgb(255 255 255 / 0.1);
   }
-  pre {
-    margin-top: 6px;
-    padding: 14px 16px;
-    border-radius: 10px;
-    background: rgb(255 255 255 / 0.07);
-    font:
-      0.9rem/1.6 ui-monospace,
-      SFMono-Regular,
-      Menlo,
-      Consolas,
-      monospace;
-    overflow-x: auto;
-  }
-  code {
-    font: inherit;
-  }
-
   @media (max-width: 860px) {
     .download {
       grid-template-columns: minmax(0, 1fr);

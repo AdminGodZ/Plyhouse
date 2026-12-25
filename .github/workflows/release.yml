@@ -1,14 +1,27 @@
 name: Release
 
-# Builds the installers and attaches them to a draft GitHub release. Push a tag such as v1.0.0,
-# or run it by hand to get the installers as workflow artifacts without a release.
+# Builds the downloads for Windows, Linux and macOS, installs each one on a clean machine and uses the
+# app there (scripts/test-package.ts). A tag such as v1.0.0 then publishes them as a GitHub release.
+# Without a tag, by hand or on a pull request that touches the packaging, it stops after the tests.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/release-notes.md
+      - electron-builder.yml
+      - build/**
+      - scripts/build-regicide.ts
+      - scripts/test-package.ts
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   package:
@@ -25,13 +38,25 @@ jobs:
             # (Ubuntu 22.04, Debian 12 and newer).
             os: ubuntu-22.04
             target: --linux AppImage deb
+          - name: macOS (Apple silicon)
+            os: macos-26
+            target: --mac dmg
+          - name: macOS (Intel)
+            os: macos-26-intel
+            target: --mac dmg
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+      # macOS uses Apple's Clang, which is already there.
       # Clang 20 with LLVM's libc++ linked statically: the engines then need only glibc, at the
       # version of the build machine. Regicide uses C++26 #embed (Clang 19 or later).
       - name: Install the native toolchain (Linux)
@@ -101,33 +126,106 @@ jobs:
       - name: Verify the packaged licenses
         shell: bash
         run: |
-          cmp LICENSE dist/*-unpacked/resources/LICENSE.txt
-          cmp resources/engines/regicide/*/LICENSE.txt dist/*-unpacked/resources/engine/regicide/LICENSE.txt
-          cmp node_modules/stockfish/Copying.txt dist/*-unpacked/resources/engine/Copying.txt
-          cmp THIRD_PARTY_NOTICES.md dist/*-unpacked/resources/THIRD_PARTY_NOTICES.md
+          resources=$(ls -d dist/*-unpacked/resources dist/mac*/Plyhouse.app/Contents/Resources 2>/dev/null)
+          cmp LICENSE "$resources/LICENSE.txt"
+          cmp resources/engines/regicide/*/LICENSE.txt "$resources/engine/regicide/LICENSE.txt"
+          cmp node_modules/stockfish/Copying.txt "$resources/engine/Copying.txt"
+          cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
       - uses: actions/upload-artifact@v4
         with:
-          name: plyhouse-${{ matrix.name }}
+          name: package-${{ matrix.os }}
           if-no-files-found: error
-          # About 570 MB per run.
           retention-days: 3
+          # The installers are compressed already.
+          compression-level: 0
           path: |
             dist/*.exe
             dist/*.AppImage
             dist/*.deb
+            dist/*.dmg
+
+  test:
+    name: Test on ${{ matrix.name }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-2025, package: windows-2022 }
+          - { name: Ubuntu (deb), os: ubuntu-24.04, package: ubuntu-22.04, file: deb }
+          - { name: Ubuntu (AppImage), os: ubuntu-24.04, package: ubuntu-22.04, file: AppImage }
+          - { name: macOS (Apple silicon), os: macos-15, package: macos-26 }
+          - { name: macOS (Intel), os: macos-15-intel, package: macos-26-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --include=dev --strict-peer-deps --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-${{ matrix.package }}
+          path: dist
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          powershell -Command "Start-Process dist/plyhouse-windows-x64.exe -ArgumentList '/S' -Wait"
+          echo "PLYHOUSE=$(cygpath -m "$LOCALAPPDATA")/Programs/plyhouse/plyhouse.exe" >> "$GITHUB_ENV"
+      - name: Install (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" dist/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/Plyhouse.app" /Applications/
+          codesign --verify --deep --strict --verbose=2 /Applications/Plyhouse.app
+          echo "PLYHOUSE=/Applications/Plyhouse.app/Contents/MacOS/Plyhouse" >> "$GITHUB_ENV"
+      # As on a fresh Ubuntu desktop: no libfuse2, and AppArmor restricts Chromium's sandbox.
+      - name: Install (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo apt-get remove -y libfuse2t64 || true
+          if [ "${{ matrix.file }}" = deb ]; then
+            sudo apt-get update && sudo apt-get install -y ./dist/plyhouse-linux-amd64.deb
+            echo "PLYHOUSE=/usr/bin/plyhouse" >> "$GITHUB_ENV"
+          else
+            chmod +x dist/plyhouse-linux-x86_64.AppImage
+            echo "PLYHOUSE=dist/plyhouse-linux-x86_64.AppImage" >> "$GITHUB_ENV"
+          fi
+      - name: Use the app
+        run: |
+          ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1600x1100x24"' || '' }} \
+            node --import tsx scripts/test-package.ts "$PLYHOUSE" screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.os }}${{ matrix.file && format('-{0}', matrix.file) }}
+          path: screenshots
+          retention-days: 7
 
   release:
-    name: Draft the GitHub release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: package
+    name: Publish the release
+    if: github.ref_type == 'tag'
+    needs: test
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: package-*
           path: dist
           merge-multiple: true
-      - name: Create the draft release
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes --title "Plyhouse ${GITHUB_REF_NAME#v}"
+        run: |
+          test "$(ls dist | wc -l)" = 5
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Plyhouse ${GITHUB_REF_NAME#v}" \
+            --notes-file .github/release-notes.md --generate-notes

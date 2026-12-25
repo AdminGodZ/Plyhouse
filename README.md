@@ -50,13 +50,16 @@ Paste this game anywhere on the Home screen. Select **10.Nxb5** in the move list
 
 ## Install
 
-Check [GitHub Releases](https://github.com/AdminGodZ/Plyhouse/releases) for installers. Until a build is available for your system, [run Plyhouse from source](#development).
+Download Plyhouse from [plyhouse.admingod.ch](https://plyhouse.admingod.ch/#download) or [GitHub Releases](https://github.com/AdminGodZ/Plyhouse/releases/latest).
 
-| Platform | Installation                                                                                         |
-| -------- | ---------------------------------------------------------------------------------------------------- |
-| Windows  | Run `plyhouse-<version>-setup.exe`. The installer is unsigned and may trigger a SmartScreen warning. |
-| Linux    | Make the `.AppImage` executable and open it, or install the `.deb` on Debian or Ubuntu.              |
-| macOS    | [Build locally](#packaging) with `npm run build:mac`. There is no prebuilt macOS release yet.        |
+| Platform                         | File                                                         | First start                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Windows 10 and 11                | `plyhouse-windows-x64.exe`                                   | Choose **More info**, then **Run anyway**.                                                                                  |
+| macOS 13 or newer                | `plyhouse-macos-arm64.dmg` (Apple silicon) or `-x64` (Intel) | Drag it to Applications and open it. After the warning, choose **Open Anyway** in **System Settings → Privacy & Security**. |
+| Linux                            | `plyhouse-linux-x86_64.AppImage`                             | Make the file executable.                                                                                                   |
+| Ubuntu 22.04, Debian 12 or newer | `plyhouse-linux-amd64.deb`                                   | Nothing to do.                                                                                                              |
+
+The downloads aren't signed with a paid certificate, so Windows and macOS ask once whether you trust them.
 
 Both engines are included. Once installed, Plyhouse works offline without an account.
 
@@ -246,7 +249,7 @@ Build on the target platform. Each command builds the app and Regicide, then wri
 npm run build:unpack   # Test locally
 npm run build:win      # Installer
 npm run build:linux    # AppImage and .deb
-npm run build:mac      # macOS
+npm run build:mac      # .dmg
 ```
 
 The [package configuration](electron-builder.yml) includes Plyhouse's MIT license, both Stockfish builds and their GPL license, the platform's Regicide binary and its MIT license, and third-party notices. Custom UCI executables stay on the user's machine.
@@ -254,16 +257,18 @@ The [package configuration](electron-builder.yml) includes Plyhouse's MIT licens
 <details>
 <summary><strong>Releasing</strong></summary>
 
-Run the [Release workflow](.github/workflows/release.yml) manually to build Windows and Linux installers as workflow artifacts. This lets you test the packages before creating a release.
+The [Release workflow](.github/workflows/release.yml) builds the Windows, Linux and macOS downloads, installs each one on a clean machine and [uses the app](scripts/test-package.ts): a game and a review with both engines, then a restart. Run it by hand to test the packages without a release. Pull requests that change the packaging run it too.
 
-To prepare a release, merge the intended version in [package.json](package.json) and [package-lock.json](package-lock.json). From the verified commit, push a matching tag. This example assumes version `1.0.0`.
+To release, merge the new version in [package.json](package.json) and [package-lock.json](package-lock.json). Then push a matching tag from that commit. This example assumes version `1.0.0`.
 
 ```sh
 git tag v1.0.0
 git push origin v1.0.0
 ```
 
-A `v*` tag triggers the workflow to attach the installers to a **draft** GitHub release. Check the files and release notes before publishing. Distribution signing and Apple notarization require the distributor's own credentials.
+When every test passes, the workflow publishes the GitHub release, and the website's download buttons lead to the new files. The [release notes](.github/release-notes.md) start with the same text each time, followed by the merged pull requests.
+
+The macOS app carries a local signature only. Opening it without a warning takes a paid Apple developer certificate and notarization, and Windows needs a certificate of its own.
 
 </details>
 
