@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 /** The middle of a square, given as on the board seen from White's side. */
@@ -20,9 +21,6 @@ test('the page opens without errors and fits the screen', async ({ page }) => {
   page.on('response', (response) => response.status() >= 400 && errors.push(response.url()))
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Chess\s*and\s*Checkers/)
-  await expect(page.getByText('installed, run this in the source folder')).toContainText(
-    'With the build tools installed, run this'
-  )
   await page.evaluate(() => document.fonts.ready)
   expect(await page.evaluate(() => document.fonts.check('1em "Mona Sans Variable"'))).toBe(true)
   const overflow = await page.evaluate(
@@ -42,6 +40,24 @@ test('the page names its address and has a preview picture', async ({ page, requ
   expect(picture).toMatch(/^https:\/\/plyhouse\.admingod\.ch\/_astro\/.+\.jpg$/)
   const response = await request.get(new URL(picture!).pathname)
   expect(response.headers()['content-type']).toBe('image/jpeg')
+})
+
+test('every system has its files, named as the packages are', async ({ page }) => {
+  const names = readFileSync('../electron-builder.yml', 'utf8').matchAll(/artifactName: (.+)/g)
+  const patterns = [...names].map(([, name]) =>
+    name
+      .replace('${name}', 'plyhouse')
+      .replace(/\$\{(arch|ext)\}/g, '\\w+')
+      .replace('.', '\\.')
+  )
+  await page.goto('/')
+  const links = page.locator('#download .files a')
+  await expect(links).toHaveCount(5)
+  for (const link of await links.all())
+    await expect(link).toHaveAttribute(
+      'href',
+      new RegExp(`/Plyhouse/releases/latest/download/(${patterns.join('|')})$`)
+    )
 })
 
 test('the boards are there without script', async ({ browser }) => {

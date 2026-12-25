@@ -38,18 +38,26 @@ extraResources:
 win:
   executableName: plyhouse
 nsis:
-  artifactName: ${name}-${version}-setup.${ext}
+  # No version in the file names: the website links to them under releases/latest/download.
+  artifactName: ${name}-windows-${arch}.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
+  target: dmg
+  category: public.app-category.board-games
+  # A local ("ad hoc") signature. Without one, Macs with Apple silicon call a downloaded app damaged
+  # and offer no way to open it. With it, people can allow the app once in System Settings. Opening
+  # without that step takes a paid Apple developer certificate and notarization.
+  identity: '-'
+  hardenedRuntime: false
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
     - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
   notarize: false
 dmg:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${name}-macos-${arch}.${ext}
 linux:
   target:
     - AppImage
@@ -57,5 +65,10 @@ linux:
   maintainer: Plyhouse contributors
   category: Game
 appImage:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${name}-linux-${arch}.${ext}
+deb:
+  artifactName: ${name}-linux-${arch}.${ext}
 npmRebuild: false
+# This AppImage runtime needs no libfuse2, which current distributions no longer install.
+toolsets:
+  appimage: 1.0.3

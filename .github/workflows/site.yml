@@ -11,6 +11,7 @@ on:
       - resources/icon.svg
       - docs/screenshots/**
       - package.json
+      - electron-builder.yml
       - .github/workflows/site.yml
   push:
     branches: [master]
