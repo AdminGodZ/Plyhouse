@@ -38,8 +38,11 @@ jobs:
             # (Ubuntu 22.04, Debian 12 and newer).
             os: ubuntu-22.04
             target: --linux AppImage deb
+          # GitHub often has no macos-26 machine with Apple silicon free. This one needs a newer
+          # Xcode than its default, for C++26 #embed.
           - name: macOS (Apple silicon)
-            os: macos-26
+            os: macos-15
+            xcode: /Applications/Xcode_26.3.app
             target: --mac dmg
           - name: macOS (Intel)
             os: macos-26-intel
@@ -60,6 +63,11 @@ jobs:
           node-version: 24
           cache: npm
       # macOS uses Apple's Clang, which is already there.
+      - name: Choose Xcode (macOS)
+        if: matrix.xcode
+        run: |
+          echo "DEVELOPER_DIR=${{ matrix.xcode }}" >> "$GITHUB_ENV"
+          DEVELOPER_DIR=${{ matrix.xcode }} clang --version
       # Clang 20 with LLVM's libc++ linked statically: the engines then need only glibc, at the
       # version of the build machine. Regicide uses C++26 #embed (Clang 19 or later).
       - name: Install the native toolchain (Linux)
@@ -175,7 +183,7 @@ jobs:
           - { name: Windows, os: windows-2025, package: windows-2022 }
           - { name: Ubuntu (deb), os: ubuntu-24.04, package: ubuntu-22.04, file: deb }
           - { name: Ubuntu (AppImage), os: ubuntu-24.04, package: ubuntu-22.04, file: AppImage }
-          - { name: macOS (Apple silicon), os: macos-15, package: macos-26 }
+          - { name: macOS (Apple silicon), os: macos-15, package: macos-15 }
           - { name: macOS (Intel), os: macos-15-intel, package: macos-26-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
