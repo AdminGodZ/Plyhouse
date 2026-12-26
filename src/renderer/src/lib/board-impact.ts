@@ -28,37 +28,46 @@ export function boardSound(
     time += delay
     layers.push({ clip, offset: Math.round((time * rate) / 1000), gain })
   }
-  const jumpCount = cues.filter((cue) => cue === 'jump').length
-  let next = variation
+  // Keep long captures legible by spacing up to three extra landings at least 70 ms apart.
+  const hops = Math.min(3, cues.filter((cue) => cue === 'jump').length)
+  let hop = 0
+  // Repeating the same recording within one move sounds like an echo.
+  let last = -1
+  const land = (take: number, delay: number, gain: number): void => {
+    last = take === last ? (take + 1) % moves.length : take
+    add(moves[last], delay, gain)
+  }
   for (const cue of cues) {
     switch (cue) {
       case 'start':
         add(samples.start, 0, 1)
         break
       case 'move':
-        add(first, 0, 1)
+        land(variation, 0, 1)
         break
       case 'capture':
         add(capture, 0, 1)
         time += 72
         break
       case 'en-passant':
-        add(first, 0, 0.92)
-        add(moves[1], 86, 0.63)
+        land(variation, 0, 0.92)
+        land(1, 86, 0.63)
         break
       case 'castle':
-        add(moves[0], 0, 1)
-        add(moves[2], 126, 0.85)
+        land(0, 0, 1)
+        land(2, 126, 0.85)
         break
       case 'jump':
-        next = (next + 1) % moves.length
-        add(moves[next], Math.min(85, 210 / jumpCount), 0.82)
+        if (hop < hops) {
+          hop++
+          land((variation + hop) % moves.length, Math.min(85, 210 / hops), 0.82)
+        }
         break
       case 'promote':
-        add(moves[2], 116, 0.86)
+        land(2, 116, 0.86)
         break
       case 'check':
-        add(moves[0], 104, 0.55)
+        land(1, 104, 0.55)
         break
       case 'end':
         add(samples.end, layers.length ? 150 : 0, 1)

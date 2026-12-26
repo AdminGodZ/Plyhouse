@@ -124,9 +124,37 @@ test('both sets have three distinct landings and a separate capture', () => {
   const all = [...wood.moves, ...disc.moves, wood.capture, disc.capture]
   for (const [i, sample] of all.entries()) {
     for (const other of all.slice(i + 1)) assert.notDeepEqual(sample, other)
-    assert.ok(sample.findIndex((v) => Math.abs(v) > 0.05) < RATE * 0.012)
+    const onset = sample.findIndex((v) => Math.abs(v) > 0.05)
+    assert.ok(onset >= 0 && onset < RATE * 0.012, 'Missing or delayed impact in a move or capture.')
     assert.ok(sample.length < RATE * 0.33)
     assert.ok(sample.slice(-RATE * 0.01).every((v) => Math.abs(v) < 0.01))
+  }
+})
+
+test('special moves vary consecutive landings and long jumps stay separated', () => {
+  // At 1 kHz a sample is a millisecond. Give each take a different polarity or
+  // amplitude so we can recognize it after the mixer applies its gain.
+  const samples: BoardSamples = {
+    moves: [Float32Array.of(1), Float32Array.of(-1), Float32Array.of(0.1)],
+    capture: Float32Array.of(1),
+    start: Float32Array.of(1),
+    end: Float32Array.of(1)
+  }
+  const moves: SoundCue[][] = [['move', 'check'], ['move', 'promote'], ['en-passant']]
+  for (const cues of moves) {
+    for (const variation of [0, 1, 2]) {
+      const hits = boardSound(samples, cues, variation, 1000).filter(Boolean)
+      const take = (x: number): number => (x < 0 ? 1 : x < 0.2 ? 2 : 0)
+      assert.equal(hits.length, 2)
+      assert.notEqual(take(hits[0]), take(hits[1]))
+    }
+  }
+  for (const count of [1, 2, 3, 8, 11]) {
+    const cues: SoundCue[] = ['capture', ...Array<SoundCue>(count).fill('jump')]
+    const mix = boardSound(samples, cues, 0, 1000)
+    const hits = Array.from(mix.keys()).filter((i) => mix[i] !== 0)
+    assert.equal(hits.length, 1 + Math.min(count, 3))
+    for (let i = 1; i < hits.length; i++) assert.ok(hits[i] - hits[i - 1] >= 70)
   }
 })
 
@@ -138,6 +166,9 @@ test('layered moves retain the initial impact and stay below clipping', () => {
     ['en-passant'],
     ['castle'],
     ['move', 'check'],
+    ['capture', 'check'],
+    ['castle', 'check'],
+    ['move', 'promote'],
     ['capture', 'promote', 'check'],
     ['capture', 'jump', 'jump', 'promote'],
     ['capture', ...Array<SoundCue>(11).fill('jump'), 'promote', 'end'],
