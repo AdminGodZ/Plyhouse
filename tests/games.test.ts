@@ -109,6 +109,45 @@ test('game ends are reported in each game’s own terms', () => {
   assert.equal(GAMES.checkers.outcome(GAMES.checkers.createGame()), null)
 })
 
+test('navigating identical boards on different lines preserves each repetition history', () => {
+  const game = GAMES.chess.importText(
+    '1. Nf3 (1. Nc3 Nc6 2. Nf3 Nf6 3. Ng1 Ng8 4. Nb1 Nb8) Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 *'
+  )
+  const line = mainline(game)
+  const other = lineOf(game, game.nodes[game.rootId].children[1]).at(-1)!
+  assert.equal(game.nodes[other].fen, line[7].fen)
+  const draw = { result: '1/2-1/2', reason: 'Draw by threefold repetition' }
+  assert.deepEqual(GAMES.chess.outcome(game, line[7].id), draw)
+  assert.equal(GAMES.chess.outcome(game, line[6].id), null)
+  assert.equal(GAMES.chess.outcome(game, other), null)
+  assert.deepEqual(GAMES.chess.outcome(game, line[7].id), draw)
+  const fresh = play({ ...game, currentId: line[6].id }, 'Nc6')
+  assert.equal(GAMES.chess.outcome(fresh), null)
+  assert.deepEqual(GAMES.chess.outcome(fresh, line[7].id), draw)
+  assert.equal(GAMES.chess.outcome(fresh, other), null)
+  const fifty = createGame('7k/8/6K1/8/8/8/8/R7 w - - 100 70')
+  assert.equal(GAMES.chess.outcome(fifty)?.reason, 'Draw by fifty-move rule')
+  assert.deepEqual(GAMES.chess.outcome(structuredClone(game), line[7].id), draw)
+})
+
+test('long checkers variations keep their numbers and annotations when imported out of order', () => {
+  const game = GAMES.checkers.importText(
+    '[FEN "W:WK29,K30:BK3,K4"]\n\n29-25 (29-25 {same move}) (30-26 3-7) 3-7 25-29 7-3 ' +
+      '29-25 3-7 25-29 7-3 '.repeat(249) +
+      '*'
+  )
+  const moves = mainline(game)
+  const root = game.nodes[game.rootId]
+  assert.equal(root.children.length, 2)
+  assert.equal(moves[0].comment, 'same move')
+  assert.equal(numberedMove(game, moves.at(-1)!.id), '501. 7-3')
+  assert.equal(numberedMove(game, root.children[1]), '1… 30-26')
+  assert.equal(numberedMove(game, game.nodes[root.children[1]].children[0]), '2. 3-7')
+  assert.equal(numberedMove(game, moves[2].id), '2… 25-29')
+  assert.equal(GAMES.checkers.outcome(game, moves[7].id)?.reason, 'Draw by threefold repetition')
+  assert.equal(GAMES.checkers.outcome(game, moves[3].id), null)
+})
+
 test('studies saved before the game layer still load as chess, unknown games do not', () => {
   const legacy = createGame()
   delete (legacy as { kind?: string }).kind

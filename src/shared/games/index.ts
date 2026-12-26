@@ -4,16 +4,7 @@
  */
 import { Chess, DEFAULT_POSITION } from 'chess.js'
 import type { GameDocument, GameKind, Side } from '../types'
-import {
-  addMove,
-  chessAt,
-  createGame,
-  exportPgn,
-  importPgn,
-  pathTo,
-  pvToSan,
-  setupPosition
-} from '../game'
+import { addMove, createGame, exportPgn, importPgn, pathTo, pvToSan, setupPosition } from '../game'
 import { START_FEN, legalMoves as checkersMoves, parseFen, toFen } from './checkers'
 import {
   checkersOutcome,
@@ -72,6 +63,51 @@ export interface GameRules {
   whiteScore(result: string): number | null
 }
 
+// A variation can reach the same board with a different repetition count. Match the entire
+// shared move prefix and keep this private replay cursor separate from callers of chessAt.
+let replay: { initial: string; board: Chess; moves: string[] } | undefined
+function outcomeBoard(game: GameDocument, nodeId: string): Chess {
+  const initial = game.nodes[game.rootId].fen
+  const line = pathTo(game, nodeId)
+  if (!replay || replay.initial !== initial)
+    replay = { initial, board: new Chess(initial), moves: [] }
+  const { board, moves } = replay
+  let common = 0
+  while (common < line.length && moves[common] === line[common].san) common++
+  // Reset for a jump near the root rather than undoing a whole game.
+  if (moves.length - common > common) {
+    board.load(initial)
+    moves.length = 0
+    common = 0
+  }
+  while (moves.length > common) {
+    board.undo()
+    moves.pop()
+  }
+  for (let i = common; i < line.length; i++) {
+    board.move(line[i].san)
+    moves.push(line[i].san)
+  }
+  return board
+}
+
+/** Board, clocks and engine panels ask for the same result during every live update. */
+function cachedOutcome(evaluate: GameRules['outcome']): GameRules['outcome'] {
+  const cache = new WeakMap<GameDocument['nodes'], Map<string, GameOutcome | null>>()
+  return (game, nodeId = game.currentId) => {
+    let results = cache.get(game.nodes)
+    if (!results) {
+      results = new Map()
+      cache.set(game.nodes, results)
+    }
+    const known = results.get(nodeId)
+    if (known !== undefined) return known
+    const outcome = evaluate(game, nodeId)
+    results.set(nodeId, outcome)
+    return outcome
+  }
+}
+
 const chess: GameRules = {
   kind: 'chess',
   name: 'Chess',
@@ -98,8 +134,8 @@ const chess: GameRules = {
       : addMove(game, move),
   importText: importPgn,
   exportText: exportPgn,
-  outcome: (game, nodeId = game.currentId) => {
-    const board = chessAt(game, nodeId)
+  outcome: cachedOutcome((game, nodeId = game.currentId) => {
+    const board = outcomeBoard(game, nodeId)
     if (board.isCheckmate())
       return board.turn() === 'w'
         ? { result: '0-1', reason: 'Black wins by checkmate' }
@@ -109,9 +145,9 @@ const chess: GameRules = {
       return { result: '1/2-1/2', reason: 'Draw by insufficient material' }
     if (board.isThreefoldRepetition())
       return { result: '1/2-1/2', reason: 'Draw by threefold repetition' }
-    if (board.isDraw()) return { result: '1/2-1/2', reason: 'Draw by fifty-move rule' }
+    if (board.isDrawByFiftyMoves()) return { result: '1/2-1/2', reason: 'Draw by fifty-move rule' }
     return null
-  },
+  }),
   lineLabels: pvToSan,
   result: (winner) => (winner === 'w' ? '1-0' : winner === 'b' ? '0-1' : '1/2-1/2'),
   whiteScore: (result) =>
@@ -141,7 +177,7 @@ const checkers: GameRules = {
   play: playCheckersMove,
   importText: importCheckers,
   exportText: exportCheckers,
-  outcome: checkersOutcome,
+  outcome: cachedOutcome(checkersOutcome),
   lineLabels: (fen, moves) => {
     const legal = new Set(checkersMoves(parseFen(fen)).map((move) => move.text))
     // A principal variation is only checked at its first move; later moves come from the engine.
@@ -208,6 +244,28 @@ export function moveNumberOf(game: GameDocument, nodeId: string): { number: numb
   return positionNumber(game, parent.id)
 }
 
+// Checkers FEN has no move number. Remember depths within this immutable tree so that
+// numbering a list or a variation visits each parent at most once.
+const depths = new WeakMap<GameDocument['nodes'], Map<string, number>>()
+function plyOf(game: GameDocument, nodeId: string): number {
+  let index = depths.get(game.nodes)
+  if (!index) {
+    index = new Map([[game.rootId, 0]])
+    depths.set(game.nodes, index)
+  }
+  const known = index.get(nodeId)
+  if (known !== undefined) return known
+  const pending: string[] = []
+  let id = nodeId
+  while (!index.has(id)) {
+    pending.push(id)
+    id = game.nodes[id].parentId!
+  }
+  let ply = index.get(id)!
+  while (pending.length) index.set(pending.pop()!, ++ply)
+  return ply
+}
+
 /** The move number and side to move in the position at `nodeId`. */
 export function positionNumber(game: GameDocument, nodeId: string): { number: number; side: Side } {
   const rules = rulesFor(game)
@@ -218,7 +276,7 @@ export function positionNumber(game: GameDocument, nodeId: string): { number: nu
   }
   const root = game.nodes[game.rootId].fen
   // Index of this ply counted from the first player's first move of move 1.
-  const index = pathTo(game, nodeId).length + (rules.turn(root) === rules.firstSide ? 0 : 1)
+  const index = plyOf(game, nodeId) + (rules.turn(root) === rules.firstSide ? 0 : 1)
   return {
     number: Math.floor(index / 2) + 1,
     side: index % 2 === 0 ? rules.firstSide : rules.firstSide === 'w' ? 'b' : 'w'

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Chess, DEFAULT_POSITION, type PieceSymbol } from 'chess.js'
-import { Download, Eraser, Plus, Search, Trash2, X } from 'lucide-react'
+import { Bot, Play, UsersRound, Download, Eraser, Plus, Search, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,6 +10,8 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
+import { SegmentedThumb } from '@/components/ui/segmented'
+import { segmentedProps } from '@/lib/segmented'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -27,21 +29,14 @@ import { BoardAppearanceSettings } from './BoardAppearanceSettings'
 import type { PlyhouseController, PlaySettings } from '@/lib/controller-types'
 import type { EngineProfile, Side } from '../../../../shared/types'
 import { setupPosition } from '../../../../shared/game'
-import {
-  GAMES,
-  detectKind,
-  enginePlays,
-  engineIdFor,
-  rulesFor,
-  type GameKind
-} from '../../../../shared/games'
+import { GAMES, enginePlays, engineIdFor, rulesFor, type GameKind } from '../../../../shared/games'
 import { CheckersPositionEditor } from '@/components/checkers/CheckersPositionEditor'
 import { BoardThumbnail } from './BoardThumbnail'
 import { forgetInspected, inspectedEngine, rememberInspected } from '@/lib/inspected-engines'
 export type DialogKey =
   'import' | 'position' | 'play' | 'engines' | 'library' | 'rename' | 'appearance' | null
 const names: Record<Exclude<DialogKey, null>, [string, string]> = {
-  import: ['Analyze a game', 'Open one of your games, or paste or open a game file.'],
+  import: ['Analyze a game', 'Choose a saved game, open a file or paste moves below.'],
   position: ['Set up a position', 'Place pieces on the board or edit the FEN.'],
   play: ['Start a game', 'Choose your opponent and time control.'],
   engines: ['Engine settings', 'Configure the bundled engine or add a local UCI engine.'],
@@ -58,7 +53,7 @@ const PIECE_NAMES: Record<PieceSymbol, string> = {
   p: 'pawn'
 }
 /** Matches .ph-library-row in main.css. */
-const LIBRARY_ROW_HEIGHT = 36
+const LIBRARY_ROW_HEIGHT = 54
 const checkersExample =
   '[Event "Example"]\n[White "White"]\n[Black "Black"]\n[GameType "21"]\n[Result "*"]\n\n1. 11-15 23-19 2. 8-11 22-17 3. 9-14 25-22 4. 6-9 17-13 *'
 const example =
@@ -130,6 +125,7 @@ function PositionEditor({
     setFen(`${rows.join('/')} ${turn} ${castles || '-'} - 0 1`)
   }
   const place = (square: string): void => {
+    setError('')
     const next = { ...board }
     if (selected) {
       if (selected.type === 'k')
@@ -144,12 +140,12 @@ function PositionEditor({
     setBoard(read(value))
     setFen(value)
     setSide(value.split(' ')[1] as Side)
-    setRights(value.split(' ')[2])
+    setRights(value.split(' ')[2] ?? '-')
     setError('')
   }
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-center gap-1">
+    <div className="ph-position-editor">
+      <div className="ph-palette ph-chess-palette">
         {(['w', 'b'] as Side[]).flatMap((color) =>
           (['k', 'q', 'r', 'b', 'n', 'p'] as PieceSymbol[]).map((type) => (
             <Button
@@ -177,7 +173,7 @@ function PositionEditor({
         </Button>
       </div>
       <div
-        className="mx-auto grid w-72 grid-cols-8 overflow-hidden rounded-sm"
+        className="ph-position-board grid grid-cols-8 overflow-hidden rounded-sm"
         aria-label="Position editor board"
         data-board-style={boardStyle.id}
         style={{
@@ -232,7 +228,7 @@ function PositionEditor({
       <Label htmlFor="setup-fen">FEN</Label>
       <Textarea
         id="setup-fen"
-        className="font-mono text-xs"
+        className="font-mono text-xs break-all"
         value={fen}
         onChange={(event) => {
           const value = event.target.value
@@ -240,8 +236,9 @@ function PositionEditor({
           try {
             const chess = new Chess(value)
             setBoard(read(value))
+            setError('')
             setSide(chess.turn())
-            setRights(value.split(' ')[2])
+            setRights(value.split(' ')[2] ?? '-')
           } catch {
             /* Allow an incomplete position while editing. */
           }
@@ -285,30 +282,204 @@ function PositionEditor({
     </div>
   )
 }
+function GameSetup({
+  c,
+  kind,
+  opponent,
+  close
+}: {
+  c: PlyhouseController
+  kind: GameKind
+  opponent: PlaySettings['opponent']
+  close: () => void
+}): React.JSX.Element {
+  const rules = GAMES[kind]
+  const engines = c.engines.filter((e) => enginePlays(e, kind) && !e.unavailable)
+  const preferred = engineIdFor(kind, c.preferences)
+  const [computer, setComputer] = useState(
+    () => engines.find((e) => e.id === preferred)?.id ?? engines[0]?.id
+  )
+  const [settings, setSettings] = useState<PlaySettings>({
+    opponent: computer ? opponent : 'human',
+    humanSide: rules.firstSide,
+    minutes: 10,
+    increment: 0,
+    elo: 1500,
+    fromCurrent: false
+  })
+  const vsEngine = settings.opponent === 'engine'
+  const current = c.game.nodes[c.game.currentId].fen
+  const allowCurrent = c.page === 'workspace' && current !== rules.startFen
+  const first = settings.fromCurrent ? rules.turn(current) : rules.firstSide
+  const start = (): void => {
+    if (vsEngine && computer && computer !== preferred)
+      c.setPreferences(
+        kind === 'checkers' ? { checkersEngineId: computer } : { engineId: computer }
+      )
+    void c.startPlay(settings, kind).then(close)
+  }
+  return (
+    <div className="flex flex-col gap-5">
+      {computer ? (
+        <div
+          className="ph-segmented"
+          role="group"
+          aria-label="Opponent"
+          {...segmentedProps(2, vsEngine ? 0 : 1)}
+        >
+          <SegmentedThumb />
+          <button
+            type="button"
+            aria-pressed={vsEngine}
+            onClick={() => setSettings({ ...settings, opponent: 'engine' })}
+          >
+            <Bot size={17} />
+            Computer
+          </button>
+          <button
+            type="button"
+            aria-pressed={!vsEngine}
+            onClick={() => setSettings({ ...settings, opponent: 'human' })}
+          >
+            <UsersRound size={17} />A friend
+          </button>
+        </div>
+      ) : null}
+      {vsEngine ? (
+        <div className="ph-dialog-grid">
+          <Label>Engine</Label>
+          <Choice
+            label="Engine"
+            value={computer}
+            onChange={setComputer}
+            items={engines.map((e) => ({ value: e.id, label: e.name }))}
+          />
+          <Label>Strength</Label>
+          <Choice
+            label="Target playing strength"
+            value={settings.elo === null ? 'native' : String(settings.elo)}
+            onChange={(value) =>
+              setSettings({ ...settings, elo: value === 'native' ? null : Number(value) })
+            }
+            items={[
+              { value: 'native', label: 'Full strength' },
+              ...[600, 800, 1000, 1200, 1500, 1800, 2200, 2600, 3000].map((value) => ({
+                value: String(value),
+                label: `≈ ${value} Elo`
+              }))
+            ]}
+          />
+          <Label>Your color</Label>
+          <div
+            className="ph-segmented"
+            role="group"
+            aria-label="Your color"
+            {...segmentedProps(2, settings.humanSide === 'w' ? 0 : 1)}
+          >
+            <SegmentedThumb />
+            {(['w', 'b'] as const).map((side) => (
+              <button
+                type="button"
+                key={side}
+                aria-pressed={settings.humanSide === side}
+                onClick={() => setSettings({ ...settings, humanSide: side })}
+              >
+                <span className="ph-disc" data-side={side} />
+                {side === 'w' ? 'White' : 'Black'}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <div className="ph-dialog-grid">
+        <Label>Time per side</Label>
+        <Choice
+          label="Time per side"
+          value={String(settings.minutes)}
+          onChange={(value) => setSettings({ ...settings, minutes: Number(value) })}
+          items={[
+            { value: '0', label: 'Unlimited' },
+            ...[1, 3, 5, 10, 15, 30].map((value) => ({
+              value: String(value),
+              label: `${value} ${value === 1 ? 'minute' : 'minutes'}`
+            }))
+          ]}
+        />
+        {settings.minutes > 0 && (
+          <>
+            <Label htmlFor="increment">Extra time</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="increment"
+                className="w-20"
+                type="number"
+                min={0}
+                max={60}
+                value={settings.increment}
+                onChange={(event) =>
+                  setSettings({
+                    ...settings,
+                    increment: Math.max(0, Math.min(60, Math.floor(Number(event.target.value))))
+                  })
+                }
+              />
+              <span className="text-xs text-muted-foreground">seconds per move</span>
+            </div>
+          </>
+        )}
+        {allowCurrent && (
+          <>
+            <Label htmlFor="play-current">Start here</Label>
+            <div className="flex items-center gap-2">
+              <Switch
+                id="play-current"
+                checked={settings.fromCurrent}
+                onCheckedChange={(fromCurrent) => setSettings({ ...settings, fromCurrent })}
+              />
+              <span className="text-muted-foreground">
+                {settings.fromCurrent ? 'Current position' : 'Starting position'}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {first === 'w' ? 'White' : 'Black'} moves first.{' '}
+        {vsEngine
+          ? first === settings.humanSide
+            ? 'You start.'
+            : 'The computer starts.'
+          : 'Take turns on this device.'}
+      </p>
+      <DialogFooter>
+        <Button variant="outline" onClick={close}>
+          Cancel
+        </Button>
+        <Button disabled={c.transitioning || (vsEngine && !computer)} onClick={start}>
+          <Play /> Start game
+        </Button>
+      </DialogFooter>
+    </div>
+  )
+}
 export function WorkspaceDialogs({
   c,
   dialog,
   kind = 'chess',
+  opponent,
   onDialogChange
 }: {
   c: PlyhouseController
   dialog: DialogKey
   /** Which game the play dialog and position editor start. */
   kind?: GameKind
+  opponent: PlaySettings['opponent']
   onDialogChange: (key: DialogKey) => void
 }): React.JSX.Element {
   const [text, setText] = useState(''),
     [error, setError] = useState(''),
     [title, setTitle] = useState(c.game.title),
     [query, setQuery] = useState('')
-  const [settings, setSettings] = useState<PlaySettings>({
-    opponent: 'engine',
-    humanSide: 'w',
-    minutes: 10,
-    increment: 0,
-    elo: 1500,
-    fromCurrent: false
-  })
   const [engineId, setEngineId] = useState(() => engineIdFor(kind, c.preferences)),
     [profile, setProfile] = useState<EngineProfile | null>(
       () => inspectedEngine(engineIdFor(kind, c.preferences)) ?? null
@@ -318,7 +489,8 @@ export function WorkspaceDialogs({
   useEffect(() => {
     if (dialog !== 'engines' || !engineId) return
     let stale = false
-    // Known options are already shown; this refreshes them without moving anything.
+    // Avoid launching a new engine on every visit or overwriting an edit with a late response.
+    if (inspectedEngine(engineId)) return
     inspect(engineId)
       .then((profile) => {
         rememberInspected(profile)
@@ -333,13 +505,22 @@ export function WorkspaceDialogs({
     }
   }, [dialog, engineId, inspect])
   const close = (): void => onDialogChange(null)
+  const finishImport = (success: boolean): void => {
+    if (success) close()
+  }
   // Saved games of the dialog's game with moves in them, newest first, to analyze directly.
-  const libraryMatches = c.library.filter((entry) =>
-    (entry.title + ' ' + entry.white + ' ' + entry.black)
-      .toLowerCase()
-      .includes(query.trim().toLowerCase())
-  )
-  const yourGames = c.library.filter((entry) => (entry.kind ?? 'chess') === kind && entry.moves > 0)
+  const libraryMatches =
+    dialog !== 'library'
+      ? []
+      : c.library.filter((entry) =>
+          (entry.title + ' ' + entry.white + ' ' + entry.black)
+            .toLowerCase()
+            .includes(query.trim().toLowerCase())
+        )
+  const yourGames =
+    dialog !== 'import'
+      ? []
+      : c.library.filter((entry) => (entry.kind ?? 'chess') === kind && entry.moves > 0)
   // A failed inspection must not stick to the next engine: `inspecting` and the
   // error notice both read this shared error.
   const selectEngine = (id: string): void => {
@@ -359,7 +540,8 @@ export function WorkspaceDialogs({
       }}
     >
       <DialogContent
-        className="max-h-[88dvh] overflow-y-auto"
+        className="max-h-[92dvh] overflow-y-auto"
+        data-panel={dialog}
         style={
           dialog === 'appearance'
             ? {
@@ -370,10 +552,18 @@ export function WorkspaceDialogs({
         }
       >
         <DialogHeader>
-          <DialogTitle>{dialog ? names[dialog][0] : ''}</DialogTitle>
+          <DialogTitle>
+            {dialog === 'play'
+              ? `Play ${GAMES[kind].name.toLowerCase()}`
+              : dialog
+                ? names[dialog][0]
+                : ''}
+          </DialogTitle>
           <DialogDescription>{dialog ? names[dialog][1] : ''}</DialogDescription>
         </DialogHeader>
-        {dialog === 'appearance' ? <BoardAppearanceSettings c={c} onClose={close} /> : null}
+        {dialog === 'appearance' ? (
+          <BoardAppearanceSettings c={c} kind={kind} onClose={close} />
+        ) : null}
         {dialog === 'import' ? (
           <div className="flex flex-col gap-4">
             {yourGames.length ? (
@@ -381,7 +571,7 @@ export function WorkspaceDialogs({
                 <span className="text-xs text-muted-foreground">
                   Your {GAMES[kind].name.toLowerCase()} games
                 </span>
-                <ul className="flex flex-col">
+                <ul className="flex max-h-28 flex-col overflow-y-auto">
                   {yourGames.slice(0, 6).map((entry) => (
                     <li key={entry.id}>
                       <button
@@ -420,14 +610,15 @@ export function WorkspaceDialogs({
                 ) : null}
               </section>
             ) : null}
-            <span className="-mb-2 text-xs text-muted-foreground">
-              Or paste a {GAMES[kind].fileFormat}
-              {kind === 'chess' ? ' or FEN' : ' or PDN FEN'}
-            </span>
+            <Label htmlFor="import-game">Paste {GAMES[kind].fileFormat} or FEN</Label>
             <Textarea
+              id="import-game"
               aria-label="PGN, PDN or FEN to import"
               value={text}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => {
+                setError('')
+                setText(event.target.value)
+              }}
               className="ph-fen"
               placeholder={
                 kind === 'checkers' ? '1. 11-15 23-19 2. 8-11 22-17…' : '1. e4 e5 2. Nf3 Nc6…'
@@ -435,14 +626,21 @@ export function WorkspaceDialogs({
               rows={yourGames.length ? 4 : 8}
             />
             <div className="ph-tool-row">
-              <Button variant="outline" size="sm" onClick={() => void c.importFile().then(close)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void c.importFile(setError).then(finishImport)}
+              >
                 <Download size={14} />
                 Open file
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setText(kind === 'checkers' ? checkersExample : example)}
+                onClick={() => {
+                  setError('')
+                  setText(kind === 'checkers' ? checkersExample : example)
+                }}
               >
                 Load example
               </Button>
@@ -452,16 +650,8 @@ export function WorkspaceDialogs({
                 Cancel
               </Button>
               <Button
-                disabled={!text.trim()}
-                onClick={() => {
-                  try {
-                    rulesFor(detectKind(text)).importText(text)
-                    void c.importText(text).then(close)
-                    setText('')
-                  } catch (error) {
-                    setError(error instanceof Error ? error.message : String(error))
-                  }
-                }}
+                disabled={!text.trim() || c.transitioning}
+                onClick={() => void c.importText(text, 0, setError).then(finishImport)}
               >
                 Import
               </Button>
@@ -471,7 +661,7 @@ export function WorkspaceDialogs({
         {dialog === 'position' && kind === 'checkers' ? (
           <CheckersPositionEditor
             initial={
-              rulesFor(c.game).kind === 'checkers'
+              c.page === 'workspace' && rulesFor(c.game).kind === 'checkers'
                 ? c.game.nodes[c.game.currentId].fen
                 : GAMES.checkers.startFen
             }
@@ -481,7 +671,7 @@ export function WorkspaceDialogs({
           <PositionEditor
             key={c.game.currentId}
             initial={
-              rulesFor(c.game).kind === 'chess'
+              c.page === 'workspace' && rulesFor(c.game).kind === 'chess'
                 ? c.game.nodes[c.game.currentId].fen
                 : GAMES.chess.startFen
             }
@@ -532,9 +722,9 @@ export function WorkspaceDialogs({
                   className="pl-8"
                 />
               </div>
-              <Button size="sm" onClick={() => void c.newStudy().then(close)}>
+              <Button size="sm" onClick={() => void c.newStudy(undefined, kind).then(close)}>
                 <Plus size={14} />
-                New
+                New {GAMES[kind].name.toLowerCase()} board
               </Button>
             </div>
             <div
@@ -588,126 +778,7 @@ export function WorkspaceDialogs({
           </div>
         ) : null}
         {dialog === 'play' ? (
-          <div className="flex flex-col gap-5">
-            <div className="ph-dialog-grid">
-              <Label>Opponent</Label>
-              <Choice
-                label="Opponent"
-                value={
-                  settings.opponent === 'human'
-                    ? 'human'
-                    : `engine:${engineIdFor(kind, c.preferences)}`
-                }
-                onChange={(value) => {
-                  if (value === 'human') {
-                    setSettings({ ...settings, opponent: 'human' })
-                    return
-                  }
-                  // The game's engine plays the opponent, so choosing one selects it.
-                  const engineId = value.slice('engine:'.length)
-                  if (engineId !== engineIdFor(kind, c.preferences))
-                    c.setPreferences(
-                      kind === 'checkers' ? { checkersEngineId: engineId } : { engineId }
-                    )
-                  setSettings({ ...settings, opponent: 'engine' })
-                }}
-                items={[
-                  ...c.engines
-                    .filter(
-                      (engine) =>
-                        enginePlays(engine, kind) &&
-                        (!engine.unavailable || engine.id === engineIdFor(kind, c.preferences))
-                    )
-                    .map((engine) => ({ value: `engine:${engine.id}`, label: engine.name })),
-                  { value: 'human', label: 'Person on this device' }
-                ]}
-              />
-              {settings.opponent === 'engine' ? (
-                <>
-                  <Label>Your color</Label>
-                  <Choice
-                    label="Your color"
-                    value={settings.humanSide}
-                    onChange={(value) => setSettings({ ...settings, humanSide: value as Side })}
-                    // List the side that moves first first: Black in checkers.
-                    items={(GAMES[kind].firstSide === 'b' ? ['b', 'w'] : ['w', 'b']).map(
-                      (side) => ({ value: side, label: side === 'w' ? 'White' : 'Black' })
-                    )}
-                  />
-                  <Label>Strength</Label>
-                  <Choice
-                    label="Target playing strength"
-                    value={settings.elo === null ? 'native' : String(settings.elo)}
-                    onChange={(value) =>
-                      setSettings({ ...settings, elo: value === 'native' ? null : Number(value) })
-                    }
-                    items={[
-                      { value: 'native', label: 'Full strength' },
-                      ...[600, 800, 1000, 1200, 1500, 1800, 2200, 2600, 3000].map((value) => ({
-                        value: String(value),
-                        label: String(value)
-                      }))
-                    ]}
-                  />
-                </>
-              ) : null}
-              <Label>Time per side</Label>
-              <Choice
-                label="Time per side"
-                value={String(settings.minutes)}
-                onChange={(value) => setSettings({ ...settings, minutes: Number(value) })}
-                items={[
-                  { value: '0', label: 'Unlimited' },
-                  ...[1, 3, 5, 10, 15, 30].map((value) => ({
-                    value: String(value),
-                    label: `${value} ${value === 1 ? 'minute' : 'minutes'}`
-                  }))
-                ]}
-              />
-              <Label htmlFor="increment">Increment</Label>
-              <Input
-                id="increment"
-                type="number"
-                min={0}
-                max={60}
-                value={settings.increment}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    increment: Math.max(0, Math.min(60, Number(event.target.value)))
-                  })
-                }
-              />
-              <Label htmlFor="play-current">Current position</Label>
-              <Switch
-                id="play-current"
-                checked={settings.fromCurrent}
-                onCheckedChange={(fromCurrent) => setSettings({ ...settings, fromCurrent })}
-              />
-            </div>
-            {settings.opponent === 'engine' ? (
-              <p className="text-xs text-muted-foreground">
-                Playing with{' '}
-                {c.engines.find((engine) => engine.id === engineIdFor(kind, c.preferences))?.name ||
-                  'the selected engine'}
-                .{' '}
-                {settings.elo === null
-                  ? 'Full strength plays without a handicap.'
-                  : 'Strength is approximate and depends on the engine.'}
-              </p>
-            ) : null}
-            <DialogFooter>
-              <Button variant="outline" onClick={close}>
-                Cancel
-              </Button>
-              <Button
-                disabled={settings.opponent === 'engine' && !c.desktop}
-                onClick={() => void c.startPlay(settings, kind).then(close)}
-              >
-                Start game
-              </Button>
-            </DialogFooter>
-          </div>
+          <GameSetup c={c} kind={kind} opponent={opponent} close={close} />
         ) : null}
         {dialog === 'engines' ? (
           <div className="flex flex-col gap-4">
@@ -748,7 +819,7 @@ export function WorkspaceDialogs({
                   {profile.bundled ? 'Included with Plyhouse' : profile.path}
                 </p>
                 {/* As tall as the placeholder, so switching engines does not resize the dialog. */}
-                <div className="ph-dialog-grid min-h-[400px] content-start">
+                <div className="ph-dialog-grid min-h-[360px] content-start">
                   {profile.availableOptions
                     ?.filter(
                       (option) =>

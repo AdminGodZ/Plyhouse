@@ -47,7 +47,7 @@ function StatusLine({
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <div className="ph-status text-sm" data-state={state}>
+    <div className="ph-status" role="status" data-state={state}>
       {children}
     </div>
   )
@@ -65,6 +65,7 @@ export function PlayPanel({
 }): React.JSX.Element {
   const { status, settings, result, reason } = c.play
   const [confirmResign, setConfirmResign] = useState(false)
+  const [drawOffered, setDrawOffered] = useState(false)
   const [drawNote, setDrawNote] = useState('')
   useEffect(() => {
     if (!confirmResign) return
@@ -101,6 +102,9 @@ export function PlayPanel({
     : 'Unlimited time'
 
   if (status === 'ended') {
+    const canReview =
+      c.game.nodes[c.game.rootId].children.length > 0 &&
+      c.engines.some((engine) => enginePlays(engine, gameKind(c.game)) && !engine.unavailable)
     const winner = winnerOf(c, result)
     const headline =
       winner === null
@@ -119,8 +123,8 @@ export function PlayPanel({
           </p>
         </div>
         <div className="flex flex-col gap-2">
-          <Button onClick={onReview}>
-            <ChartLine aria-hidden="true" /> Review game
+          <Button onClick={canReview ? onReview : c.stopPlay}>
+            <ChartLine aria-hidden="true" /> {canReview ? 'Review game' : 'Analyze game'}
           </Button>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => void c.rematch()}>
@@ -132,8 +136,8 @@ export function PlayPanel({
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          {vsEngine ? 'Rematch swaps colours. ' : ''}
-          Review shows accuracy and the key moments.
+          {vsEngine ? 'Rematch swaps colors. ' : ''}
+          {canReview ? 'Review shows accuracy and key moves.' : 'Analyze to explore the position.'}
         </p>
       </section>
     )
@@ -149,20 +153,20 @@ export function PlayPanel({
           {paused
             ? 'Paused'
             : thinking
-              ? `${opponentName} is thinking…`
+              ? 'Computer is thinking…'
               : vsEngine
                 ? 'Your move'
                 : `${sideName(turn)} to move`}
         </StatusLine>
-        <p className="text-xs text-muted-foreground">
-          vs {opponentName} · {timeControl}
+        <p className="text-sm text-muted-foreground">
+          {vsEngine ? `You play ${sideName(settings.humanSide)}` : 'Two players'} · {timeControl}
         </p>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="ph-play-tools grid grid-cols-2 gap-2">
         <Button variant="outline" size="sm" disabled={!c.canTakeBack} onClick={c.takeBack}>
           <Undo2 aria-hidden="true" /> Take back
         </Button>
-        <Button variant="outline" size="sm" onClick={c.togglePause}>
+        <Button variant={paused ? 'default' : 'outline'} size="sm" onClick={c.togglePause}>
           {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
           {paused ? 'Resume' : 'Pause'}
         </Button>
@@ -170,7 +174,9 @@ export function PlayPanel({
           variant="outline"
           size="sm"
           onClick={() => {
-            if (!c.offerDraw()) setDrawNote(`${opponentName} declined the draw.`)
+            setConfirmResign(false)
+            if (!vsEngine) setDrawOffered(true)
+            else if (!c.offerDraw()) setDrawNote(`${opponentName} declined the draw.`)
           }}
         >
           <Handshake aria-hidden="true" /> Offer draw
@@ -179,6 +185,7 @@ export function PlayPanel({
           variant={confirmResign ? 'destructive' : 'outline'}
           size="sm"
           onClick={() => {
+            setDrawOffered(false)
             if (confirmResign) c.resign()
             else setConfirmResign(true)
           }}
@@ -186,6 +193,27 @@ export function PlayPanel({
           <Flag aria-hidden="true" /> {confirmResign ? 'Confirm resign' : 'Resign'}
         </Button>
       </div>
+      {drawOffered ? (
+        <div className="flex flex-col gap-2 rounded-lg bg-muted p-3">
+          <p role="status">
+            {sideName(turn)} offers a draw. Does {sideName(turn === 'w' ? 'b' : 'w')} agree?
+          </p>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              onClick={() => {
+                setDrawOffered(false)
+                c.offerDraw()
+              }}
+            >
+              Accept draw
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setDrawOffered(false)}>
+              Decline
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {drawNote ? (
         <p className="text-xs text-muted-foreground" role="status">
           {drawNote}
@@ -245,7 +273,9 @@ function PlayerRow({
   player: MatchPlayer
   onChange: (player: MatchPlayer) => void
 }): React.JSX.Element {
-  const engines = c.engines.filter((engine) => enginePlays(engine, gameKind(c.game)))
+  const engines = c.engines.filter(
+    (engine) => enginePlays(engine, gameKind(c.game)) && !engine.unavailable
+  )
   return (
     <div className="ph-match-player">
       <span className="ph-match-side" data-side={side}>
@@ -274,8 +304,9 @@ function MatchSetup({ c }: { c: PlyhouseController }): React.JSX.Element {
   const [settings, setSettings] = useState<MatchSettings>(() => {
     const saved = c.match.settings
     const kind = gameKind(c.game)
-    const playable = c.engines.filter((e) => enginePlays(e, kind))
-    const fallback = engineIdFor(kind, c.preferences) || playable[0]?.id || ''
+    const playable = c.engines.filter((e) => enginePlays(e, kind) && !e.unavailable)
+    const fallback =
+      playable.find((e) => e.id === engineIdFor(kind, c.preferences))?.id ?? playable[0]?.id ?? ''
     const known = (id: string): boolean => playable.some((e) => e.id === id)
     return {
       ...saved,
@@ -310,7 +341,7 @@ function MatchSetup({ c }: { c: PlyhouseController }): React.JSX.Element {
         ))}
         <div className="flex items-center justify-between gap-3 pt-1">
           <Label htmlFor="match-swap" className="text-xs font-normal text-muted-foreground">
-            Swap colours after each game
+            Swap colors after each game
           </Label>
           <Switch
             id="match-swap"

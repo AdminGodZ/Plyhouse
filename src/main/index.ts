@@ -30,6 +30,7 @@ import icon from '../../resources/icon.png?asset'
 
 let mainWindow: BrowserWindow | null = null
 let storage: Storage
+let storageReady = false
 let engines: EngineManager
 let closeAuthorized = false
 let quitRequested = false
@@ -62,10 +63,12 @@ function isTrustedSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   )
 }
 
-function installIPC(): void {
+function installIPC(initialized: Promise<void>): void {
   ipcMain.on('plyhouse:checkpoint', (event, game: GameDocument) => {
     try {
       if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.')
+      // This is the only synchronous storage call. Never block it on startup I/O.
+      if (!storageReady) throw new Error('The library is still loading.')
       storage.checkpoint(game)
       event.returnValue = { ok: true }
     } catch (error) {
@@ -84,8 +87,9 @@ function installIPC(): void {
     if (isTrustedSender(event)) quitRequested = false
   })
   const handle = (name: string, action: (...args: never[]) => unknown): void => {
-    ipcMain.handle(`plyhouse:${name}`, (event, ...args) => {
+    ipcMain.handle(`plyhouse:${name}`, async (event, ...args) => {
       if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.')
+      await initialized
       return action(...(args as never[]))
     })
   }
@@ -293,7 +297,10 @@ app
     storage = new Storage(join(app.getPath('userData'), 'library'), (profile) =>
       isRegicide(profile) ? regicideUnavailable(regicidePath) : undefined
     )
-    await storage.initialize()
+    // Load the renderer while the library is scanned. IPC still sees only a ready library.
+    const initialized = storage.initialize().then(() => {
+      storageReady = true
+    })
     const enginePath = app.isPackaged
       ? join(process.resourcesPath, 'engine', 'stockfish-19-single.js')
       : join(app.getAppPath(), 'node_modules/stockfish/bin/stockfish-19-single.js')
@@ -305,15 +312,17 @@ app
       },
       regicidePath
     )
-    installIPC()
+    installIPC(initialized)
     installMenu()
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
     createWindow()
+    await initialized
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
   })
   .catch((error) => {
+    mainWindow?.destroy()
     dialog.showErrorBox('Plyhouse could not start', String(error))
     app.quit()
   })

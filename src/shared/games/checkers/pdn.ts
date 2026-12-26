@@ -74,30 +74,36 @@ export function createCheckersGame(fen = START_FEN): CheckersGame {
  * text ambiguous. Returns a new game; `game` itself is not changed.
  */
 export function addCheckersMove(game: CheckersGame, move: CheckersMove | string): CheckersGame {
+  const node = checkersChild(game, move)
+  if (game.nodes[node.id]) return { ...game, currentId: node.id }
+  const parent = game.nodes[game.currentId]
+  return {
+    ...game,
+    currentId: node.id,
+    nodes: {
+      ...game.nodes,
+      [parent.id]: { ...parent, children: [...parent.children, node.id] },
+      [node.id]: node
+    }
+  }
+}
+
+function checkersChild(game: CheckersGame, move: CheckersMove | string): CheckersGameNode {
   const parent = game.nodes[game.currentId]
   const position = parseFen(parent.fen)
   const legal = findMove(position, move)
   if (!legal)
     throw new Error(`Illegal or ambiguous move: ${typeof move === 'string' ? move : move.text}`)
   const existing = parent.children.find((child) => game.nodes[child].move === legal.text)
-  if (existing) return { ...game, currentId: existing }
-  const id = newId()
+  if (existing) return game.nodes[existing]
   return {
-    ...game,
-    currentId: id,
-    nodes: {
-      ...game.nodes,
-      [parent.id]: { ...parent, children: [...parent.children, id] },
-      [id]: {
-        id,
-        parentId: parent.id,
-        children: [],
-        fen: toFen(applyMove(position, legal)),
-        move: legal.text,
-        comment: '',
-        nags: []
-      }
-    }
+    id: newId(),
+    parentId: parent.id,
+    children: [],
+    fen: toFen(applyMove(position, legal)),
+    move: legal.text,
+    comment: '',
+    nags: []
   }
 }
 
@@ -108,10 +114,10 @@ export function addCheckersMove(game: CheckersGame, move: CheckersMove | string)
 export function gamePositions(game: CheckersGame, nodeId = game.currentId): CheckersPosition[] {
   const result: CheckersPosition[] = []
   for (let node: CheckersGameNode | undefined = game.nodes[nodeId]; node;) {
-    result.unshift(parseFen(node.fen))
+    result.push(parseFen(node.fen))
     node = node.parentId ? game.nodes[node.parentId] : undefined
   }
-  return result
+  return result.reverse()
 }
 
 /**
@@ -136,7 +142,7 @@ export function importPdn(input: string): CheckersGame {
   }
   if (headers.GameType && !/^21(?:\D|$)/.test(headers.GameType.trim()))
     throw new Error(`Unsupported PDN game type ${headers.GameType}: only American checkers (21).`)
-  let game = createCheckersGame(headers.FEN || START_FEN)
+  const game = createCheckersGame(headers.FEN || START_FEN)
   // The file's tags in their order, then the defaults it lacks.
   game.headers = { ...headers, ...game.headers, ...headers }
   game.headers.Result = normalizeResult(game.headers.Result)
@@ -181,7 +187,13 @@ export function importPdn(input: string): CheckersGame {
       if (++moves > 10000) throw new Error('Game exceeds the 10,000 move limit.')
       const suffix = token.match(/[!?]+$/)?.[0] ?? ''
       try {
-        game = addCheckersMove(game, token.slice(0, token.length - suffix.length))
+        // This tree is private until parsing succeeds. Avoid copying every node for each move.
+        const node = checkersChild(game, token.slice(0, token.length - suffix.length))
+        if (!game.nodes[node.id]) {
+          game.nodes[game.currentId].children.push(node.id)
+          game.nodes[node.id] = node
+        }
+        game.currentId = node.id
       } catch {
         throw new Error(`Invalid PDN move: ${token}`)
       }

@@ -108,6 +108,7 @@ export class UciEngine {
     resolve: (value: SearchResult) => void
     reject: (error: Error) => void
     timer: ReturnType<typeof setTimeout>
+    stopping?: boolean
     update: (line: EngineLine) => void
   } | null = null
   private closed = false
@@ -328,10 +329,12 @@ export class UciEngine {
   search(
     request: SearchRequest,
     profile: EngineProfile,
-    update: (line: EngineLine) => void
+    update: (line: EngineLine) => void,
+    { current, newGame }: { current?: () => boolean; newGame?: boolean } = {}
   ): Promise<SearchResult> {
     const task = this.queue.then(async () => {
       await this.ready
+      if (current && !current()) throw new Error('Search cancelled')
       if (this.closed) throw new Error('Engine is closed.')
       // Stockfish recommends choosing Threads before allocating its Hash.
       const { Threads: threads, Hash: hash, ...options } = profile.options
@@ -355,10 +358,14 @@ export class UciEngine {
         this.setOption('UCI_Elo', request.elo)
       // A review owns one engine and one game. Preserve its transposition table
       // between related positions, but reset independent searches as before.
-      if (!request.history || this.gameRoot !== request.history.initialFen) this.send('ucinewgame')
+      if (newGame || !request.history || this.gameRoot !== request.history.initialFen)
+        this.send('ucinewgame')
       this.gameRoot = request.history?.initialFen ?? null
       this.send('isready')
       await this.waitFor('readyok', this.startMs)
+      // The position may have changed while queued or waiting for this handshake. In
+      // particular, never start a superseded unlimited search that nobody can stop.
+      if (current && !current()) throw new Error('Search cancelled')
       const legal = new Chess(request.fen)
         .moves({ verbose: true })
         .map((move) => move.from + move.to + (move.promotion || ''))
@@ -417,7 +424,8 @@ export class UciEngine {
     return task
   }
   async stop(): Promise<void> {
-    if (!this.active) return
+    if (!this.active || this.active.stopping) return
+    this.active.stopping = true
     this.send('stop')
     try {
       await this.waitFor('idle', 3000)

@@ -18,6 +18,8 @@ export default defineConfig({
   },
   preload: {},
   renderer: {
+    // Ship optional piece sets as local assets so the renderer only reads the chosen set.
+    build: { minify: true, assetsInlineLimit: 0 },
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),

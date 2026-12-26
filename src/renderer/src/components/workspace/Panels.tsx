@@ -1,5 +1,13 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ChartLine,
+  ChevronDown,
+  Library,
+  Pencil,
+  Play,
+  Settings,
+  Volume2,
+  VolumeX,
   ArrowDownToLine,
   ArrowLeftRight,
   ArrowRight,
@@ -209,7 +217,7 @@ export function EvaluationBar({
       : null
   return (
     <div
-      className="ph-eval h-full"
+      className="ph-eval"
       aria-label={`Position evaluation ${text}`}
       title={finished ? `Result: ${text}` : `White evaluation: ${text}`}
     >
@@ -233,6 +241,22 @@ export function EvaluationBar({
     </div>
   )
 }
+export function SoundButton({ c }: { c: PlyhouseController }): React.JSX.Element {
+  const enabled = c.preferences.gameSounds
+  const label = enabled ? 'Mute game sounds' : 'Enable game sounds'
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      title={label}
+      onClick={() => c.setPreferences({ gameSounds: !enabled })}
+    >
+      {enabled ? <Volume2 /> : <VolumeX />}
+    </Button>
+  )
+}
+
 export function AppearanceSelect({ c }: { c: PlyhouseController }): React.JSX.Element {
   return (
     <Select
@@ -250,107 +274,173 @@ export function AppearanceSelect({ c }: { c: PlyhouseController }): React.JSX.El
     </Select>
   )
 }
+export type WorkspaceAction =
+  'play' | 'match' | 'analyze' | 'home' | 'new' | 'library' | 'position' | 'import'
+
 export function WorkspaceHeader({
   c,
-  onDialogChange
+  onDialogChange,
+  onAction
 }: {
   c: PlyhouseController
   onDialogChange: (key: DialogKey) => void
+  onAction: (action: WorkspaceAction) => void
 }): React.JSX.Element {
   const hasEngine = c.engines.some(
     (engine) => enginePlays(engine, gameKind(c.game)) && !engine.unavailable
   )
+  const [menu, setMenu] = useState<'study' | 'settings' | null>(null)
+  const rules = rulesFor(c.game)
+  const saved = useMemo(
+    () => c.library.some((entry) => entry.id === c.game.id),
+    [c.library, c.game.id]
+  )
+  const studyAction = (action: WorkspaceAction): void => {
+    setMenu(null)
+    onAction(action)
+  }
+  const showSettings = (key: DialogKey): void => {
+    setMenu(null)
+    onDialogChange(key)
+  }
   return (
     <header className="ph-modebar">
       <div className="ph-brand">
         <Button
           variant="ghost"
-          className="gap-2 px-0 font-semibold"
+          className="gap-1.5"
           aria-label="Plyhouse home"
-          onClick={() => void c.goHome()}
+          onClick={() => onAction('home')}
         >
-          <PlyhouseMark className="size-5" />
-          <span>Plyhouse</span>
+          <ChevronLeft />
+          <PlyhouseMark className="size-5 text-primary-ink" /> Home
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="min-w-0 max-w-72 shrink justify-start text-muted-foreground"
-          title={`${c.game.title} (click to rename)`}
+        <span className="h-6 border-l" />
+        <button
+          type="button"
+          className="min-w-0 rounded-md px-2 py-1 text-left hover:bg-muted"
+          title={c.game.title}
+          aria-label={`Rename study: ${c.game.title}`}
           onClick={() => onDialogChange('rename')}
         >
-          <span className="truncate">{c.game.title}</span>
-        </Button>
-        {gameKind(c.game) !== 'chess' ? (
-          <span className="ph-game-tag">{rulesFor(c.game).name}</span>
-        ) : null}
+          <span className="flex items-center gap-1.5 text-sm font-medium">
+            <span className="truncate">{c.game.title}</span>
+            <Pencil className="size-3 shrink-0 text-muted-foreground" />
+          </span>
+          <span className="block truncate text-xs font-normal text-muted-foreground">
+            {rules.name}
+            {c.desktop &&
+              (c.saveStatus === 'saving'
+                ? ' · Saving…'
+                : c.saveStatus === 'error'
+                  ? ' · Save failed'
+                  : saved
+                    ? ' · Saved'
+                    : '')}
+          </span>
+        </button>
       </div>
-      <div className="flex items-center gap-2">
-        <div
-          className="ph-segmented"
-          role="group"
-          aria-label="Workspace mode"
-          {...segmentedProps(MODES.length, MODES.indexOf(c.mode), 'sm')}
-        >
-          <SegmentedThumb />
-          {MODES.map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              aria-pressed={c.mode === mode}
-              // Playing against an engine and engine matches need an engine for this game.
-              disabled={mode !== 'analyze' && !hasEngine}
-              title={
-                mode !== 'analyze' && !hasEngine
-                  ? `No ${rulesFor(c.game).name.toLowerCase()} engine is available`
-                  : undefined
-              }
-              onClick={() => {
-                c.setMode(mode)
-                if (mode === 'play' && c.play.status === 'idle') onDialogChange('play')
-              }}
-            >
-              {mode === 'match' ? <Swords size={13} /> : null}
-              {qualityName(mode)}
-            </button>
-          ))}
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-muted-foreground"
-          onClick={() => onDialogChange('library')}
-        >
-          <FolderOpen size={13} />
-          Library
-        </Button>
+      <div
+        className="ph-segmented"
+        role="group"
+        aria-label="Workspace mode"
+        {...segmentedProps(MODES.length, MODES.indexOf(c.mode))}
+      >
+        <SegmentedThumb />
+        {MODES.map((mode) => (
+          <button
+            type="button"
+            key={mode}
+            aria-pressed={mode === c.mode}
+            disabled={mode === 'match' && !hasEngine}
+            title={
+              mode === 'match'
+                ? hasEngine
+                  ? 'Engine match'
+                  : 'No engine is available for this game'
+                : undefined
+            }
+            onClick={() => {
+              if (
+                mode !== c.mode ||
+                (mode === 'play' && (c.play.status === 'idle' || c.play.status === 'ended'))
+              )
+                onAction(mode)
+            }}
+          >
+            {mode === 'match' ? (
+              <Swords size={15} />
+            ) : mode === 'play' ? (
+              <Play size={15} />
+            ) : (
+              <ChartLine size={15} />
+            )}
+            {qualityName(mode)}
+          </button>
+        ))}
       </div>
       <div className="ph-tool-row">
-        <IconButton label="New study" onClick={() => void c.newStudy()}>
-          <FilePlus2 size={15} />
-        </IconButton>
-        <IconButton label="Set up position" onClick={() => onDialogChange('position')}>
-          <SquarePen size={15} />
-        </IconButton>
-        <IconButton
-          label={`Import ${rulesFor(c.game).fileFormat} or FEN`}
-          onClick={() => onDialogChange('import')}
+        <Button variant="ghost" onClick={() => onAction('library')}>
+          <Library />
+          Library
+        </Button>
+        <Popover open={menu === 'study'} onOpenChange={(open) => setMenu(open ? 'study' : null)}>
+          <PopoverTrigger asChild>
+            <Button variant="ghost">
+              <FolderOpen />
+              File
+              <ChevronDown />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="ph-menu" aria-label="Study files">
+            <Button variant="ghost" onClick={() => studyAction('new')}>
+              <FilePlus2 />
+              New study
+            </Button>
+            <Button variant="ghost" onClick={() => studyAction('position')}>
+              <SquarePen />
+              Set up position
+            </Button>
+            <Button variant="ghost" onClick={() => studyAction('import')}>
+              <ArrowUpFromLine />
+              Import {rules.fileFormat} or FEN
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setMenu(null)
+                void c.exportFile()
+              }}
+            >
+              <ArrowDownToLine />
+              Export {rules.fileFormat}
+            </Button>
+          </PopoverContent>
+        </Popover>
+        <SoundButton c={c} />
+        <Popover
+          open={menu === 'settings'}
+          onOpenChange={(open) => setMenu(open ? 'settings' : null)}
         >
-          <ArrowUpFromLine size={15} />
-        </IconButton>
-        <IconButton
-          label={`Export ${rulesFor(c.game).fileFormat}`}
-          onClick={() => void c.exportFile()}
-        >
-          <ArrowDownToLine size={15} />
-        </IconButton>
-        <AppearanceSelect c={c} />
-        <IconButton label="Board & pieces" onClick={() => onDialogChange('appearance')}>
-          <Palette size={15} />
-        </IconButton>
-        <IconButton label="Engine settings" onClick={() => onDialogChange('engines')}>
-          <Settings2 size={15} />
-        </IconButton>
+          <PopoverTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label="Settings" title="Settings">
+              <Settings />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="ph-menu" aria-label="Settings">
+            <div className="flex items-center justify-between gap-3 px-2 py-1.5 text-sm">
+              Theme <AppearanceSelect c={c} />
+            </div>
+            <Button variant="ghost" onClick={() => showSettings('appearance')}>
+              <Palette />
+              Board &amp; pieces
+            </Button>
+            <Button variant="ghost" onClick={() => showSettings('engines')}>
+              <Settings2 />
+              Engine settings
+            </Button>
+          </PopoverContent>
+        </Popover>
       </div>
     </header>
   )
@@ -413,10 +503,7 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
   return (
     <div className={`ph-clock ${running && turn === side ? 'ph-clock-active' : ''}`}>
       <span className="flex min-w-0 items-center gap-2">
-        <span
-          aria-hidden="true"
-          className={`size-3 shrink-0 rounded-sm border ${side === 'w' ? 'bg-[#ededed] border-neutral-500' : 'bg-[#262626] border-neutral-500'}`}
-        />
+        <span className="ph-disc" data-side={side} aria-label={side === 'w' ? 'White' : 'Black'} />
         <span className="truncate">
           {c.game.headers[side === 'w' ? 'White' : 'Black'] ||
             qualityName(side === 'w' ? 'white' : 'black')}
@@ -448,7 +535,7 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
           </span>
         ) : null}
       </span>
-      <span style={{ fontSize: inPlay ? undefined : 13 }}>
+      <span className={inPlay ? 'ph-time' : 'ph-turn'}>
         {inPlay
           ? c.play.settings.minutes
             ? clockText(side === 'w' ? c.play.whiteMs : c.play.blackMs)
@@ -459,7 +546,9 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
               ? c.match.status === 'paused'
                 ? 'Paused'
                 : 'Thinking…'
-              : 'To move'}
+              : side === 'w'
+                ? 'White to move'
+                : 'Black to move'}
       </span>
     </div>
   )
@@ -471,46 +560,46 @@ export function Navigation({ c }: { c: PlyhouseController }): React.JSX.Element 
     c.play.status === 'paused' ||
     (c.mode === 'match' && c.match.status !== 'idle' && c.match.status !== 'ended')
   return (
-    <div className="ph-nav w-full border-t-0">
-      <IconButton
-        label="First move"
-        disabled={active || !node.parentId}
-        onClick={() => c.navigate('first')}
-      >
-        <ChevronFirst size={18} />
-      </IconButton>
-      <IconButton
-        label="Previous move"
-        disabled={active || !node.parentId}
-        onClick={() => c.navigate('previous')}
-      >
-        <ChevronLeft size={18} />
-      </IconButton>
-      <IconButton
-        label="Next move"
-        disabled={active || !node.children.length}
-        onClick={() => c.navigate('next')}
-      >
-        <ChevronRight size={18} />
-      </IconButton>
-      <IconButton
-        label="Last move"
-        disabled={active || !node.children.length}
-        onClick={() => c.navigate('last')}
-      >
-        <ChevronLast size={18} />
-      </IconButton>
-      <span className="mx-1 h-4 border-l border-border" />
-      <IconButton label="Flip board" onClick={c.flip}>
-        <ArrowLeftRight size={15} />
-      </IconButton>
+    <div className="ph-nav">
+      {!active && (
+        <>
+          <IconButton
+            label="First move"
+            disabled={!node.parentId}
+            onClick={() => c.navigate('first')}
+          >
+            <ChevronFirst size={18} />
+          </IconButton>
+          <IconButton
+            label="Previous move"
+            disabled={!node.parentId}
+            onClick={() => c.navigate('previous')}
+          >
+            <ChevronLeft size={18} />
+          </IconButton>
+          <IconButton
+            label="Next move"
+            disabled={!node.children.length}
+            onClick={() => c.navigate('next')}
+          >
+            <ChevronRight size={18} />
+          </IconButton>
+          <IconButton
+            label="Last move"
+            disabled={!node.children.length}
+            onClick={() => c.navigate('last')}
+          >
+            <ChevronLast size={18} />
+          </IconButton>
+          <span className="mx-1 h-4 border-l border-border" />
+        </>
+      )}
+      <Button variant="ghost" size="sm" onClick={c.flip} title="Flip board (F)">
+        <ArrowLeftRight size={15} /> Flip board
+      </Button>
       {/* Arrows can only be drawn on the chess board. */}
-      {gameKind(c.game) === 'chess' ? (
-        <IconButton
-          label="Clear arrows"
-          disabled={!node.arrows.length}
-          onClick={() => c.updateArrows([])}
-        >
+      {gameKind(c.game) === 'chess' && node.arrows.length ? (
+        <IconButton label="Clear arrows" onClick={() => c.updateArrows([])}>
           <Trash2 size={14} />
         </IconButton>
       ) : null}
@@ -688,10 +777,16 @@ function AnalysisSettings({
               type="number"
               min={400}
               max={2800}
-              value={c.preferences.rating}
-              onChange={(event) => {
-                const rating = Number(event.target.value)
-                if (rating >= 400 && rating <= 2800) c.setPreferences({ rating })
+              defaultValue={c.preferences.rating}
+              onBlur={(event) => {
+                const input = event.currentTarget
+                const rating = input.valueAsNumber
+                if (!Number.isInteger(rating) || rating < 400 || rating > 2800)
+                  input.value = String(c.preferences.rating)
+                else if (rating !== c.preferences.rating) c.setPreferences({ rating })
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur()
               }}
             />
           </div>
@@ -700,6 +795,40 @@ function AnalysisSettings({
     </Popover>
   )
 }
+
+// Each PV arrives separately. Convert only the line whose engine update changed.
+const EngineVariation = memo(function EngineVariation({
+  game,
+  line,
+  playMove
+}: {
+  game: PlyhouseController['game']
+  line: EngineLine
+  playMove: PlyhouseController['playMoveById']
+}): React.JSX.Element {
+  const fen = game.nodes[game.currentId].fen
+  const sans = rulesFor(game).lineLabels(fen, line.pv.slice(0, 12))
+  const labels = numberedLine(game, game.currentId, sans)
+  return (
+    <div className="ph-pv" title={labels.join(' ')}>
+      <span data-side={line.cp >= 0 ? 'w' : 'b'}>{formatEvaluation(line, gameKind(game))}</span>
+      <span className="ph-line-moves">
+        {labels.map((label, index) => (
+          <button
+            type="button"
+            key={index}
+            aria-label={`Play line ${line.multipv} through ${sans[index]}`}
+            onClick={() => {
+              for (const move of line.pv.slice(0, index + 1)) playMove(move)
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </span>
+    </div>
+  )
+})
 
 export function EngineSection({
   c,
@@ -711,23 +840,28 @@ export function EngineSection({
   const engineId = engineIdFor(gameKind(c.game), c.preferences)
   const engine = c.engines.find((engine) => engine.id === engineId)
   const fen = c.game.nodes[c.game.currentId].fen
-  const lines = c.liveEnabled ? c.liveLines : []
+  const available = c.desktop && !!engine && !engine.unavailable
+  const lines = c.liveEnabled && available ? c.liveLines : []
   const top = lines[0]
   // A finished game has nothing to analyse: say how it ended.
   const outcome = top ? null : rulesFor(c.game).outcome(c.game)
   // Lines a running search will report: the chosen number in chess (fewer when there are fewer
   // legal moves), one in checkers.
-  const pending =
-    c.liveEnabled && c.liveLoading && !outcome
-      ? Math.min(
-          gameKind(c.game) === 'chess' ? c.preferences.multiPV : 1,
-          rulesFor(c.game).legalMoves(fen).length
-        )
-      : 0
+  const kind = gameKind(c.game)
+  const pending = useMemo(
+    () =>
+      available && c.liveEnabled && c.liveLoading && !outcome
+        ? Math.min(
+            kind === 'chess' ? c.preferences.multiPV : 1,
+            rulesFor(kind).legalMoves(fen).length
+          )
+        : 0,
+    [available, c.liveEnabled, c.liveLoading, outcome, kind, c.preferences.multiPV, fen]
+  )
   const status = !c.desktop
     ? 'Desktop app only'
     : engine?.unavailable
-      ? 'Not built'
+      ? 'Unavailable'
       : outcome
         ? outcome.reason
         : !c.liveEnabled
@@ -741,46 +875,36 @@ export function EngineSection({
     <section className="ph-engine" aria-label="Engine analysis">
       <div className="ph-engine-head">
         <span className="ph-engine-eval" aria-label="Evaluation">
-          {top ? formatEvaluation(top) : (outcome?.result ?? '–')}
+          {top ? formatEvaluation(top, kind) : (outcome?.result ?? '–')}
         </span>
-        <span className="ph-engine-meta">
-          <span className="shrink-0">{status}</span>
-          <span className="truncate">{engine?.name ?? 'No engine selected'}</span>
-        </span>
+        <div className="ph-engine-meta">
+          <span className="truncate font-medium text-foreground">
+            {engine?.name ?? 'No engine selected'}
+          </span>
+          <span>{status}</span>
+        </div>
+        <Label htmlFor="live-analysis" className="text-xs">
+          Live
+        </Label>
         <Switch
+          id="live-analysis"
           aria-label="Live analysis"
-          checked={c.liveEnabled}
+          checked={available && c.liveEnabled}
           onCheckedChange={c.setLiveEnabled}
-          disabled={!c.desktop}
+          disabled={!available}
         />
         <AnalysisSettings c={c} onManageEngines={onManageEngines} />
       </div>
       {lines.length || pending ? (
         <div className="ph-engine-lines">
-          {lines.map((line) => {
-            const sans = rulesFor(c.game).lineLabels(fen, line.pv).slice(0, 12)
-            const labels = numberedLine(c.game, c.game.currentId, sans)
-            return (
-              <div className="ph-pv" key={line.multipv} title={labels.join(' ')}>
-                <span data-side={line.cp >= 0 ? 'w' : 'b'}>{formatEvaluation(line)}</span>
-                <span className="flex min-w-0 gap-1 overflow-hidden">
-                  {labels.map((label, index) => (
-                    <button
-                      type="button"
-                      key={index}
-                      className="shrink-0 hover:text-foreground"
-                      aria-label={`Play line ${line.multipv} through ${sans[index]}`}
-                      onClick={() => {
-                        for (const move of line.pv.slice(0, index + 1)) c.playMoveById(move)
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </span>
-              </div>
-            )
-          })}
+          {lines.map((line) => (
+            <EngineVariation
+              key={line.multipv}
+              game={c.game}
+              line={line}
+              playMove={c.playMoveById}
+            />
+          ))}
           {/* Rows the search has not filled yet keep their place, so the panel and the moves
               below it do not jump on every move while the engine starts again. */}
           {Array.from({ length: Math.max(0, pending - lines.length) }, (_, i) => (
@@ -833,7 +957,7 @@ export function MoveCard({ c }: { c: PlyhouseController }): React.JSX.Element {
       ? numberedLine(
           c.game,
           parent.id,
-          rulesFor(c.game).lineLabels(parent.fen, review.before.pv).slice(0, 6)
+          rulesFor(c.game).lineLabels(parent.fen, review.before.pv.slice(0, 6))
         ).slice(1)
       : []
   return (
@@ -845,7 +969,7 @@ export function MoveCard({ c }: { c: PlyhouseController }): React.JSX.Element {
             {qualityName(review.classification)}
           </span>
         ) : null}
-        <span className="ph-card-move">
+        <span className="ph-card-move truncate">
           {parent ? numberedMove(c.game, node.id) : 'Start position'}
         </span>
         <span className="flex-1" />
@@ -914,9 +1038,10 @@ export function MoveCard({ c }: { c: PlyhouseController }): React.JSX.Element {
   )
 }
 
+const EMPTY_MOVES: PlyhouseController['reviewMoves'] = []
 export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Element {
-  const moves = c.reviewMoves
   const report = c.game.review
+  const moves = report?.moves ?? EMPTY_MOVES
   const kind = gameKind(c.game)
   const rules = rulesFor(kind)
   const selectedEngine = c.engines.find((engine) => engine.id === engineIdFor(kind, c.preferences))
@@ -928,28 +1053,37 @@ export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Eleme
         selectedEngine.reviewBackend === 'native-stockfish'))
       ? selectedEngine
       : c.engines.find((engine) => engine.id === 'stockfish')
-  const counts = (side: Side, quality: Classification): number =>
-    moves.filter((move) => {
+  const counts = useMemo(() => {
+    const bySide = { w: new Map<Classification, number>(), b: new Map<Classification, number>() }
+    if (!report) return bySide
+    for (const move of report.moves) {
       const parent = c.game.nodes[c.game.nodes[move.nodeId]?.parentId || '']
-      return move.classification === quality && !!parent && rules.turn(parent.fen) === side
-    }).length
-  const keys = moves.filter((move) =>
-    ['brilliant', 'great', 'blunder', 'mistake', 'miss'].includes(move.classification)
-  )
+      if (!parent) continue
+      const grades = bySide[rules.turn(parent.fen)]
+      grades.set(move.classification, (grades.get(move.classification) ?? 0) + 1)
+    }
+    return bySide
+  }, [report, c.game.nodes, rules])
   const index = moves.findIndex((move) => move.nodeId === c.game.currentId)
-  const jump = (direction: 1 | -1): void => {
-    const targets = direction === 1 ? keys : keys.toReversed()
-    const target = targets.find((move) =>
-      direction === 1 ? moves.indexOf(move) > index : moves.indexOf(move) < index
-    )
-    if (target) c.navigate(target.nodeId)
+  const keyMove = (direction: 1 | -1): string | undefined => {
+    for (let i = index + direction; i >= 0 && i < moves.length; i += direction) {
+      if (['brilliant', 'great', 'blunder', 'mistake', 'miss'].includes(moves[i].classification))
+        return moves[i].nodeId
+    }
+    return undefined
   }
-  const points = moves
-    .map(
-      (move, i) =>
-        `${moves.length === 1 ? 50 : (i / (moves.length - 1)) * 100},${30 - 28 * Math.tanh(move.after.cp / 400)}`
-    )
-    .join(' ')
+  const previous = keyMove(-1)
+  const next = keyMove(1)
+  const points = useMemo(
+    () =>
+      moves
+        .map(
+          (move, i) =>
+            `${moves.length === 1 ? 50 : (i / (moves.length - 1)) * 100},${30 - 28 * Math.tanh(move.after.cp / 400)}`
+        )
+        .join(' '),
+    [moves]
+  )
   const engineNote = report
     ? `${report.engineName}, depth ${report.depth}. Labels and accuracy are Plyhouse estimates${kind === 'chess' ? ", not Chess.com's scores" : ''}.`
     : `${reviewEngine?.name ?? (kind === 'chess' ? 'Stockfish' : 'Regicide')}${reviewEngine?.reviewBackend === 'native-stockfish' ? ' (native)' : ''}, depth ${c.preferences.reviewDepth}.`
@@ -959,7 +1093,9 @@ export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Eleme
       <section className="ph-review" aria-label="Game review">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs text-muted-foreground">
-            Reviewing move {Math.ceil(c.reviewCompleted / 2)} of {Math.ceil(c.reviewTotal / 2)}
+            {c.reviewCompleted
+              ? `Reviewing move ${Math.ceil(c.reviewCompleted / 2)} of ${Math.ceil(c.reviewTotal / 2)}`
+              : 'Starting review…'}
           </span>
           <Button size="sm" variant="outline" onClick={c.cancelReview}>
             Cancel
@@ -969,24 +1105,27 @@ export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Eleme
       </section>
     )
 
-  if (!report || !moves.length)
+  if (!report || !moves.length) {
+    const hasMoves = c.game.nodes[c.game.rootId].children.length > 0
     return (
       <section className="ph-review" aria-label="Game review">
         <Button
           className="w-full"
-          disabled={!c.desktop || !mainline(c.game).length}
+          disabled={!c.desktop || !hasMoves || !reviewEngine || !!reviewEngine.unavailable}
           onClick={() => void c.runReview()}
         >
           Review game
         </Button>
         <p className="text-xs text-muted-foreground">
-          {mainline(c.game).length
-            ? `Grades every move and estimates accuracy. ${engineNote}`
-            : 'Play or import a game to review it.'}
+          {reviewEngine?.unavailable
+            ? `Review requires ${reviewEngine.name}.`
+            : hasMoves
+              ? `Grades every move and estimates accuracy. ${engineNote}`
+              : 'Play or import a game to review it.'}
         </p>
       </section>
     )
-
+  }
   const player = (side: Side): string =>
     c.game.headers[side === 'w' ? 'White' : 'Black'] || (side === 'w' ? 'White' : 'Black')
   return (
@@ -1028,14 +1167,16 @@ export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Eleme
           />
         ) : null}
       </svg>
-      <div className="ph-scores">
+      <div className="ph-scores" aria-label="Accuracy">
         {/* The side that moves first comes first: White in chess, Black in checkers. */}
         {[rules.firstSide, rules.firstSide === 'w' ? ('b' as const) : ('w' as const)].map(
           (side) => {
             const accuracy = side === 'w' ? report.whiteAccuracy : report.blackAccuracy
             return (
               <div key={side} className="ph-score">
-                <span className="ph-score-value">{accuracy?.toFixed(1) ?? '—'}</span>
+                <span className="ph-score-value">
+                  {accuracy == null ? '—' : `${accuracy.toFixed(1)}%`}
+                </span>
                 <span className="ph-score-name" title={player(side)}>
                   {player(side)}
                 </span>
@@ -1044,10 +1185,14 @@ export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Eleme
           }
         )}
         <span className="flex-1" />
-        <IconButton label="Previous key move" disabled={!keys.length} onClick={() => jump(-1)}>
+        <IconButton
+          label="Previous key move"
+          disabled={!previous}
+          onClick={() => previous && c.navigate(previous)}
+        >
           <ChevronLeft size={16} />
         </IconButton>
-        <IconButton label="Next key move" disabled={!keys.length} onClick={() => jump(1)}>
+        <IconButton label="Next key move" disabled={!next} onClick={() => next && c.navigate(next)}>
           <ChevronRight size={16} />
         </IconButton>
         <IconButton label="Review again" disabled={!c.desktop} onClick={() => void c.runReview()}>
@@ -1072,8 +1217,8 @@ export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Eleme
                     <span className="ph-glyph">{qualitySymbols[quality]}</span>
                     {qualityName(quality)}
                   </span>
-                  <span>{counts('w', quality)}</span>
-                  <span>{counts('b', quality)}</span>
+                  <span>{counts.w.get(quality) ?? 0}</span>
+                  <span>{counts.b.get(quality) ?? 0}</span>
                 </Fragment>
               ))}
             </div>
@@ -1091,27 +1236,30 @@ export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Eleme
     </section>
   )
 }
+type HistoryProps = Pick<PlyhouseController, 'game' | 'navigate'> & { disabled: boolean }
+
 function Variation({
-  c,
+  game,
+  navigate,
+  disabled,
   id,
   depth = 0
-}: {
-  c: PlyhouseController
+}: HistoryProps & {
   id: string
   depth?: number
 }): React.JSX.Element {
   const nodes: GameNode[] = []
-  let node = c.game.nodes[id]
+  let node = game.nodes[id]
   while (node) {
     nodes.push(node)
     if (!node.children.length) break
-    node = c.game.nodes[node.children[0]]
+    node = game.nodes[node.children[0]]
   }
   const nested = new Set(
     depth < 12 ? nodes.filter((node) => node.children.length > 1).map((node) => node.id) : []
   )
   const labels = variationLabels(
-    c.game,
+    game,
     nodes.map((node) => node.id),
     nested
   )
@@ -1122,16 +1270,23 @@ function Variation({
           <Button
             variant="ghost"
             size="sm"
-            className={`h-6 px-1 font-mono text-xs ${c.game.currentId === node.id ? 'bg-accent' : ''}`}
-            aria-current={c.game.currentId === node.id ? 'true' : undefined}
-            onClick={() => c.navigate(node.id)}
+            className={`h-6 px-1 font-mono text-xs ${game.currentId === node.id ? 'bg-accent' : ''}`}
+            disabled={disabled}
+            aria-current={game.currentId === node.id ? 'true' : undefined}
+            onClick={() => navigate(node.id)}
           >
             {labels[i]}
           </Button>
           {depth < 12
             ? node.children.slice(1).map((child) => (
                 <span key={child} className="ph-variation">
-                  <Variation c={c} id={child} depth={depth + 1} />
+                  <Variation
+                    game={game}
+                    navigate={navigate}
+                    disabled={disabled}
+                    id={child}
+                    depth={depth + 1}
+                  />
                 </span>
               ))
             : null}
@@ -1141,14 +1296,37 @@ function Variation({
   )
 }
 export function MoveHistory({ c }: { c: PlyhouseController }): React.JSX.Element {
-  const line = useMemo(() => mainline(c.game), [c.game])
-  const reviews = new Map(c.reviewMoves.map((move) => [move.nodeId, move.classification]))
-  const first = rulesFor(c.game).firstSide
+  const disabled =
+    c.transitioning ||
+    c.play.status === 'running' ||
+    c.play.status === 'paused' ||
+    c.match.status === 'running' ||
+    c.match.status === 'paused' ||
+    c.match.status === 'between'
+  return (
+    <MoveList game={c.game} navigate={c.navigate} disabled={disabled} reviewMoves={c.reviewMoves} />
+  )
+}
+
+// Clocks, live evaluations and engine progress update the controller many times per second.
+// Pass only the values used here so those updates can skip the entire move tree.
+const MoveList = memo(function MoveList({
+  game,
+  navigate,
+  disabled,
+  reviewMoves
+}: HistoryProps & Pick<PlyhouseController, 'reviewMoves'>): React.JSX.Element {
+  const line = useMemo(() => mainline(game), [game])
+  const reviews = useMemo(
+    () => new Map(reviewMoves.map((move) => [move.nodeId, move.classification])),
+    [reviewMoves]
+  )
+  const first = rulesFor(game).firstSide
   // Columns follow the game: White then Black in chess, Black then White in checkers.
   const rows: { number: number; first?: GameNode; second?: GameNode; branches: string[] }[] = []
   for (const node of line) {
-    const parent = c.game.nodes[node.parentId!]
-    const { number, side } = moveNumberOf(c.game, node.id)
+    const parent = game.nodes[node.parentId!]
+    const { number, side } = moveNumberOf(game, node.id)
     let row = rows.at(-1)
     if (side === first || !row) {
       row = { number, branches: [] }
@@ -1165,7 +1343,7 @@ export function MoveHistory({ c }: { c: PlyhouseController }): React.JSX.Element
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [c.game.currentId, c.game.id])
+  }, [game.currentId, game.id])
   return (
     <div className="ph-moves" aria-label="Moves" ref={listRef}>
       {rows.length ? (
@@ -1185,11 +1363,12 @@ export function MoveHistory({ c }: { c: PlyhouseController }): React.JSX.Element
               return (
                 <button
                   type="button"
-                  className={`ph-move ${node.id === c.game.currentId ? 'ph-move-current' : ''}`}
+                  disabled={disabled}
+                  className={`ph-move ${node.id === game.currentId ? 'ph-move-current' : ''}`}
                   aria-label={`Go to ${row.number} ${sideName(i ? second : first).toLowerCase()} ${node.san}${quality ? `, ${quality}` : ''}`}
-                  aria-current={node.id === c.game.currentId ? 'true' : undefined}
+                  aria-current={node.id === game.currentId ? 'true' : undefined}
                   key={node.id}
-                  onClick={() => c.navigate(node.id)}
+                  onClick={() => navigate(node.id)}
                 >
                   <span>{node.san}</span>
                   {quality && FLAGGED.has(quality) ? (
@@ -1208,16 +1387,14 @@ export function MoveHistory({ c }: { c: PlyhouseController }): React.JSX.Element
             })}
             {row.branches.map((id) => (
               <div key={id} className="ph-variation">
-                <Variation c={c} id={id} />
+                <Variation game={game} navigate={navigate} disabled={disabled} id={id} />
               </div>
             ))}
           </Fragment>
         ))
       ) : (
-        <p className="col-span-3 py-6 text-xs text-muted-foreground">
-          Make a move on the board to start.
-        </p>
+        <p className="col-span-3 py-6 text-xs text-muted-foreground">Moves will appear here.</p>
       )}
     </div>
   )
-}
+})

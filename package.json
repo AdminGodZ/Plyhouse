@@ -27,6 +27,7 @@
     "build:mac": "npm run build && npm run build:regicide && electron-builder --mac",
     "build:linux": "npm run build && npm run build:regicide && electron-builder --linux",
     "test": "node --import tsx --test tests/*.test.ts",
+    "test:player": "node --import tsx scripts/test-player.ts",
     "review:benchmark": "node --import tsx scripts/compare-reviews.ts"
   },
   "dependencies": {

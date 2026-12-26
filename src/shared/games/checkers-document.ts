@@ -60,6 +60,7 @@ export function playCheckersMove(game: GameDocument, move: string): GameDocument
   if (existing) return { ...game, currentId: existing }
   const nodeId = newId()
   const changesMainline =
+    game.review &&
     parent.children.length === 0 &&
     (parent.id === game.rootId || mainline(game).some((node) => node.id === parent.id))
   return {
@@ -145,10 +146,10 @@ export function exportCheckers(game: GameDocument): string {
 export function checkersPositions(game: GameDocument, nodeId = game.currentId): CheckersPosition[] {
   const positions: CheckersPosition[] = []
   for (let node: GameNode | undefined = game.nodes[nodeId]; node;) {
-    positions.unshift(parseFen(node.fen))
+    positions.push(parseFen(node.fen))
     node = node.parentId ? game.nodes[node.parentId] : undefined
   }
-  return positions
+  return positions.reverse()
 }
 
 export function checkersOutcome(

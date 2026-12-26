@@ -25,12 +25,11 @@ export const BOARD_STYLES = [
   {
     id: 'translucent',
     name: 'Translucent',
-    // Half-transparent squares take the page's colour. main.css sets darker and lighter
-    // labels for the dark theme, where these would vanish.
-    light: 'rgba(235, 235, 235, 0.52)',
-    dark: 'rgba(155, 155, 155, 0.55)',
-    coordinateOnLight: 'var(--ph-glass-coordinate-on-light, #667188)',
-    coordinateOnDark: 'var(--ph-glass-coordinate-on-dark, #282f3f)'
+    // A slate-green tint keeps both sets legible over light and dark surfaces.
+    light: 'rgba(225, 236, 228, 0.91)',
+    dark: 'rgba(101, 143, 133, 0.92)',
+    coordinateOnLight: '#3e6158',
+    coordinateOnDark: '#f5fcf7'
   },
   {
     id: 'green',

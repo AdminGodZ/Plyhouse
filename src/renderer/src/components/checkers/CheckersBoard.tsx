@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { GAMES, type PlayableMove } from '../../../../shared/games'
 import { parseFen, pieceAt } from '../../../../shared/games/checkers'
 import { CheckersPieceArt } from './CheckersPieceArt'
@@ -34,7 +34,9 @@ function squareAt(row: number, col: number): number | null {
 const pathOf = (move?: string): number[] =>
   move ? move.split(/[-x:]/).map(Number).filter(Number.isFinite) : []
 
-export function CheckersBoard(props: CheckersBoardProps): React.JSX.Element {
+export const CheckersBoard = memo(function CheckersBoard(
+  props: CheckersBoardProps
+): React.JSX.Element {
   const { fen, previousFen, lastMove, bestMove, orientation, disabled, onMove } = props
   const { boardStyle } = useBoardAppearance()
   const position = useMemo(() => parseFen(fen), [fen])
@@ -211,4 +213,4 @@ export function CheckersBoard(props: CheckersBoardProps): React.JSX.Element {
       ) : null}
     </div>
   )
-}
+})

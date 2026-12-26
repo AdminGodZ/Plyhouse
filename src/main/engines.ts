@@ -19,7 +19,7 @@ import {
   regicideBinaryPath,
   regicideUnavailable
 } from './bundled-engines'
-import { mainline, chessAt } from '../shared/game'
+import { mainline } from '../shared/game'
 import { GAMES } from '../shared/games'
 import { checkersOutcome } from '../shared/games/checkers-document'
 import {
@@ -58,8 +58,14 @@ export function defaultRegicidePath(): string {
   return regicideBinaryPath(resolve('resources/engines/regicide'))
 }
 
+interface EngineChannel {
+  engine: UciEngine | RegicideEngine
+  reusableId?: string
+  idle?: NodeJS.Timeout
+}
+
 export class EngineManager {
-  private channels = new Map<string, UciEngine | RegicideEngine>()
+  private channels = new Map<string, EngineChannel>()
   private reviewId: string | null = null
   private reviewToken: symbol | null = null
   private reviewAbort: AbortController | null = null
@@ -88,7 +94,9 @@ export class EngineManager {
     return new RegicideEngine(this.regicidePath)
   }
   cancel(channel: SearchRequest['channel']): void {
-    this.channels.get(channel)?.dispose()
+    const current = this.channels.get(channel)
+    clearTimeout(current?.idle)
+    current?.engine.dispose()
     this.channels.delete(channel)
     if (channel === 'review') {
       this.reviewAbort?.abort()
@@ -156,26 +164,53 @@ export class EngineManager {
     assertEnginePlays(profile, game)
     if (game === 'checkers' && !isRegicide(profile))
       throw new Error(`${profile.name} cannot be run for checkers. Choose Regicide.`)
-    // A new search replaces the channel's old one at once: Regicide's old process is killed.
-    this.cancel(request.channel)
-    const engine =
-      game === 'checkers'
-        ? this.regicide(profile)
-        : new UciEngine(profile, bundledEnginePath(this.bundledPath, profile))
-    this.channels.set(request.channel, engine)
+    // Compiling bundled Stockfish's WASM on each move costs more than many searches.
+    // Keep at most one worker per interactive channel. Custom engines and Regicide retain
+    // their process-per-search isolation. Reviews continue to own a separate process.
+    const reusableId =
+      profile.bundled && isBundledChessEngineId(profile.id) ? profile.id : undefined
+    const previous = this.channels.get(request.channel)
+    let engine: UciEngine | RegicideEngine
+    if (
+      reusableId &&
+      previous?.reusableId === reusableId &&
+      previous.engine instanceof UciEngine &&
+      !previous.engine.isClosed()
+    ) {
+      clearTimeout(previous.idle)
+      engine = previous.engine
+      // UciEngine serializes searches until the old bestmove acknowledges stop.
+      void engine.stop()
+    } else {
+      this.cancel(request.channel)
+      engine =
+        game === 'checkers'
+          ? this.regicide(profile)
+          : new UciEngine(profile, bundledEnginePath(this.bundledPath, profile))
+    }
+    const session: EngineChannel = { engine, reusableId }
+    this.channels.set(request.channel, session)
+    const current = (): boolean => this.channels.get(request.channel) === session
     try {
-      const result = await engine.search(request, profile, (line) =>
-        emit({ id: request.id, channel: request.channel, line })
-      )
-      if (this.channels.get(request.channel) !== engine) throw new Error('Search cancelled')
+      const update = (line: EngineLine): void => {
+        if (current()) emit({ id: request.id, channel: request.channel, line })
+      }
+      const result =
+        engine instanceof UciEngine
+          ? await engine.search(request, profile, update, { current, newGame: true })
+          : await engine.search(request, profile, update)
+      if (!current()) throw new Error('Search cancelled')
+      if (reusableId) {
+        session.idle = setTimeout(() => {
+          if (current()) this.cancel(request.channel)
+        }, 15_000)
+        session.idle.unref()
+      } else this.cancel(request.channel)
       return { ...result, engineName: engineDisplayName(profile, result.engineName) }
     } catch (error) {
-      if (this.channels.get(request.channel) !== engine)
-        throw new Error('Search cancelled', { cause: error })
+      if (!current()) throw new Error('Search cancelled', { cause: error })
+      this.cancel(request.channel)
       throw error
-    } finally {
-      if (this.channels.get(request.channel) === engine) this.channels.delete(request.channel)
-      engine.dispose()
     }
   }
   async review(
@@ -229,7 +264,7 @@ export class EngineManager {
       if (this.reviewToken !== token) throw new Error('Review cancelled')
     }
     const engine = new UciEngine(profile, bundledEnginePath(this.bundledPath, profile))
-    this.channels.set('review', engine)
+    this.channels.set('review', { engine })
     this.reviewId = value.id
     const report: ReviewReport = {
       whiteRating:
@@ -268,12 +303,19 @@ export class EngineManager {
         throw new Error('Native review requires Stockfish 19 with MultiPV and WDL support.')
       report.engineName = engineDisplayName(profile, identity.name)
       const historyMoves: string[] = []
+      // Every evaluation (including verification and acceptance searches) is awaited inside
+      // its ply. The cursor never escapes into a report or a progress event, so we can advance
+      // it once per ply without discarding the repetition history.
+      const positionAfter = new Chess(game.nodes[game.rootId].fen)
+      let drawn = positionAfter.isDraw()
       emit({ id: value.id, completed: 0, total: nodes.length })
       for (const node of nodes) {
         check()
         const parent = game.nodes[node.parentId!]
-        const positionAfter = chessAt(game, node.id)
-        const knownDrawContinuation = positionAfter.isDraw() && chessAt(game, parent.id).isDraw()
+        const wasDrawn = drawn
+        positionAfter.move(node.san)
+        drawn = positionAfter.isDraw()
+        const knownDrawContinuation = wasDrawn && drawn
         const request: SearchRequest = {
           id: randomUUID(),
           engineId: profile.id,
@@ -334,8 +376,7 @@ export class EngineManager {
           if (!before) throw new Error('Engine returned no evaluation for this position.')
           if (!played) throw new Error('Engine could not evaluate the played move.')
           const side = parent.fen.split(' ')[1] as 'w' | 'b'
-          const chess = positionAfter
-          const after = projectPlayedAfter(played, side, chess)
+          const after = projectPlayedAfter(played, side, positionAfter)
           const rating =
             parent.fen.split(' ')[1] === 'w' ? report.whiteRating! : report.blackRating!
           const previous = report.moves.at(-1)
@@ -357,13 +398,13 @@ export class EngineManager {
             preliminary.expectedPointsLoss >= 0.02 ||
             actual < soundBoundary ||
             secondPoints >= 0.9 ||
-            chess.isGameOver() ||
+            positionAfter.isGameOver() ||
             new Chess(parent.fen).moves().length === 1
           )
             return preliminary
           const offer = sacrificeEvidence(parent.fen, node.fen, node.uci)
           if (!offer) return preliminary
-          const captures = chess
+          const captures = positionAfter
             .moves({ verbose: true })
             .filter((move) => move.to === offer.square && move.captured)
             .map((move) => move.from + move.to + (move.promotion || ''))
@@ -496,7 +537,7 @@ export class EngineManager {
       }
       return finalReport
     } finally {
-      if (this.channels.get('review') === engine) {
+      if (this.channels.get('review')?.engine === engine) {
         this.channels.delete('review')
         this.reviewId = null
         this.reviewToken = null
@@ -523,7 +564,7 @@ export class EngineManager {
     const token = Symbol(value.id)
     this.reviewToken = token
     this.reviewId = value.id
-    this.channels.set('review', engine)
+    this.channels.set('review', { engine })
     const check = (): void => {
       if (this.reviewToken !== token || this.reviewId !== value.id)
         throw new Error('Review cancelled')
@@ -594,7 +635,7 @@ export class EngineManager {
       if (this.reviewToken !== token) throw new Error('Review cancelled', { cause: error })
       throw error
     } finally {
-      if (this.channels.get('review') === engine) {
+      if (this.channels.get('review')?.engine === engine) {
         this.channels.delete('review')
         this.reviewId = null
         this.reviewToken = null
@@ -610,7 +651,10 @@ export class EngineManager {
       controller.dispose()
       if (!controller.hasRetainedCleanup) this.ownedConfirmations.delete(controller)
     }
-    for (const engine of this.channels.values()) engine.hardTerminate()
+    for (const { engine, idle } of this.channels.values()) {
+      clearTimeout(idle)
+      engine.hardTerminate()
+    }
     this.channels.clear()
     this.reviewId = null
     this.reviewToken = null

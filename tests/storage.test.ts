@@ -1,11 +1,45 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Storage } from '../src/main/storage'
-import { createGame } from '../src/shared/game'
+import { createGame, importPgn } from '../src/shared/game'
+import { GAMES } from '../src/shared/games'
 import { defaultPreferences } from '../src/shared/validation'
+
+test('startup validates every branch and keeps valid neighbors of damaged files', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'plyhouse-mixed-'))
+  try {
+    const games = join(directory, 'games')
+    await mkdir(games)
+    const invalid = importPgn('1. e4 (1. d4) e5')
+    invalid.nodes[invalid.nodes[invalid.rootId].children[1]].fen = '8/8/8/8/8/8/8/8 w - - 0 1'
+    const invalidText = JSON.stringify(invalid)
+    const damagedFile = join(games, invalid.id + '.json')
+    await writeFile(damagedFile, invalidText)
+    await writeFile(join(games, 'broken.json'), '{')
+    const shorthand = createGame()
+    shorthand.nodes[shorthand.rootId].fen = '8/8/8/8/8/8/8/K6k w'
+    const valid = [
+      shorthand,
+      GAMES.checkers.createGame(),
+      ...Array.from({ length: 5 }, () => createGame())
+    ]
+    for (const game of valid) await writeFile(join(games, game.id + '.json'), JSON.stringify(game))
+    await writeFile(join(directory, 'state.json'), JSON.stringify({ lastId: invalid.id }))
+    const storage = new Storage(directory)
+    await storage.initialize()
+    const data = await storage.bootstrap()
+    assert.equal(data.current, null)
+    assert.deepEqual(data.games.map((item) => item.id).sort(), valid.map((game) => game.id).sort())
+    assert.deepEqual(await storage.loadGame(shorthand.id), shorthand)
+    await assert.rejects(storage.loadGame(invalid.id), /missing white king/)
+    assert.equal(await readFile(damagedFile, 'utf8'), invalidText)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
 
 test('invalid saved preferences do not discard engines, engine options or the last study', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-state-recovery-'))

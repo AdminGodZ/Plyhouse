@@ -100,3 +100,11 @@ test('board and piece selections persist across storage restarts, including lega
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('game sounds start enabled for old libraries and honor an explicit mute', () => {
+  const legacy: Partial<Preferences> & { sound: boolean } = { ...defaultPreferences, sound: false }
+  delete legacy.gameSounds
+  const upgraded = validatePreferences(legacy as Preferences)
+  assert.equal(upgraded.gameSounds, true)
+  assert.equal(validatePreferences({ ...upgraded, gameSounds: false }).gameSounds, false)
+})

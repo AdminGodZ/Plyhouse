@@ -1,6 +1,6 @@
 import { BookMoveIcon } from './BookMoveIcon'
 import { ExcellentMoveIcon } from './ExcellentMoveIcon'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import type { Side, Arrow, Classification } from '../../../../shared/types'
 import { BOARD_ARROW_COLORS } from '../../../../shared/game'
@@ -110,7 +110,7 @@ function PieceImage({
   )
 }
 
-export function ChessBoard(props: ChessBoardProps): React.JSX.Element {
+export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): React.JSX.Element {
   const { boardStyle } = useBoardAppearance()
   const {
     fen,
@@ -318,8 +318,8 @@ export function ChessBoard(props: ChessBoardProps): React.JSX.Element {
             const p = pieces[sq]
             const movable = !disabled && !!p && p.color === turn
             let overlay: string | undefined
-            if (sq === selected) overlay = 'rgba(248,250,252,0.7)'
-            else if (sq === lmFrom || sq === lmTo) overlay = 'rgba(248,250,252,0.5)'
+            if (sq === selected) overlay = 'var(--square-selected)'
+            else if (sq === lmFrom || sq === lmTo) overlay = 'var(--square-last)'
             // A highlight lightens the square, so it takes the light squares' label colour.
             const coordColor =
               isLight || overlay ? boardStyle.coordinateOnLight : boardStyle.coordinateOnDark
@@ -328,6 +328,7 @@ export function ChessBoard(props: ChessBoardProps): React.JSX.Element {
                 key={sq}
                 type="button"
                 data-square={sq}
+                aria-pressed={selected === sq}
                 aria-label={`${sq} ${p ? (p.color === 'w' ? 'white' : 'black') : 'empty'} ${p ? NAMES[p.type] : ''}`.trim()}
                 className="relative flex items-center justify-center outline-none"
                 style={{
@@ -339,12 +340,13 @@ export function ChessBoard(props: ChessBoardProps): React.JSX.Element {
                 draggable={movable}
                 onClick={() => handleClick(sq)}
                 onPointerDown={(e) => {
+                  if (disabled) return
                   if (e.button === 2) {
                     if (!draggingRef.current) rightFromRef.current = sq
                   } else if (e.button === 0 && arrows.length) onArrowsChange([])
                 }}
                 onPointerUp={(e) => {
-                  if (e.button !== 2 || draggingRef.current) return
+                  if (disabled || e.button !== 2 || draggingRef.current) return
                   const from = rightFromRef.current
                   rightFromRef.current = null
                   if (from && from !== sq)
@@ -588,6 +590,6 @@ export function ChessBoard(props: ChessBoardProps): React.JSX.Element {
       </Dialog>
     </div>
   )
-}
+})
 
 export { PieceImage as ChessPiece }

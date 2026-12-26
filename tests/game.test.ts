@@ -55,6 +55,22 @@ test('PGN nested variations, NAGs, comments and headers survive roundtrip', () =
   assert.equal(mainline(game)[1].children.length, 1)
   assert.match(output, /\(1\.\.\. c5 \$1/)
 })
+
+test('bulk PGN import reuses children and keeps annotations and legal positions on long lines', () => {
+  const game = importPgn(
+    'Nf3 (Nf3! {also played} Nf6) (Nc3 {other line}) Nf6 Ng1 Ng8 ' +
+      'Nf3 Nf6 Ng1 Ng8 '.repeat(249) +
+      '*'
+  )
+  const line = mainline(game)
+  assert.equal(line.length, 1000)
+  assert.equal(Object.keys(game.nodes).length, 1002)
+  assert.equal(line[0].comment, 'also played')
+  assert.deepEqual(line[0].nags, [1])
+  assert.equal(game.nodes[game.nodes[game.rootId].children[1]].comment, 'other line')
+  assert.equal(game.currentId, game.rootId)
+  assert.equal(line.at(-1)!.fen, chessAt(game, line.at(-1)!.id).fen())
+})
 test('semicolon comments are retained without swallowing next move', () => {
   const game = importPgn('1. e4 ; comment\ne5 2. Nf3 *')
   assert.equal(mainline(game)[0].comment, 'comment')

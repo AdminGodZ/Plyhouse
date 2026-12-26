@@ -13,7 +13,7 @@ import {
   DEFAULT_BOARD_STYLE,
   DEFAULT_PIECE_STYLE
 } from '../../../../shared/appearance'
-import { GAMES, gameKind } from '../../../../shared/games'
+import { GAMES, type GameKind } from '../../../../shared/games'
 
 const PREVIEW_FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3'
 /** A checkers study previews a checkers board: 1. 11-15 23-19 2. 8-11 22-17. */
@@ -34,9 +34,11 @@ const tile = (selected: boolean): string =>
 
 export function BoardAppearanceSettings({
   c,
+  kind,
   onClose
 }: {
   c: PlyhouseController
+  kind: GameKind
   onClose: () => void
 }): React.JSX.Element {
   const [tab, setTab] = useState('boards')
@@ -44,7 +46,7 @@ export function BoardAppearanceSettings({
   const board = BOARD_STYLES.find((style) => style.id === boardStyle)!
   const pieces = PIECE_STYLES.find((style) => style.id === pieceStyle)!
   // Piece sets are chess pieces: a checkers study previews the board with checkers on it.
-  const checkers = gameKind(c.game) === 'checkers'
+  const checkers = kind === 'checkers'
   const isDefault = boardStyle === DEFAULT_BOARD_STYLE && pieceStyle === DEFAULT_PIECE_STYLE
 
   return (

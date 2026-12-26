@@ -201,7 +201,7 @@ export interface Preferences {
   theme: 'light' | 'dark' | 'system'
   orientation: Side
   showArrows: boolean
-  sound: boolean
+  gameSounds: boolean
   pieceStyle: PieceStyleId
   boardStyle: BoardStyleId
 }

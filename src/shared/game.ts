@@ -11,8 +11,8 @@ export const BOARD_ARROW_COLORS = { yellow: '#e3a83c', red: '#d4563a', green: '#
  * Returns the FEN with impossible castling rights dropped.
  */
 export function setupPosition(fen: string): string {
-  const fields = new Chess(fen).fen().split(' ')
   const board = new Chess(fen)
+  const fields = board.fen().split(' ')
   const has = (square: Square, type: string, color: Color): boolean => {
     const piece = board.get(square)
     return piece?.type === type && piece.color === color
@@ -70,36 +70,43 @@ export function addMove(
   promotion = 'q'
 ): GameDocument {
   const parent = game.nodes[game.currentId]
+  const node = chessChild(game, from, to, promotion)
+  if (game.nodes[node.id]) return { ...game, currentId: node.id }
+  const changesMainline =
+    game.review &&
+    parent.children.length === 0 &&
+    (parent.id === game.rootId || mainline(game).some((node) => node.id === parent.id))
+  return {
+    ...game,
+    currentId: node.id,
+    updatedAt: new Date().toISOString(),
+    review: changesMainline ? undefined : game.review,
+    nodes: {
+      ...game.nodes,
+      [parent.id]: { ...parent, children: [...parent.children, node.id] },
+      [node.id]: node
+    }
+  }
+}
+
+/** Resolve a legal child without changing the tree. Interactive edits copy it, import owns it. */
+function chessChild(game: GameDocument, from: string, to?: string, promotion = 'q'): GameNode {
+  const parent = game.nodes[game.currentId]
   const chess = new Chess(parent.fen)
   const move = to ? chess.move({ from, to, promotion }) : chess.move(from)
   const uci = move.from + move.to + (move.promotion || '')
   const existing = parent.children.find((child) => game.nodes[child].uci === uci)
-  if (existing) return { ...game, currentId: existing }
-  const nodeId = id()
-  const node: GameNode = {
-    id: nodeId,
+  if (existing) return game.nodes[existing]
+  return {
+    id: id(),
     parentId: parent.id,
     children: [],
-    fen: chess.fen(),
+    fen: move.after,
     san: move.san,
     uci,
     comment: '',
     nags: [],
     arrows: []
-  }
-  const changesMainline =
-    parent.children.length === 0 &&
-    (parent.id === game.rootId || mainline(game).some((node) => node.id === parent.id))
-  return {
-    ...game,
-    currentId: nodeId,
-    updatedAt: new Date().toISOString(),
-    review: changesMainline ? undefined : game.review,
-    nodes: {
-      ...game.nodes,
-      [parent.id]: { ...parent, children: [...parent.children, nodeId] },
-      [nodeId]: node
-    }
   }
 }
 export function mainline(game: GameDocument): GameNode[] {
@@ -115,10 +122,10 @@ export function pathTo(game: GameDocument, nodeId = game.currentId): GameNode[] 
   const result: GameNode[] = []
   let node = game.nodes[nodeId]
   while (node.parentId) {
-    result.unshift(node)
+    result.push(node)
     node = game.nodes[node.parentId]
   }
-  return result
+  return result.reverse()
 }
 export function chessAt(game: GameDocument, nodeId = game.currentId): Chess {
   const chess = new Chess(game.nodes[game.rootId].fen)
@@ -180,7 +187,7 @@ export function importPgn(input: string): GameDocument {
     headers[match[1]] = match[2].replace(/\\(["\\])/g, '$1')
     body = body.slice(match[0].length)
   }
-  let game = createGame(
+  const game = createGame(
     headers.FEN || DEFAULT_POSITION,
     headers.White && headers.Black ? `${headers.White} vs ${headers.Black}` : 'Imported game'
   )
@@ -243,7 +250,12 @@ export function importPgn(input: string): GameDocument {
       if (finished && !stack.length) throw new Error('Import one game at a time.')
       if (++moves > 10000) throw new Error('Game exceeds the 10,000 move limit.')
       try {
-        game = addMove(game, token)
+        const node = chessChild(game, token)
+        if (!game.nodes[node.id]) {
+          game.nodes[game.currentId].children.push(node.id)
+          game.nodes[node.id] = node
+        }
+        game.currentId = node.id
         const suffix = token.match(/([!?]+)$/)?.[1]
         const annotation = suffix
           ? ({ '!': 1, '?': 2, '!!': 3, '??': 4, '!?': 5, '?!': 6 } as Record<string, number>)[

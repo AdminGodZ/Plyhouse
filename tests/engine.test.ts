@@ -8,7 +8,7 @@ import { Storage } from '../src/main/storage'
 import { UciEngine } from '../src/main/uci'
 import { createGame, importPgn } from '../src/shared/game'
 import { addMove } from '../src/shared/game'
-import type { SearchRequest } from '../src/shared/types'
+import type { SearchRequest, SearchResult } from '../src/shared/types'
 
 const enginePath = resolve('node_modules/stockfish/bin/stockfish-19-single.js')
 
@@ -58,7 +58,10 @@ test(
   }
 )
 
-async function reviewFixture(search: string): Promise<{
+async function reviewFixture(
+  search: string,
+  stop = ''
+): Promise<{
   manager: EngineManager
   directory: string
   dispose: () => Promise<void>
@@ -80,6 +83,7 @@ async function reviewFixture(search: string): Promise<{
       else if (line.startsWith('setoption name MultiPV value ')) multiPV = Number(line.split(' ').at(-1));
       else if (line.startsWith('position ')) position = line;
       else if (line.startsWith('go ')) { searches++; ${search} }
+      else if (line === 'stop') { ${stop} }
       else if (line === 'quit') process.exit(0);
     });
     `
@@ -96,6 +100,102 @@ async function reviewFixture(search: string): Promise<{
     }
   }
 }
+
+test('bundled searches reuse only their channel and reset each independent position', async (t) => {
+  const f = await reviewFixture(`
+    console.log('info depth 1 score cp ' + searches + ' nodes ' + process.pid + ' pv e2e4');
+    console.log('bestmove e2e4');
+  `)
+  try {
+    const fen = Object.values(createGame().nodes)[0].fen
+    const search = (channel: 'live' | 'play'): Promise<SearchResult> =>
+      f.manager.search(
+        {
+          id: channel,
+          channel,
+          fen,
+          history: { initialFen: fen, moves: [] },
+          engineId: 'stockfish',
+          depth: 1,
+          multiPV: 1
+        },
+        () => {}
+      )
+    const live = await search('live')
+    const play = await search('play')
+    assert.notEqual(live.lines[0].nodes, play.lines[0].nodes)
+    assert.equal((await search('live')).lines[0].cp, 2)
+    assert.equal((await search('play')).lines[0].cp, 2)
+    const commands = await readFile(join(f.directory, 'commands.txt'), 'utf8')
+    assert.equal(commands.match(/^uci$/gm)?.length, 2)
+    assert.equal(commands.match(/^ucinewgame$/gm)?.length, 4)
+    f.manager.restartInteractiveSearches()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    assert.equal((await search('live')).lines[0].cp, 1)
+    assert.equal((await search('play')).lines[0].cp, 1)
+    t.mock.timers.tick(10_000)
+    assert.equal((await search('live')).lines[0].cp, 2)
+    t.mock.timers.tick(5_000)
+    assert.equal((await search('live')).lines[0].cp, 3, 'Reuse renews the idle deadline.')
+    assert.equal((await search('play')).lines[0].cp, 1, 'Idle workers are released.')
+  } finally {
+    t.mock.timers.reset()
+    await f.dispose()
+  }
+})
+
+test(
+  'rapid navigation stops once, ignores late lines and skips superseded queued searches',
+  { timeout: 10_000 },
+  async () => {
+    const f = await reviewFixture(
+      `
+      if (line === 'go infinite') console.log('info depth 1 score cp 1 pv e2e4');
+      else {
+        console.log('info depth 1 score cp 2 pv d2d4');
+        console.log('bestmove d2d4');
+      }
+    `,
+      `
+      console.log('info depth 2 score cp 99 pv g1f3');
+      console.log('bestmove e2e4');
+    `
+    )
+    try {
+      const fen = Object.values(createGame().nodes)[0].fen
+      const seen: string[] = []
+      let started!: () => void
+      const ready = new Promise<void>((resolve) => {
+        started = resolve
+      })
+      const search = (id: string, depth = 0): Promise<SearchResult> =>
+        f.manager.search(
+          { id, channel: 'live', fen, engineId: 'stockfish', depth, multiPV: 1 },
+          (update) => {
+            seen.push(`${update.id} ${update.line.cp}`)
+            started()
+          }
+        )
+      const skipped = assert.rejects(search('starting'), /cancel/i)
+      const cancelled = assert.rejects(search('running'), /cancel/i)
+      await ready
+      const queued = assert.rejects(search('queued'), /cancel/i)
+      const latest = await search('latest', 1)
+      await Promise.all([skipped, cancelled, queued])
+      assert.equal(latest.bestMove, 'd2d4')
+      assert.deepEqual(seen, ['running 1', 'latest 2'])
+      const commands = await readFile(join(f.directory, 'commands.txt'), 'utf8')
+      assert.deepEqual(commands.match(/^(?:uci|stop|go .*)$/gm), [
+        'uci',
+        'go infinite',
+        'stop',
+        'go depth 1'
+      ])
+    } finally {
+      await f.dispose()
+    }
+  }
+)
 
 test('review searches only the played root from the same parent at the attained candidate depth', async () => {
   const f = await reviewFixture(`

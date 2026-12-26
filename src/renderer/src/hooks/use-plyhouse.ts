@@ -1,5 +1,5 @@
 import { sameReviewContext } from '../../../shared/mate-evidence'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import type {
   Arrow,
@@ -75,6 +75,7 @@ const DEFAULT_MATCH: MatchState = {
 }
 
 const SAVE_DELAY = 700
+const NO_REVIEWS: MoveReview[] = []
 /** An engine accepts a draw offer only if its own score is at most this many centipawns. */
 const DRAW_ACCEPT_CP = 30
 /** Floor per match move so the slide animation stays readable at short move times. */
@@ -148,7 +149,8 @@ function useLiveAnalysis(
   game: GameKind,
   engineId: string,
   fen: string,
-  history: ReturnType<typeof historyOf>,
+  initialFen: string,
+  historyMoves: string,
   depth: number,
   multiPV: number,
   idRef: MutableRefObject<string | null>,
@@ -159,9 +161,15 @@ function useLiveAnalysis(
   onError: (error: unknown) => void,
   revision: number
 ): void {
-  // Track position history without restarting searches for comment-only edits.
-  const initialFen = history.initialFen
-  const historyMoves = history.moves.join(' ')
+  // A new position supersedes its predecessor in the engine manager. Tear down the worker
+  // only when leaving live analysis, switching engines or unmounting.
+  useEffect(() => {
+    if (!api || !active || !engineId) return
+    return () => {
+      api.cancelSearch('live').catch(noop)
+    }
+  }, [api, active, engineId])
+
   useEffect(() => {
     if (!api || !active || !engineId) {
       idRef.current = null
@@ -190,20 +198,22 @@ function useLiveAnalysis(
       .then(
         (result) => {
           if (idRef.current !== id) return
+          idRef.current = null
           setLines(result.lines)
           if (result.lines[0]) setEval({ fen, line: result.lines[0] })
           setLoading(false)
         },
         (error) => {
           if (idRef.current !== id) return
+          idRef.current = null
+          // A rejected request (for example, invalid history) may not have replaced the old one.
+          api.cancelSearch('live').catch(noop)
           setLoading(false)
           if (!isCancelled(error)) onError(error)
         }
       )
     return () => {
-      if (idRef.current !== id) return
-      idRef.current = null
-      api.cancelSearch('live').catch(noop)
+      if (idRef.current === id) idRef.current = null
     }
   }, [
     api,
@@ -270,10 +280,6 @@ export function usePlyhouse(): PlyhouseController {
   const lastTickRef = useRef(0)
   const saveFailureRef = useRef<unknown>(null)
   const pendingSavesRef = useRef(0)
-
-  useEffect(() => {
-    playRef.current = play
-  }, [play])
 
   const setMatch = useCallback((next: MatchState) => {
     matchRef.current = next
@@ -388,11 +394,27 @@ export function usePlyhouse(): PlyhouseController {
 
   useEffect(() => {
     if (!api) return
+    // MultiPV can emit many depths in a single display frame. Publish only the latest
+    // update per candidate, and never overwrite the final result or a newer position.
+    const pending = new Map<number, EngineLine>()
+    let pendingId: string | undefined
+    let frame: number | undefined
     const offEngine = api.onEngineUpdate((update) => {
       if (update.channel !== 'live' || update.id !== liveIdRef.current) return
-      setLiveLines((l) => mergeLine(l, update.line))
-      if (update.line.multipv === 1 && update.line.depth >= liveEvalDepthRef.current)
-        setLiveEval({ fen: liveFenRef.current, line: update.line })
+      if (pendingId !== update.id) pending.clear()
+      pendingId = update.id
+      pending.set(update.line.multipv, update.line)
+      if (frame !== undefined) return
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        if (pendingId !== liveIdRef.current) return
+        const lines = [...pending.values()]
+        const best = pending.get(1)
+        pending.clear()
+        setLiveLines((previous) => lines.reduce(mergeLine, previous))
+        if (best && best.depth >= liveEvalDepthRef.current)
+          setLiveEval({ fen: liveFenRef.current, line: best })
+      })
     })
     const offReview = api.onReviewProgress((progress) => {
       if (progress.id !== reviewIdRef.current) return
@@ -402,6 +424,7 @@ export function usePlyhouse(): PlyhouseController {
       if (move) setPartialMoves((m) => mergeMove(m, move))
     })
     return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
       offEngine()
       offReview()
     }
@@ -437,11 +460,11 @@ export function usePlyhouse(): PlyhouseController {
     api?.cancelSearch('play').catch(noop)
   }, [api])
 
-  /** Abandons a match in progress; a finished match keeps its scoreboard. */
+  /** Leave the scoreboard behind when leaving match mode or switching studies. */
   const resetMatch = useCallback(() => {
     cancelMatchSearch()
     const m = matchRef.current
-    if (m.status === 'idle' || m.status === 'ended') return
+    if (m.status === 'idle') return
     setMatch({ ...m, status: 'idle' })
   }, [cancelMatchSearch, setMatch])
 
@@ -461,8 +484,10 @@ export function usePlyhouse(): PlyhouseController {
     if (current.status !== 'running' || current.settings.minutes === 0) return
     const key = turnOf(gameRef.current) === 'w' ? 'whiteMs' : 'blackMs'
     const next = { ...current, [key]: Math.max(0, current[key] - delta) }
+    // Keep the exact elapsed time for moves, pauses and flag falls. Publish only
+    // a change the whole-second clocks actually display.
     playRef.current = next
-    setPlay(next)
+    if (Math.ceil(current[key] / 1000) !== Math.ceil(next[key] / 1000)) setPlay(next)
   }, [])
 
   const finishPlay = useCallback(
@@ -471,7 +496,7 @@ export function usePlyhouse(): PlyhouseController {
       if (p.status !== 'running' && p.status !== 'paused') return
       cancelPlaySearch()
       playRef.current = { ...p, status: 'ended', result, reason }
-      setPlay((q) => ({ ...q, status: 'ended', result, reason }))
+      setPlay(playRef.current)
       const g = gameRef.current
       commit({ ...g, headers: { ...g.headers, Result: result, Termination: reason } })
       void persist().catch(noop)
@@ -489,19 +514,11 @@ export function usePlyhouse(): PlyhouseController {
         return false
       }
       if (!next || next === g || next.currentId === g.currentId) return false
-      if (
-        mainline(next)
-          .map((node) => node.id)
-          .join() !==
-        mainline(g)
-          .map((node) => node.id)
-          .join()
-      )
-        cancelPendingReview()
+      // commit checks the full review context when a review is actually running.
       commit(next)
       return true
     },
-    [cancelPendingReview, commit]
+    [commit]
   )
 
   const playMove = useCallback(
@@ -533,10 +550,13 @@ export function usePlyhouse(): PlyhouseController {
   const { opponent, humanSide, minutes, elo } = play.settings
 
   const analysisEngineId = engineIdFor(gameKind(game), preferences)
+  const analysisAvailable = engines.some(
+    (engine) => engine.id === analysisEngineId && !engine.unavailable
+  )
   const matchEvaluating =
     mode === 'match' &&
     (match.status === 'running' || match.status === 'paused') &&
-    engines.some((engine) => engine.id === analysisEngineId && !engine.unavailable)
+    analysisAvailable
   const matchEvaluatingRef = useRef(matchEvaluating)
   useEffect(() => {
     matchEvaluatingRef.current = matchEvaluating
@@ -546,13 +566,23 @@ export function usePlyhouse(): PlyhouseController {
 
   // Analysis mode's live lines, and in a match the search behind the eval bar (same channel: the
   // two modes never run together).
+  const liveActive =
+    page === 'workspace' &&
+    ((mode === 'analyze' && liveEnabled && analysisAvailable) || matchEvaluating)
+  // A primitive key keeps comment edits independent of searches. Clocks and live lines do
+  // not need to walk the tree on each render.
+  const historyMoves = useMemo(
+    () => (liveActive ? historyOf(game).moves.join(' ') : ''),
+    [game, liveActive]
+  )
   useLiveAnalysis(
     api,
-    page === 'workspace' && ((mode === 'analyze' && liveEnabled) || matchEvaluating),
+    liveActive,
     gameKind(game),
     analysisEngineId,
     fen,
-    historyOf(game),
+    game.nodes[game.rootId].fen,
+    historyMoves,
     matchEvaluating ? MATCH_EVAL_DEPTH : preferences.depth,
     matchEvaluating ? 1 : preferences.multiPV,
     liveIdRef,
@@ -865,11 +895,19 @@ export function usePlyhouse(): PlyhouseController {
 
   const openWorkspace = useCallback(
     async (next: Mode, kind?: GameKind) => {
-      if (kind && kind !== gameKind(gameRef.current)) await newStudy(undefined, kind)
+      if (kind && kind !== gameKind(gameRef.current)) {
+        // A match setup preview is not a study. Save only once there's a game.
+        await transition(async () => {
+          replaceGame(rulesFor(kind).createGame(), false)
+          setMode(next)
+          setPage('workspace')
+        })
+        return
+      }
       setMode(next)
       setPage('workspace')
     },
-    [newStudy, setMode]
+    [transition, replaceGame, setMode]
   )
 
   const loadStudy = useCallback(
@@ -923,35 +961,41 @@ export function usePlyhouse(): PlyhouseController {
   )
 
   const importText = useCallback(
-    async (text: string) => {
-      // Validate before leaving the existing game or waiting on its save.
+    async (text: string, ply = 0, onError: (message: string) => void = setError) => {
+      // Parse once, before leaving the current game. Keep the dialog open on failure.
       let imported: GameDocument
       try {
         imported = rulesFor(detectKind(text)).importText(text)
       } catch (e) {
-        setError(`Could not import: ${messageOf(e)}`)
-        return
+        onError(`Could not import: ${messageOf(e)}`)
+        return false
       }
+      if (ply > 0) imported.currentId = mainline(imported)[ply - 1]?.id ?? imported.rootId
       await transition(async () => {
         replaceGame(imported, true)
         setPage('workspace')
       })
+      return gameRef.current.id === imported.id
     },
     [transition, replaceGame]
   )
 
-  const importFile = useCallback(async () => {
-    if (!api) {
-      setError('File import requires the desktop app. Paste PGN or FEN instead.')
-      return
-    }
-    try {
-      const text = await api.importFile()
-      if (text) await importText(text)
-    } catch (e) {
-      reportError(e)
-    }
-  }, [api, importText, reportError])
+  const importFile = useCallback(
+    async (onError: (message: string) => void) => {
+      if (!api) {
+        onError('File import requires the desktop app. Paste the game or position instead.')
+        return false
+      }
+      try {
+        const text = await api.importFile()
+        return text ? await importText(text, 0, onError) : false
+      } catch (e) {
+        onError(messageOf(e))
+        return false
+      }
+    },
+    [api, importText]
+  )
 
   const exportFile = useCallback(async () => {
     try {
@@ -1251,13 +1295,16 @@ export function usePlyhouse(): PlyhouseController {
   const togglePause = useCallback(() => {
     const p = playRef.current
     if (p.status === 'running') {
-      if (p.settings.minutes > 0) tick()
+      if (p.settings.minutes > 0) {
+        tick()
+        if (playRef.current.whiteMs <= 0 || playRef.current.blackMs <= 0) return
+      }
       cancelPlaySearch()
       playRef.current = { ...playRef.current, status: 'paused' }
-      setPlay((q) => ({ ...q, status: 'paused' }))
+      setPlay(playRef.current)
     } else if (p.status === 'paused') {
       playRef.current = { ...p, status: 'running' }
-      setPlay((q) => ({ ...q, status: 'running' }))
+      setPlay(playRef.current)
     }
   }, [tick, cancelPlaySearch])
 
@@ -1428,7 +1475,7 @@ export function usePlyhouse(): PlyhouseController {
     reviewRunning,
     reviewCompleted,
     reviewTotal,
-    reviewMoves: reviewRunning ? partialMoves : (game.review?.moves ?? []),
+    reviewMoves: reviewRunning ? partialMoves : (game.review?.moves ?? NO_REVIEWS),
     runReview,
     cancelReview,
     play,

@@ -83,8 +83,8 @@ export interface PlyhouseController {
   loadStudy(id: string): Promise<void>
   deleteStudy(id: string): Promise<void>
   renameStudy(title: string): void
-  importText(text: string): Promise<void>
-  importFile(): Promise<void>
+  importText(text: string, ply?: number, onError?: (message: string) => void): Promise<boolean>
+  importFile(onError: (message: string) => void): Promise<boolean>
   exportFile(): Promise<void>
   updateComment(comment: string): void
   updateArrows(arrows: Arrow[]): void
