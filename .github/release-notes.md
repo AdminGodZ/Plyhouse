@@ -1,6 +1,10 @@
 ## What's new in 1.2
 
 - **About Plyhouse.** The new info button at the top right of Home shows your version, whether there's a newer one, the engines and your system. From there you can also open the folder with your games and report a problem.
+- **Faster chess reviews.** Up to six copies of the engine now share a game, depending on your computer's processor and memory. That makes reviews up to four times faster, with the same result on every computer.
+- **Less memory.** Stockfish needs about a third less.
+- **Faster start with many saved games.** Plyhouse now opens only the games that changed, and the library shows its list right away.
+- **Smaller downloads.** The Mac download is a fifth smaller.
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 
