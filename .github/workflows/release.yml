@@ -1,9 +1,10 @@
 name: Release
 
-# Builds the downloads for Windows, Linux and macOS, installs each one and uses the app
-# (scripts/test-package.ts), on a clean machine except for Apple silicon. A tag such as v1.0.0 then
-# publishes them as a GitHub release. Without a tag, by hand or on a pull request that touches the
-# packaging, it stops after the tests.
+# Builds the downloads for Windows, Linux and macOS, installs each one, uses the app
+# (scripts/test-package.ts) and updates it (scripts/test-update.ts), on a clean machine except for
+# Apple silicon. A tag such as v1.0.0 then publishes them as a GitHub release, where installed copies
+# find them. Without a tag, by hand or on a pull request that touches the packaging or the updates,
+# it stops after the tests.
 on:
   push:
     tags: ['v*']
@@ -16,6 +17,8 @@ on:
       - build/**
       - scripts/build-regicide.ts
       - scripts/test-package.ts
+      - scripts/test-update.ts
+      - src/main/update*.ts
 
 permissions:
   contents: read
@@ -178,9 +181,12 @@ jobs:
           compression-level: 0
           path: |
             dist/*.exe
+            dist/*.exe.blockmap
             dist/*.AppImage
             dist/*.deb
             dist/*.dmg
+            dist/latest.yml
+            dist/latest-linux.yml
       - name: Install (Apple silicon)
         if: matrix.os == 'macos-15'
         run: &install-mac |
@@ -190,7 +196,9 @@ jobs:
           echo "PLYHOUSE=/Applications/Plyhouse.app/Contents/MacOS/Plyhouse" >> "$GITHUB_ENV"
       - name: Use the app (Apple silicon)
         if: matrix.os == 'macos-15'
-        run: node --import tsx scripts/test-package.ts "$PLYHOUSE" screenshots
+        run: |
+          node --import tsx scripts/test-package.ts "$PLYHOUSE" screenshots
+          node --import tsx scripts/test-update.ts "$PLYHOUSE" dist screenshots
       - uses: actions/upload-artifact@v4
         if: always() && matrix.os == 'macos-15'
         with:
@@ -252,6 +260,10 @@ jobs:
         run: |
           ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1600x1100x24"' || '' }} \
             node --import tsx scripts/test-package.ts "$PLYHOUSE" screenshots
+      - name: Update the app
+        run: |
+          ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1600x1100x24"' || '' }} \
+            node --import tsx scripts/test-update.ts "$PLYHOUSE" dist screenshots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -277,6 +289,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(ls dist | wc -l)" = 5
+          # Five downloads, and three files that tell installed copies about them. The release only
+          # becomes public once all of them are there.
+          ls dist
+          test "$(ls dist | wc -l)" = 8
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Plyhouse ${GITHUB_REF_NAME#v}" \
-            --notes-file .github/release-notes.md --generate-notes
+            --notes-file .github/release-notes.md

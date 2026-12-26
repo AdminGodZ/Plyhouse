@@ -57,6 +57,8 @@ mac:
     - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
   notarize: false
 dmg:
+  # Mac copies can't replace themselves, so nothing would read the update files.
+  writeUpdateInfo: false
   artifactName: ${name}-macos-${arch}.${ext}
 linux:
   target:
@@ -69,6 +71,11 @@ appImage:
 deb:
   artifactName: ${name}-linux-${arch}.${ext}
 npmRebuild: false
+# Where installed copies look for updates. The release workflow uploads the files itself.
+publish:
+  provider: github
+  owner: AdminGodZ
+  repo: Plyhouse
 # This AppImage runtime needs no libfuse2, which current distributions no longer install.
 toolsets:
   appimage: 1.0.3

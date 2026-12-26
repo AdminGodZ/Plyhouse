@@ -12,7 +12,7 @@ Corresponding source and build instructions for the exact engine package are ava
 
 ## Libraries and artwork
 
-Chess rules use [chess.js](https://github.com/jhlywa/chess.js), BSD-2-Clause. Interface components use [shadcn/ui](https://github.com/shadcn-ui/ui) and Radix UI, MIT, with Lucide icons, ISC. The bundled Geist font uses the SIL Open Font License. Its license file remains in the installed dependency package.
+Chess rules use [chess.js](https://github.com/jhlywa/chess.js), BSD-2-Clause. Updates use [electron-updater](https://github.com/electron-userland/electron-builder/tree/master/packages/electron-updater), MIT. Interface components use [shadcn/ui](https://github.com/shadcn-ui/ui) and Radix UI, MIT, with Lucide icons, ISC. The bundled Geist font uses the SIL Open Font License. Its license file remains in the installed dependency package.
 
 The chess piece sets are unmodified SVG files, taken from the [lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece) repository, whose `COPYING.md` records each set's licence. Only the file names were changed, to lower case:
 

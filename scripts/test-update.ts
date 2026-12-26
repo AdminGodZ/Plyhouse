@@ -1,0 +1,243 @@
+/**
+ * Updates an installed Plyhouse. The release workflow runs it on every system, after
+ * scripts/test-package.ts, and before it publishes the downloads.
+ *
+ *   node --import tsx scripts/test-update.ts <executable or AppImage> <downloads> [screenshots]
+ *
+ * Windows and the AppImage: a server on this computer offers the same download as version 99.0.0.
+ * The installed copy, changed a little beforehand, has to fetch it, replace itself when it quits,
+ * and open again after "Restart now".
+ * macOS and the Debian package: the app has to offer the right file.
+ */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  createReadStream,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+
+const MINUTE = 60_000
+const VERSION = '99.0.0'
+const [executable, downloads = 'dist', screenshots] = process.argv.slice(2)
+if (!executable) throw new Error('Name the installed Plyhouse executable or the AppImage.')
+const work = mkdtempSync(join(tmpdir(), 'plyhouse-update-'))
+const env = { ...process.env, PLYHOUSE_USER_DATA: join(work, 'library') } as Record<string, string>
+let app: ElectronApplication | undefined
+
+async function open(path: string, extra: Record<string, string> = {}): Promise<Page> {
+  app = await _electron.launch({
+    executablePath: path,
+    env: { ...env, ...extra },
+    timeout: 2 * MINUTE
+  })
+  const page = await app.firstWindow({ timeout: 2 * MINUTE })
+  await page.getByRole('main', { name: 'Home' }).waitFor({ timeout: MINUTE })
+  return page
+}
+
+async function until(what: string, ready: () => boolean, timeout = 2 * MINUTE): Promise<void> {
+  const end = Date.now() + timeout
+  while (!ready()) {
+    if (Date.now() > end) throw new Error(`Waited in vain: ${what}`)
+    await sleep(500)
+  }
+  console.log(`  ${what}`)
+}
+
+/** Offers the download as a newer version, like the files of a GitHub release. */
+async function offer(info: string): Promise<{ server: Server; url: string }> {
+  const text = readFileSync(join(downloads, info), 'utf8')
+  const feed = text.replace(/^version: .*$/m, `version: ${VERSION}`)
+  assert.notEqual(feed, text)
+  const server = createServer((request, response) => {
+    const name = basename(new URL(request.url!, 'http://localhost').pathname)
+    if (name === info) return void response.end(feed)
+    const file = join(downloads, name)
+    if (!existsSync(file)) return void response.writeHead(404).end()
+    response.writeHead(200, { 'Content-Length': statSync(file).size })
+    createReadStream(file).pipe(response)
+  })
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
+}
+
+/** Processes started from a path that contains `part`. */
+function processes(part: string): number[] {
+  const list =
+    process.platform === 'win32'
+      ? execFileSync('powershell', [
+          '-NoProfile',
+          '-Command',
+          'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ExecutablePath)" }'
+        ])
+      : execFileSync('ps', ['-eo', 'pid,args'])
+  return String(list)
+    .split('\n')
+    .filter((line) => line.toLowerCase().includes(part.toLowerCase()))
+    .map((line) => parseInt(line))
+    .filter((pid) => pid !== process.pid)
+}
+
+const kill = (part: string): void => {
+  for (const pid of processes(part))
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // It ended by itself.
+    }
+}
+const hash = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex')
+
+/** What differs between the two systems that update themselves. */
+interface Installed {
+  info: string
+  open: () => Promise<Page>
+  /** Makes the installed copy recognizably old, and points it to the server. */
+  age: (url: string) => void
+  isUpdated: () => boolean
+  /** Part of the path the updated app runs from. */
+  runsFrom: string
+}
+
+function windows(): Installed {
+  const folder = dirname(resolve(executable))
+  const license = join(folder, 'resources', 'LICENSE.txt')
+  const config = join(folder, 'resources', 'app-update.yml')
+  const original = readFileSync(config, 'utf8')
+  assert.match(original, /owner: AdminGodZ\s+repo: Plyhouse/)
+  return {
+    info: 'latest.yml',
+    open: () => open(resolve(executable)),
+    age: (url) => {
+      writeFileSync(license, 'old')
+      writeFileSync(
+        config,
+        `provider: generic\nurl: ${url}\nupdaterCacheDirName: plyhouse-updater\n`
+      )
+    },
+    isUpdated: () =>
+      existsSync(license) &&
+      statSync(license).size > 3 &&
+      existsSync(config) &&
+      readFileSync(config, 'utf8') === original &&
+      existsSync(executable),
+    runsFrom: folder
+  }
+}
+
+function appImage(): Installed {
+  // The running app can't be changed inside its file. So an unpacked copy runs, for the file.
+  execFileSync(resolve(executable), ['--appimage-extract'], { cwd: work, stdio: 'ignore' })
+  const folder = join(work, 'squashfs-root')
+  const file = join(work, 'Plyhouse.AppImage')
+  const config = join(folder, 'resources', 'app-update.yml')
+  assert.match(readFileSync(config, 'utf8'), /owner: AdminGodZ\s+repo: Plyhouse/)
+  const wanted = hash(resolve(executable))
+  return {
+    info: 'latest-linux.yml',
+    open: () => open(join(folder, 'AppRun'), { APPIMAGE: file }),
+    age: (url) => {
+      writeFileSync(file, 'old', { mode: 0o755 })
+      writeFileSync(
+        config,
+        `provider: generic\nurl: ${url}\nupdaterCacheDirName: plyhouse-updater\n`
+      )
+    },
+    isUpdated: () => existsSync(file) && statSync(file).size > 3 && hash(file) === wanted,
+    runsFrom: '/.mount_Plyhou'
+  }
+}
+
+async function selfUpdate(installed: Installed): Promise<void> {
+  const { server, url } = await offer(installed.info)
+  try {
+    for (const restart of [false, true]) {
+      console.log(restart ? 'Restart now' : 'Quit')
+      installed.age(url)
+      const page = await installed.open()
+      const message = page.getByRole('status').filter({ hasText: `Plyhouse ${VERSION} is ready.` })
+      await message.waitFor({ timeout: 3 * MINUTE })
+      console.log('  downloaded')
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'update.png') })
+      const closed = app!.waitForEvent('close', { timeout: MINUTE })
+      if (restart) await message.getByRole('button', { name: 'Restart now' }).click()
+      else await app!.close()
+      await closed
+      await until('replaced', installed.isUpdated)
+      if (restart) {
+        await until('opened again', () => processes(installed.runsFrom).length > 0)
+        // It would be gone again if the old app still held the lock on the library.
+        await sleep(8000)
+        assert.ok(processes(installed.runsFrom).length > 0, 'The updated app closed again.')
+        console.log('  still open')
+      } else {
+        await sleep(5000)
+        assert.deepEqual(processes(installed.runsFrom), [], 'Quitting must not open the app again.')
+      }
+      kill(installed.runsFrom)
+      await sleep(1000)
+    }
+  } finally {
+    server.close()
+  }
+}
+
+async function offersDownload(file: string): Promise<void> {
+  const page = await open(resolve(executable))
+  // Answers for GitHub, the message box and the browser.
+  await app!.evaluate(({ dialog, net, shell }, version) => {
+    const seen: string[] = []
+    Object.assign(globalThis, { seen })
+    net.fetch = async () => new Response(JSON.stringify({ tag_name: `v${version}` }))
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      seen.push((args.at(-1) as { message: string }).message)
+      return { response: 1, checkboxChecked: false }
+    }) as typeof dialog.showMessageBox
+    shell.openExternal = async (url) => void seen.push(url)
+  }, VERSION)
+  await app!.evaluate(({ Menu }) => {
+    const items = Menu.getApplicationMenu()!.items.flatMap((menu) => menu.submenu?.items ?? [])
+    items.find((item) => item.label.startsWith('Check for updates'))!.click()
+  })
+  const message = page.getByRole('status').filter({ hasText: `Plyhouse ${VERSION} is available.` })
+  await message.waitFor({ timeout: MINUTE })
+  await message.getByRole('button', { name: 'Download' }).click()
+  await message.getByText('After the download').waitFor()
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'update.png') })
+  const seen = await app!.evaluate(() => (globalThis as unknown as { seen: string[] }).seen)
+  assert.deepEqual(seen, [
+    `Plyhouse ${VERSION} is available`,
+    `https://github.com/AdminGodZ/Plyhouse/releases/latest/download/${file}`
+  ])
+  assert.ok(existsSync(join(downloads, file)), `The release has no ${file}.`)
+  await app!.close()
+  console.log(`Offers ${file}`)
+}
+
+async function main(): Promise<void> {
+  if (process.platform === 'win32') await selfUpdate(windows())
+  else if (executable.endsWith('.AppImage')) await selfUpdate(appImage())
+  else if (process.platform === 'linux') await offersDownload('plyhouse-linux-amd64.deb')
+  else await offersDownload(`plyhouse-macos-${process.arch}.dmg`)
+  console.log('Updates work.')
+}
+
+main()
+  .catch((error) => {
+    console.error(error)
+    process.exitCode = 1
+    app?.process().kill('SIGKILL')
+  })
+  .finally(() => rmSync(work, { recursive: true, force: true, maxRetries: 5 }))
