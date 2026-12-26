@@ -120,6 +120,33 @@ test(
   }
 )
 
+test(
+  'where a confirmation is impossible, the engine files are not read and the review says so',
+  { timeout: 10000 },
+  async () => {
+    const f = await fixture(),
+      manager = new EngineManager(f.storage, '', {
+        utilityPath: resolve('out/main/mate-evidence-utility.js')
+      })
+    await f.storage.updateEngine({ ...f.profile, options: { Hash: 32, Threads: 2 } })
+    try {
+      const game = addMove(createGame('3k4/8/1K5R/4N3/8/8/8/8 w - - 15 95'), 'Kc6')
+      const review = await manager.review(
+        { id: 'two-threads', game, engineId: f.profile.id, depth: 14, rating: 1500 },
+        () => {}
+      )
+      assert.equal(review.mateEvidence?.status, 'unsupported')
+      assert.deepEqual(review.mateEvidence.backend.assets, [])
+      await f.storage.saveGame({ ...game, review })
+      const saved = (await f.storage.loadGame(game.id)).review
+      assert.deepEqual(saved?.mateEvidence, review.mateEvidence)
+    } finally {
+      manager.dispose()
+      fs.rmSync(f.directory, { recursive: true, force: true })
+    }
+  }
+)
+
 test('compiled utility resolves beside main in dev and in explicitly unpacked resources when packaged', () => {
   assert.equal(
     mateEvidenceUtilityPath(false, '/unused', '/app/out/main'),

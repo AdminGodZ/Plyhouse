@@ -174,6 +174,8 @@ The engines evaluate positions. **Plyhouse assigns move labels and estimates eac
 
 Stockfish searches at full strength and compares up to three candidate lines from the same position. If the played move is missing, Plyhouse searches that move separately at the depth the candidates reached. Scores are shown from White's perspective. The review uses player ratings from PGN when available and falls back to the rating in analysis settings.
 
+Up to six copies of the engine share the game, depending on your computer's processor and memory. The result is the same with one.
+
 - A single verification pass can revisit an unstable result, a close grading decision or a tactical sequence. Plyhouse checks material recoveries and whether a sacrifice can be accepted. An exchange it cannot finish evaluating within budget stays unresolved.
 - A provisional notice marks uncertain evidence. A separate check can run one more search for a reported mate. Its findings appear alongside the original grade without changing the score.
 - A forced move gets **Best** and full move accuracy. Opening recognition uses [Lichess opening and game data](THIRD_PARTY_NOTICES.md) to restore eligible **Book** labels after grading, leaving the search and accuracy unchanged.
@@ -300,7 +302,7 @@ npm run build      # static files in site/dist
 npm run test:e2e   # browser tests of the built site; needs: npx playwright install chromium
 ```
 
-Its grades and scores come from Plyhouse's own review. Refresh them from the repository's root after the review model or the bundled Stockfish changes; it takes about two minutes.
+Its grades and scores come from Plyhouse's own review. Refresh them from the repository's root after the review model or the bundled Stockfish changes; it takes under a minute.
 
 ```sh
 node --import tsx scripts/build-site-data.ts

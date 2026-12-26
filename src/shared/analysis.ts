@@ -78,6 +78,8 @@ function worsensMateDistance(before: EngineLine, after: EngineLine, side: Side):
     ? Math.abs(after.mate) + 1 > Math.abs(before.mate)
     : Math.abs(after.mate) < Math.abs(before.mate)
 }
+/** The parts of the move before that a grade takes into account. */
+export type PreviousMove = Pick<MoveReview, 'classification' | 'expectedPointsLoss'>
 export function classifyMove(
   game: GameDocument,
   node: GameNode,
@@ -85,7 +87,7 @@ export function classifyMove(
   after: EngineLine,
   alternatives: EngineLine[],
   rating: number,
-  previous?: MoveReview,
+  previous?: PreviousMove,
   sacrificeLine?: EngineLine
 ): MoveReview {
   const parent = game.nodes[node.parentId!]
