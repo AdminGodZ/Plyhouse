@@ -13,6 +13,8 @@
  *                          branch, updated on every run). Ignored for REGICIDE_SRC and ../Regicide,
  *                          which are built as they are and never modified.
  *   REGICIDE_TARGET_FLAGS  Compiler target flags, replacing the portable defaults below.
+ *   REGICIDE_ARCH          arm64 or x64, to build on one kind of Mac for the other (default: this
+ *                          computer's). The new engine is then not tried out, as it may not run here.
  *
  * Target: Regicide's CMake defaults to -march=native, which builds for the host CPU and can crash
  * with an illegal instruction on another machine. This script turns that off
@@ -32,7 +34,7 @@ import { join, resolve } from 'node:path'
 const root = resolve(__dirname, '..')
 const repository = 'https://github.com/AdminGodZ/Regicide.git'
 const platform = process.platform
-const arch = process.arch
+const arch = process.env.REGICIDE_ARCH || process.arch
 const executable = platform === 'win32' ? 'regicide.exe' : 'regicide'
 const cache = join(root, 'node_modules', '.cache', 'regicide')
 
@@ -146,4 +148,8 @@ writeFileSync(
     2
   ) + '\n'
 )
-console.log(`Regicide built: ${binary} (first move from the start: ${smokeTest(binary)})`)
+const proof =
+  arch === process.arch
+    ? `first move from the start: ${smokeTest(binary)}`
+    : `for ${arch}, not tried out on this ${process.arch} computer`
+console.log(`Regicide built: ${binary} (${proof})`)
