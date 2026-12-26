@@ -111,7 +111,7 @@ function PieceImage({
 }
 
 export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): React.JSX.Element {
-  const { boardStyle } = useBoardAppearance()
+  const { boardStyle, appColor } = useBoardAppearance()
   const {
     fen,
     orientation,
@@ -302,7 +302,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
         aria-label="Chess board"
         data-board-style={boardStyle.id}
         style={{
-          backgroundImage: `url("${boardImage(boardStyle.id)}")`,
+          backgroundImage: `url("${boardImage(boardStyle.id, appColor)}")`,
           backgroundSize: '100% 100%',
           display: 'grid',
           gridTemplateColumns: 'repeat(8, 1fr)',

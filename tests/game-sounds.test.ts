@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { renderBoardSound } from '../src/renderer/src/lib/board-impact'
+import { readFileSync } from 'node:fs'
+import { boardSound, type BoardSamples } from '../src/renderer/src/lib/board-impact'
 import {
   gameSoundCues,
   type SoundCue,
@@ -89,7 +90,75 @@ test('checkers counts each jump, including king circuits, and only crowns a man'
   ])
 })
 
-test('board sounds are short, distinct, non-silent and leave headroom for a fast reply', () => {
+// Each packaged take is a mono 16-bit PCM WAV. Inspect the real assets so an
+// accidental silent or damaged replacement fails before it ships.
+const RATE = 44100
+function readClip(name: string): Float32Array {
+  const wav = readFileSync(`src/renderer/src/assets/sounds/${name}.wav`)
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF')
+  assert.equal(wav.toString('ascii', 8, 16), 'WAVEfmt ')
+  assert.equal(wav.readUInt16LE(20), 1)
+  assert.equal(wav.readUInt16LE(22), 1)
+  assert.equal(wav.readUInt32LE(24), RATE)
+  assert.equal(wav.readUInt16LE(34), 16)
+  assert.equal(wav.toString('ascii', 36, 40), 'data')
+  assert.equal(wav.readUInt32LE(40), wav.byteLength - 44)
+  const pcm = new Float32Array((wav.length - 44) / 2)
+  for (let i = 0; i < pcm.length; i++) pcm[i] = wav.readInt16LE(44 + 2 * i) / 32768
+  return pcm
+}
+
+function loadSamples(material: string): BoardSamples {
+  const clip = (suffix: string): Float32Array => readClip(`${material}-${suffix}`)
+  return {
+    moves: [clip('1'), clip('2'), clip('3')],
+    capture: clip('capture'),
+    start: readClip('start'),
+    end: readClip('end')
+  }
+}
+
+test('both sets have three distinct landings and a separate capture', () => {
+  const wood = loadSamples('wood'),
+    disc = loadSamples('disc')
+  const all = [...wood.moves, ...disc.moves, wood.capture, disc.capture]
+  for (const [i, sample] of all.entries()) {
+    for (const other of all.slice(i + 1)) assert.notDeepEqual(sample, other)
+    const onset = sample.findIndex((v) => Math.abs(v) > 0.05)
+    assert.ok(onset >= 0 && onset < RATE * 0.012, 'Missing or delayed impact in a move or capture.')
+    assert.ok(sample.length < RATE * 0.33)
+    assert.ok(sample.slice(-RATE * 0.01).every((v) => Math.abs(v) < 0.01))
+  }
+})
+
+test('special moves vary consecutive landings and long jumps stay separated', () => {
+  // At 1 kHz a sample is a millisecond. Give each take a different polarity or
+  // amplitude so we can recognize it after the mixer applies its gain.
+  const samples: BoardSamples = {
+    moves: [Float32Array.of(1), Float32Array.of(-1), Float32Array.of(0.1)],
+    capture: Float32Array.of(1),
+    start: Float32Array.of(1),
+    end: Float32Array.of(1)
+  }
+  const moves: SoundCue[][] = [['move', 'check'], ['move', 'promote'], ['en-passant']]
+  for (const cues of moves) {
+    for (const variation of [0, 1, 2]) {
+      const hits = boardSound(samples, cues, variation, 1000).filter(Boolean)
+      const take = (x: number): number => (x < 0 ? 1 : x < 0.2 ? 2 : 0)
+      assert.equal(hits.length, 2)
+      assert.notEqual(take(hits[0]), take(hits[1]))
+    }
+  }
+  for (const count of [1, 2, 3, 8, 11]) {
+    const cues: SoundCue[] = ['capture', ...Array<SoundCue>(count).fill('jump')]
+    const mix = boardSound(samples, cues, 0, 1000)
+    const hits = Array.from(mix.keys()).filter((i) => mix[i] !== 0)
+    assert.equal(hits.length, 1 + Math.min(count, 3))
+    for (let i = 1; i < hits.length; i++) assert.ok(hits[i] - hits[i - 1] >= 70)
+  }
+})
+
+test('layered moves retain the initial impact and stay below clipping', () => {
   const cues: SoundCue[][] = [
     ['start'],
     ['move'],
@@ -97,19 +166,23 @@ test('board sounds are short, distinct, non-silent and leave headroom for a fast
     ['en-passant'],
     ['castle'],
     ['move', 'check'],
+    ['capture', 'check'],
+    ['castle', 'check'],
+    ['move', 'promote'],
     ['capture', 'promote', 'check'],
     ['capture', 'jump', 'jump', 'promote'],
+    ['capture', ...Array<SoundCue>(11).fill('jump'), 'promote', 'end'],
     ['end']
   ]
-  for (const rate of [44100, 48000, 96000]) {
-    for (const cue of cues) {
-      const chess = renderBoardSound('chess', cue, rate)
-      const checkers = renderBoardSound('checkers', cue, rate)
-      assert.notDeepEqual(chess, checkers)
-      for (const sound of [chess, checkers]) {
+  for (const material of ['wood', 'disc']) {
+    const samples = loadSamples(material)
+    for (const variation of [0, 1, 2]) {
+      assert.equal(boardSound(samples, ['move'], variation, RATE), samples.moves[variation])
+      for (const cue of cues) {
+        const sound = boardSound(samples, cue, variation, RATE)
         const peak = sound.reduce((max, value) => Math.max(max, Math.abs(value)), 0)
-        assert.ok(peak > 0.1 && peak < 0.5, String(peak))
-        assert.ok(sound.length < rate * 0.4)
+        assert.ok(peak > 0.1 && peak < 0.68, String(peak))
+        assert.ok(sound.length < RATE)
         assert.equal(Math.abs(sound[0]), 0)
         assert.equal(Math.abs(sound.at(-1)!), 0)
       }

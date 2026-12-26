@@ -1,136 +1,83 @@
-import type { GameKind } from '../../../shared/types'
 import type { SoundCue } from './game-sounds'
 
-interface Impact {
-  ms: number
-  edge: boolean
-  weight: number
-  pitch: number
+export interface BoardSamples {
+  moves: [Float32Array, Float32Array, Float32Array]
+  capture: Float32Array
+  start: Float32Array
+  end: Float32Array
 }
 
-/** Contact at the rim is brighter and shorter than the base settling on the board. */
-function impacts(cues: SoundCue[]): Impact[] {
-  const hits: Impact[] = []
-  let ms = 0
-  const tap = (delay: number, edge: boolean, weight: number, pitch: number): void => {
-    ms += delay
-    hits.push({ ms, edge, weight, pitch })
+/** Use the original landings for ordinary moves. A special move layers the
+ * same pieces, with enough space to hear the second piece or the next jump. */
+export function boardSound(
+  samples: BoardSamples,
+  cues: SoundCue[],
+  variation: number,
+  rate: number
+): Float32Array {
+  const { moves, capture } = samples
+  const first = moves[variation]
+  if (cues.length === 1 && cues[0] === 'move') return first
+  if (cues.length === 1 && cues[0] === 'capture') return capture
+  if (cues.length === 1 && cues[0] === 'start') return samples.start
+  if (cues.length === 1 && cues[0] === 'end') return samples.end
+
+  const layers: { clip: Float32Array; offset: number; gain: number }[] = []
+  let time = 0
+  const add = (clip: Float32Array, delay: number, gain: number): void => {
+    time += delay
+    layers.push({ clip, offset: Math.round((time * rate) / 1000), gain })
   }
-  const jumps = cues.filter((cue) => cue === 'jump').length
+  // Keep long captures legible by spacing up to three extra landings at least 70 ms apart.
+  const hops = Math.min(3, cues.filter((cue) => cue === 'jump').length)
+  let hop = 0
+  // Repeating the same recording within one move sounds like an echo.
+  let last = -1
+  const land = (take: number, delay: number, gain: number): void => {
+    last = take === last ? (take + 1) % moves.length : take
+    add(moves[last], delay, gain)
+  }
   for (const cue of cues) {
     switch (cue) {
       case 'start':
-        tap(0, true, 0.44, 0.94)
-        tap(47, false, 0.61, 1.1)
+        add(samples.start, 0, 1)
         break
       case 'move':
-        tap(0, false, 0.8, 1)
+        land(variation, 0, 1)
         break
       case 'capture':
-        tap(0, true, 0.94, 1.03)
-        tap(34, false, 1, 0.93)
+        add(capture, 0, 1)
+        time += 72
         break
       case 'en-passant':
-        tap(0, false, 0.96, 0.97)
-        tap(52, true, 0.82, 1.07)
-        break
-      case 'jump':
-        // Even a long king circuit should finish before the next engine move.
-        tap(Math.min(62, 146 / jumps), false, 0.84, hits.length % 2 ? 0.95 : 1.08)
+        land(variation, 0, 0.92)
+        land(1, 86, 0.63)
         break
       case 'castle':
-        tap(0, false, 0.96, 0.88)
-        tap(83, false, 0.8, 1.04)
+        land(0, 0, 1)
+        land(2, 126, 0.85)
+        break
+      case 'jump':
+        if (hop < hops) {
+          hop++
+          land((variation + hop) % moves.length, Math.min(85, 210 / hops), 0.82)
+        }
         break
       case 'promote':
-        tap(73, true, 0.8, 0.87)
-        tap(19, false, 0.52, 1.16)
+        land(2, 116, 0.86)
         break
       case 'check':
-        tap(82, true, 0.76, 1.26)
+        land(1, 104, 0.55)
         break
       case 'end':
-        tap(hits.length ? 110 : 0, false, 0.95, 0.76)
-        tap(28, true, 0.54, 0.75)
+        add(samples.end, layers.length ? 150 : 0, 1)
         break
     }
   }
-  return hits
-}
-
-// Inharmonic resonances of the board and piece. Each tuple gives Hz, decay in ms and weight.
-type Mode = [number, number, number]
-const board: Mode[] = [
-  [183, 19, 0.42],
-  [307, 15, -0.53],
-  [491, 12, 0.46],
-  [729, 9, 0.24]
-]
-const base: Mode[] = [
-  [926, 8, -0.37],
-  [1388, 5.5, 0.28],
-  [2123, 4, 0.21],
-  [3609, 2.3, -0.15]
-]
-const rim: Mode[] = [
-  [781, 10, 0.39],
-  [1539, 8, -0.52],
-  [2377, 6, 0.53],
-  [3323, 5, -0.26],
-  [4820, 3, 0.22]
-]
-
-/** Render a short mono sample once. A damped resonator needs only two previous samples,
- * keeping the expensive trigonometry out of the audio loop. */
-export function renderBoardSound(kind: GameKind, cues: SoundCue[], rate: number): Float32Array {
-  const hits = impacts(cues)
-  const samples = new Float32Array(Math.ceil(((hits.at(-1)!.ms + 120) * rate) / 1000))
-  const disc = kind === 'checkers'
-  for (const { ms, weight, pitch, edge } of hits) {
-    const start = Math.floor((ms * rate) / 1000)
-    const ring = (modes: Mode[], gain: number, tuning: number): void => {
-      for (const [hz, decay, amplitude] of modes) {
-        const angle = (2 * Math.PI * hz * tuning) / rate
-        const damping = Math.exp(-1000 / (rate * decay))
-        const a = 2 * damping * Math.cos(angle)
-        const b = damping * damping
-        let previous = 0
-        let current = Math.sin(angle) * amplitude * gain * weight
-        const end = Math.min(samples.length, start + Math.ceil(rate * decay * 0.007))
-        for (let i = start + 1; i < end; i++) {
-          samples[i] += current
-          const next = a * current - b * previous
-          previous = current
-          current = next
-        }
-      }
-    }
-    // Lighter discs excite less of the board and carry more high-frequency edge noise.
-    ring(board, (edge ? 0.34 : 1) * (disc ? 0.73 : 1), pitch)
-    ring(edge ? rim : base, disc ? 1.18 : 1, pitch * (disc ? 1.21 : 1))
-
-    // Short filtered grain at contact and a quieter rebound as the base settles.
-    let seed = 7297 + start
-    let grain = 0
-    let envelope = 1
-    const fall = Math.exp(-1 / (rate * (edge ? 0.0024 : 0.0037)))
-    const rebound = Math.round(rate * (edge ? 0.0028 : 0.0053))
-    for (let i = 1; i < rate * 0.03; i++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-      grain += (seed / 2147483648 - 1 - grain) * (edge ? 0.73 : 0.48)
-      samples[start + i] += grain * envelope * weight * (edge ? 1.12 : 0.76)
-      if (i === rebound) envelope += 0.27
-      envelope *= fall
-    }
-  }
-  // Very short early reflections soften the dry impact. Mix backwards so they don't feed back.
-  const near = Math.round(rate * 0.0087)
-  const far = Math.round(rate * 0.0173)
-  for (let i = samples.length - 1; i >= near; i--)
-    samples[i] += 0.11 * samples[i - near] - (i >= far ? 0.06 * samples[i - far] : 0)
-  // Leave headroom for quick replies. Fade the last few milliseconds to zero.
-  const fade = rate * 0.005
-  for (let i = 0; i < samples.length; i++)
-    samples[i] *= 0.21 * Math.min(1, (samples.length - 1 - i) / fade)
-  return samples
+  const output = new Float32Array(
+    Math.max(...layers.map(({ clip, offset }) => clip.length + offset))
+  )
+  for (const { clip, offset, gain } of layers)
+    for (let i = 0; i < clip.length; i++) output[offset + i] += gain * clip[i]
+  return output
 }

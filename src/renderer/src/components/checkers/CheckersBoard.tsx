@@ -38,7 +38,7 @@ export const CheckersBoard = memo(function CheckersBoard(
   props: CheckersBoardProps
 ): React.JSX.Element {
   const { fen, previousFen, lastMove, bestMove, orientation, disabled, onMove } = props
-  const { boardStyle } = useBoardAppearance()
+  const { boardStyle, appColor } = useBoardAppearance()
   const position = useMemo(() => parseFen(fen), [fen])
   const previous = useMemo(() => (previousFen ? parseFen(previousFen) : null), [previousFen])
   const legal = useMemo(() => GAMES.checkers.legalMoves(fen), [fen])
@@ -192,7 +192,7 @@ export const CheckersBoard = memo(function CheckersBoard(
         role="group"
         aria-label="Checkers board"
         className="ph-ck-grid"
-        style={{ backgroundImage: `url("${boardImage(boardStyle.id)}")` }}
+        style={{ backgroundImage: `url("${boardImage(boardStyle.id, appColor)}")` }}
       >
         {cells}
       </div>

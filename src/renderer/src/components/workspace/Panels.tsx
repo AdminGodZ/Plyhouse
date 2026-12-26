@@ -433,7 +433,7 @@ export function WorkspaceHeader({
             </div>
             <Button variant="ghost" onClick={() => showSettings('appearance')}>
               <Palette />
-              Board &amp; pieces
+              Customize
             </Button>
             <Button variant="ghost" onClick={() => showSettings('engines')}>
               <Settings2 />
