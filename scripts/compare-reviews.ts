@@ -172,7 +172,7 @@ async function main(): Promise<void> {
         replayProvenance = replay.provenance
         work = saved.work ?? null
       } else {
-        observer!.begin(requestedDepth, positions)
+        observer!.begin(requestedDepth)
         result = await manager.review(
           {
             id: `benchmark-${index}`,
@@ -182,7 +182,6 @@ async function main(): Promise<void> {
             rating: reference.rating
           },
           (progress) => {
-            observer!.completed(progress.completed)
             if (progress.completed % 20 === 0 || progress.completed === progress.total)
               console.error(
                 `${index + 1}/${references.length} ${reference.name}: ${progress.completed}/${progress.total}`

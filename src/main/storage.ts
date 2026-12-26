@@ -1,5 +1,5 @@
 import { validateStoredMateEvidence } from './review-mate-evidence'
-import { mkdir, readFile, writeFile, rename, unlink, readdir } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rename, unlink, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeFileSync, renameSync } from 'node:fs'
 import type {
@@ -36,6 +36,15 @@ interface State {
   /** Absent in settings saved before Regicide was bundled. */
   regicideOptions?: EngineProfile['options']
 }
+/** What a game file held when it was last read. A file changed since is read again. */
+interface IndexedGame {
+  modified: number
+  size: number
+  entry: LibraryEntry
+}
+/** Raise the version when LibraryEntry changes, so every game is read again. */
+const INDEX_VERSION = 1
+
 const bundledEngine: EngineProfile = {
   id: bundledEngines[0].id,
   name: bundledEngines[0].name,
@@ -98,19 +107,54 @@ export class Storage {
     } catch {
       /* First launch or damaged settings: recover studies independently. */
     }
+    this.entries = await this.readLibrary()
+  }
+  /** Lists the games without opening them all: only files the index does not know are read. */
+  private async readLibrary(): Promise<LibraryEntry[]> {
     const directory = join(this.directory, 'games')
     const files = (await readdir(directory)).filter((name) => name.endsWith('.json'))
+    const known = await this.readIndex()
+    const games = new Map<string, IndexedGame>()
+    const changed: { file: string; modified: number; size: number }[] = []
+    await Promise.all(
+      files.map(async (file) => {
+        const { mtimeMs: modified, size } = await stat(join(directory, file))
+        const game = known.get(file)
+        if (game?.modified === modified && game.size === size) games.set(file, game)
+        else changed.push({ file, modified, size })
+      })
+    )
     // Overlap reads, bounding the number of open files and study documents in memory.
     const batchSize = 4
-    for (let i = 0; i < files.length; i += batchSize) {
-      const results = await Promise.allSettled(
-        files
-          .slice(i, i + batchSize)
-          .map(async (file) => toLibraryEntry(await readGame(join(directory, file))))
+    for (let i = 0; i < changed.length; i += batchSize)
+      // Leave malformed files on disk for recovery.
+      await Promise.allSettled(
+        changed.slice(i, i + batchSize).map(async ({ file, modified, size }) => {
+          const entry = toLibraryEntry(await readGame(join(directory, file)))
+          games.set(file, { modified, size, entry })
+        })
       )
-      // Leave malformed files on disk for recovery and preserve directory order for ties.
-      for (const item of results) if (item.status === 'fulfilled') this.entries.push(item.value)
+    if (known.size !== games.size || changed.some(({ file }) => games.has(file)))
+      try {
+        const index = { version: INDEX_VERSION, games: Object.fromEntries(games) }
+        await this.atomic(this.indexPath, index)
+      } catch {
+        /* Without an index, the next start only takes longer. */
+      }
+    // Preserve directory order for ties.
+    return files.flatMap((file) => games.get(file)?.entry ?? [])
+  }
+  private get indexPath(): string {
+    return join(this.directory, 'index.json')
+  }
+  private async readIndex(): Promise<Map<string, IndexedGame>> {
+    try {
+      const index = JSON.parse(await readFile(this.indexPath, 'utf8'))
+      if (index.version === INDEX_VERSION) return new Map(Object.entries(index.games))
+    } catch {
+      /* First launch or damaged index: read every game. */
     }
+    return new Map()
   }
   private saveState(): Promise<void> {
     return this.atomic(join(this.directory, 'state.json'), this.state)
@@ -188,8 +232,10 @@ export class Storage {
       await this.atomic(join(this.directory, 'games', safeId(game.id) + '.json'), game)
       const entry = toLibraryEntry(game)
       this.entries = [entry, ...this.entries.filter((e) => e.id !== game.id)]
-      this.state.lastId = game.id
-      await this.saveState()
+      if (this.state.lastId !== game.id) {
+        this.state.lastId = game.id
+        await this.saveState()
+      }
       return entry
     })
   }

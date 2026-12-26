@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Storage } from '../src/main/storage'
@@ -93,6 +93,39 @@ test('settings from a build that bundled Cake move its users to Regicide', async
     assert.equal(data.preferences.checkersEngineId, 'regicide')
     assert.ok(!data.engines.some((engine) => engine.id === 'cake'))
     assert.deepEqual(storage.engine('regicide').options, { Threads: 2, Hash: 128 })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('startup reads only the games that changed since the last start', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'plyhouse-index-'))
+  const file = (id: string): string => join(directory, 'games', id + '.json')
+  const titles = async (): Promise<string[]> => {
+    const storage = new Storage(directory)
+    await storage.initialize()
+    return (await storage.bootstrap()).games.map((entry) => entry.title).sort()
+  }
+  try {
+    await mkdir(join(directory, 'games'), { recursive: true })
+    const [kept, edited, removed] = ['Kept', 'Edited', 'Removed'].map((title) =>
+      createGame(undefined, title)
+    )
+    for (const game of [kept, edited, removed]) await writeFile(file(game.id), JSON.stringify(game))
+    assert.deepEqual(await titles(), ['Edited', 'Kept', 'Removed'])
+
+    // Unreadable now, but with the size and time it had: nobody opened it if it is still listed.
+    const { size, atime, mtime } = await stat(file(kept.id))
+    await utimes(file(kept.id), atime, mtime)
+    await titles()
+    await writeFile(file(kept.id), ' '.repeat(size))
+    await utimes(file(kept.id), atime, mtime)
+    await writeFile(file(edited.id), JSON.stringify({ ...edited, title: 'Edited later' }))
+    await rm(file(removed.id))
+    assert.deepEqual(await titles(), ['Edited later', 'Kept'])
+
+    await writeFile(join(directory, 'index.json'), '{')
+    assert.deepEqual(await titles(), ['Edited later'])
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

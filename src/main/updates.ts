@@ -1,4 +1,4 @@
-import type { UpdateNotice } from '../shared/types'
+import type { UpdateCheck, UpdateNotice } from '../shared/types'
 
 /** The system's way to install updates by itself: the Windows installer or the AppImage updater. */
 export interface UpdateInstaller {
@@ -7,9 +7,6 @@ export interface UpdateInstaller {
   /** Installs the downloaded version and opens it. Only while the app quits. */
   installAndRestart(): void
 }
-
-export type UpdateCheck =
-  { state: 'current' } | { state: 'downloading' | 'ready' | 'available'; version: string }
 
 /** `1.2.0` and `v1.2.0` as numbers. Anything else, such as a beta, isn't offered as an update. */
 function parts(version: string): number[] | null {

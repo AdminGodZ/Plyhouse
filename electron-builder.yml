@@ -2,11 +2,13 @@ appId: app.plyhouse.desktop
 productName: Plyhouse
 directories:
   buildResources: build
+# Chromium's own texts. Plyhouse is in English, so it needs no other language.
+electronLanguages: en-US
+# Only `dependencies` from package.json are packaged. Everything else is built into out/.
 files:
   - out/**
   - resources/**
   - package.json
-  - '!node_modules/stockfish/**'
   # Regicide builds ship once, as extraResources below, not inside the app archive.
   - '!resources/engines/**'
 asarUnpack:
@@ -21,6 +23,9 @@ extraResources:
       - stockfish-19-single.wasm
       - stockfish-19-lite-single.js
       - stockfish-19-lite-single.wasm
+  # Starts Stockfish with less memory; the app looks for it next to the engines.
+  - from: out/main/engine-loader.js
+    to: engine/loader.js
   - from: node_modules/stockfish/Copying.txt
     to: engine/Copying.txt
   - from: THIRD_PARTY_NOTICES.md
@@ -71,6 +76,7 @@ appImage:
 deb:
   artifactName: ${name}-linux-${arch}.${ext}
 npmRebuild: false
+afterAllArtifactBuild: scripts/compress-dmg.mjs
 # Where installed copies look for updates. The release workflow uploads the files itself.
 publish:
   provider: github

@@ -200,31 +200,29 @@ async function selfUpdate(installed: Installed): Promise<void> {
 
 async function offersDownload(file: string): Promise<void> {
   const page = await open(resolve(executable))
-  // Answers for GitHub, the message box and the browser.
-  await app!.evaluate(({ dialog, net, shell }, version) => {
+  // Answers for GitHub and the browser.
+  await app!.evaluate(({ net, shell }, version) => {
     const seen: string[] = []
     Object.assign(globalThis, { seen })
     net.fetch = async () => new Response(JSON.stringify({ tag_name: `v${version}` }))
-    dialog.showMessageBox = (async (...args: unknown[]) => {
-      seen.push((args.at(-1) as { message: string }).message)
-      return { response: 1, checkboxChecked: false }
-    }) as typeof dialog.showMessageBox
     shell.openExternal = async (url) => void seen.push(url)
   }, VERSION)
   await app!.evaluate(({ Menu }) => {
     const items = Menu.getApplicationMenu()!.items.flatMap((menu) => menu.submenu?.items ?? [])
     items.find((item) => item.label.startsWith('Check for updates'))!.click()
   })
-  const message = page.getByRole('status').filter({ hasText: `Plyhouse ${VERSION} is available.` })
-  await message.waitFor({ timeout: MINUTE })
-  await message.getByRole('button', { name: 'Download' }).click()
-  await message.getByText('After the download').waitFor()
+  const offer = page.getByRole('status').filter({ hasText: `Plyhouse ${VERSION} is available.` })
+  const about = page.getByRole('dialog', { name: 'Plyhouse', exact: true })
+  await about.getByRole('status').getByText(`Plyhouse ${VERSION} is available.`).waitFor()
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'about-update.png') })
+  // Home says the same once About Plyhouse is closed.
+  await about.getByRole('button', { name: 'Close' }).click()
+  await about.waitFor({ state: 'hidden' })
+  await offer.getByRole('button', { name: 'Download' }).click()
+  await offer.getByText('After the download').waitFor()
   if (screenshots) await page.screenshot({ path: join(screenshots, 'update.png') })
   const seen = await app!.evaluate(() => (globalThis as unknown as { seen: string[] }).seen)
-  assert.deepEqual(seen, [
-    `Plyhouse ${VERSION} is available`,
-    `https://github.com/AdminGodZ/Plyhouse/releases/latest/download/${file}`
-  ])
+  assert.deepEqual(seen, [`https://github.com/AdminGodZ/Plyhouse/releases/latest/download/${file}`])
   assert.ok(existsSync(join(downloads, file)), `The release has no ${file}.`)
   await app!.close()
   console.log(`Offers ${file}`)

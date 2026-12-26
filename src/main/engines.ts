@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { Chess } from 'chess.js'
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { UciEngine } from './uci'
 import { RegicideEngine, REGICIDE_OPTIONS, regicideDatabaseFolder } from './regicide'
 import { annotateFinalBookMoves } from './annotate-final-book'
-import { projectPlayedAfter } from '../shared/played-root-projection'
-import { MateEvidenceController } from './mate-evidence-controller'
+import { reviewEngineCount, reviewMoves, reviewStretches } from './chess-review'
+import { MateEvidenceController, confirmationSupported } from './mate-evidence-controller'
 import { snapshotBackend, profileHash, type EvidenceSnapshot } from './mate-evidence-assets'
 import { createMateEvidence } from './review-mate-evidence'
 import {
@@ -28,15 +27,7 @@ import {
   checkersResultLine,
   classifyCheckersMove
 } from '../shared/checkers-review'
-import {
-  ANALYSIS_MODEL_VERSION,
-  averageAccuracy,
-  classifyMove,
-  expectedPoints,
-  sideScore
-} from '../shared/analysis'
-import { sacrificeEvidence } from '../shared/tactics'
-import { reviewVerificationReasons, unresolvedSearchReasons } from '../shared/review-search'
+import { ANALYSIS_MODEL_VERSION, averageAccuracy } from '../shared/analysis'
 import { assertEnginePlays, validateGame, validateSearch, safeId } from '../shared/validation'
 import type { Storage } from './storage'
 import type {
@@ -47,7 +38,6 @@ import type {
   EngineUpdate,
   ReviewProgress,
   ReviewReport,
-  MoveReview,
   ReviewRequest,
   SearchRequest,
   SearchResult
@@ -60,6 +50,8 @@ export function defaultRegicidePath(): string {
 
 interface EngineChannel {
   engine: UciEngine | RegicideEngine
+  /** The other engines sharing a chess review. */
+  helpers?: UciEngine[]
   reusableId?: string
   idle?: NodeJS.Timeout
 }
@@ -75,7 +67,9 @@ export class EngineManager {
     private storage: Storage,
     private bundledPath: string,
     private evidenceOptions?: { utilityPath: string; runtime?: string },
-    private regicidePath = defaultRegicidePath()
+    private regicidePath = defaultRegicidePath(),
+    /** How many engines share a chess review. */
+    private reviewEngines = reviewEngineCount
   ) {}
   /** Why an engine cannot run here, or undefined. Only the bundled checkers engine can be missing. */
   availability(profile: EngineProfile): string | undefined {
@@ -97,6 +91,7 @@ export class EngineManager {
     const current = this.channels.get(channel)
     clearTimeout(current?.idle)
     current?.engine.dispose()
+    for (const helper of current?.helpers ?? []) helper.dispose()
     this.channels.delete(channel)
     if (channel === 'review') {
       this.reviewAbort?.abort()
@@ -248,24 +243,24 @@ export class EngineManager {
     const reviewAbort = new AbortController()
     this.reviewAbort = reviewAbort
     this.reviewId = value.id
-    let snapshot: EvidenceSnapshot | undefined
-    if (this.evidenceOptions) {
-      try {
-        snapshot = await snapshotBackend(
-          profile,
-          bundledEnginePath(this.bundledPath, profile),
-          this.evidenceOptions.runtime || process.execPath,
-          this.evidenceOptions.utilityPath,
-          reviewAbort.signal
-        )
-      } catch {
-        /* Primary review can proceed; unavailable immutable assets explicitly skip confirmation. */
-      }
-      if (this.reviewToken !== token) throw new Error('Review cancelled')
-    }
-    const engine = new UciEngine(profile, bundledEnginePath(this.bundledPath, profile))
-    this.channels.set('review', { engine })
-    this.reviewId = value.id
+    const enginePath = bundledEnginePath(this.bundledPath, profile)
+    const engine = new UciEngine(profile, enginePath)
+    const channel: EngineChannel = { engine }
+    this.channels.set('review', channel)
+    // Reads every file of the engine, while the engine itself starts.
+    const snapshotting: Promise<EvidenceSnapshot | undefined> =
+      this.evidenceOptions && confirmationSupported(profile)
+        ? snapshotBackend(
+            profile,
+            enginePath,
+            this.evidenceOptions.runtime || process.execPath,
+            this.evidenceOptions.utilityPath,
+            reviewAbort.signal
+          ).catch(
+            // Primary review can proceed; unavailable immutable assets explicitly skip confirmation.
+            () => undefined
+          )
+        : Promise.resolve(undefined)
     const report: ReviewReport = {
       whiteRating:
         Number(game.headers.WhiteElo) >= 400
@@ -285,13 +280,8 @@ export class EngineManager {
       whiteAccuracy: null,
       blackAccuracy: null
     }
-    let primaryComplete = false
     const check = (): void => {
-      if (
-        this.reviewToken !== token ||
-        this.reviewId !== value.id ||
-        (!primaryComplete && engine.isClosed())
-      )
+      if (this.reviewToken !== token || this.reviewId !== value.id)
         throw new Error('Review cancelled')
     }
     try {
@@ -302,203 +292,34 @@ export class EngineManager {
       if (!profile.bundled && nativeReviewBackend(profile, identity) !== 'native-stockfish')
         throw new Error('Native review requires Stockfish 19 with MultiPV and WDL support.')
       report.engineName = engineDisplayName(profile, identity.name)
-      const historyMoves: string[] = []
-      // Every evaluation (including verification and acceptance searches) is awaited inside
-      // its ply. The cursor never escapes into a report or a progress event, so we can advance
-      // it once per ply without discarding the repetition history.
-      const positionAfter = new Chess(game.nodes[game.rootId].fen)
-      let drawn = positionAfter.isDraw()
+      const snapshot = await snapshotting
+      check()
+      const stretches = reviewStretches(game, nodes)
+      const helpers = Array.from(
+        { length: Math.min(this.reviewEngines(profile), stretches.length) - 1 },
+        () => new UciEngine(profile, enginePath)
+      )
+      channel.helpers = helpers
       emit({ id: value.id, completed: 0, total: nodes.length })
-      for (const node of nodes) {
-        check()
-        const parent = game.nodes[node.parentId!]
-        const wasDrawn = drawn
-        positionAfter.move(node.san)
-        drawn = positionAfter.isDraw()
-        const knownDrawContinuation = wasDrawn && drawn
-        const request: SearchRequest = {
-          id: randomUUID(),
+      report.moves = await reviewMoves(
+        {
+          game,
+          nodes,
           engineId: profile.id,
-          channel: 'review',
-          fen: parent.fen,
           depth: value.depth,
-          multiPV: 3,
-          history: { initialFen: game.nodes[game.rootId].fen, moves: [...historyMoves] }
-        }
-        const acceptanceLines = new Map<number, EngineLine>()
-        let unrestricted: SearchResult | null = null
-        let forcedPlayedResult: SearchResult | null = null
-        let playedOutsideCandidates = false
-        let rankContradiction = false
-        const evaluate = async (depth: number): Promise<MoveReview> => {
-          forcedPlayedResult = null
-          const candidate = await engine.search({ ...request, depth }, profile, () => {})
-          check()
-          unrestricted = candidate
-          playedOutsideCandidates = false
-          rankContradiction = false
-          report.engineName = engineDisplayName(profile, candidate.engineName)
-          if (!candidate.lines[0])
-            throw new Error('Engine returned no evaluation for this position.')
-          let played = candidate.lines.find((line) => line.pv[0] === node.uci)
-          // Moves imported after an already adjudicated draw cannot change
-          // its result, even if the engine stops at a shallow root iteration.
-          if (!played && knownDrawContinuation) played = { ...candidate.lines[0], pv: [node.uci] }
-          if (!played) {
-            playedOutsideCandidates = true
-            const forced = await engine.search(
-              {
-                ...request,
-                depth: candidate.lines[0].depth,
-                id: randomUUID(),
-                multiPV: 1,
-                searchMoves: [node.uci]
-              },
-              profile,
-              () => {}
-            )
-            check()
-            forcedPlayedResult = forced
-            played = forced.lines[0]
-            const movingSide = parent.fen.split(' ')[1] as 'w' | 'b'
-            rankContradiction =
-              !!played &&
-              sideScore(played, movingSide) > sideScore(candidate.lines[0], movingSide) + 10
-          }
-          const before = knownDrawContinuation
-            ? {
-                ...candidate.lines[0],
-                cp: 0,
-                mate: null,
-                wdl: [0, 1000, 0] as [number, number, number]
-              }
-            : candidate.lines[0]
-          if (!before) throw new Error('Engine returned no evaluation for this position.')
-          if (!played) throw new Error('Engine could not evaluate the played move.')
-          const side = parent.fen.split(' ')[1] as 'w' | 'b'
-          const after = projectPlayedAfter(played, side, positionAfter)
-          const rating =
-            parent.fen.split(' ')[1] === 'w' ? report.whiteRating! : report.blackRating!
-          const previous = report.moves.at(-1)
-          const preliminary = classifyMove(
-            game,
-            node,
-            before,
-            after,
-            candidate.lines,
-            rating,
-            previous
-          )
-          const actual = expectedPoints(sideScore(after, side), rating)
-          const second = candidate.lines.find((line) => line.pv[0] !== node.uci)
-          const secondPoints = expectedPoints(sideScore(second ?? before, side), rating)
-          const soundBoundary = rating < 1200 ? 0.4 : 0.45
-          if (
-            preliminary.classification === 'book' ||
-            preliminary.expectedPointsLoss >= 0.02 ||
-            actual < soundBoundary ||
-            secondPoints >= 0.9 ||
-            positionAfter.isGameOver() ||
-            new Chess(parent.fen).moves().length === 1
-          )
-            return preliminary
-          const offer = sacrificeEvidence(parent.fen, node.fen, node.uci)
-          if (!offer) return preliminary
-          const captures = positionAfter
-            .moves({ verbose: true })
-            .filter((move) => move.to === offer.square && move.captured)
-            .map((move) => move.from + move.to + (move.promotion || ''))
-          if (!captures.length) return preliminary
-          // The accepting reply is searched from the resulting position. Keep
-          // the same total horizon and retain the complete repetition history.
-          const acceptanceDepth = Math.max(1, before.depth - 1)
-          let sacrificeLine = acceptanceLines.get(acceptanceDepth)
-          if (!sacrificeLine) {
-            const accepting = await engine.search(
-              {
-                ...request,
-                id: randomUUID(),
-                fen: node.fen,
-                depth: acceptanceDepth,
-                multiPV: 1,
-                searchMoves: captures,
-                history: {
-                  initialFen: game.nodes[game.rootId].fen,
-                  moves: [...historyMoves, node.uci]
-                }
-              },
-              profile,
-              () => {}
-            )
-            check()
-            sacrificeLine = accepting.lines[0]
-            if (!sacrificeLine)
-              throw new Error('Engine could not evaluate the sacrifice acceptance.')
-            acceptanceLines.set(acceptanceDepth, sacrificeLine)
-          }
-          return classifyMove(
-            game,
-            node,
-            before,
-            after,
-            candidate.lines,
-            rating,
-            previous,
-            sacrificeLine
-          )
-        }
-        let review = await evaluate(value.depth)
-        const initialDepth = Math.min(review.before.depth, review.after.depth)
-        const reasons = knownDrawContinuation
-          ? []
-          : reviewVerificationReasons(
-              parent.fen,
-              node.uci,
-              review,
-              unrestricted!,
-              value.depth,
-              playedOutsideCandidates
-            )
-        // Book exemptions cover ordinary opening preference changes, not an
-        // omitted root overtaking every candidate in the restricted search.
-        if (rankContradiction) {
-          for (const reason of ['root-instability', 'played-outside-candidates'] as const)
-            if (!reasons.includes(reason)) reasons.push(reason)
-        }
-        // The reranking safeguard shares the one verification budget with
-        // boundary, tactic and stability checks instead of stacking searches.
-        const rerankOnly =
-          rankContradiction &&
-          reasons.every((reason) =>
-            ['root-instability', 'played-outside-candidates'].includes(reason)
-          )
-        const verifiedDepth = reasons.length
-          ? Math.min(30, value.depth + (rerankOnly ? 2 : 3))
-          : value.depth
-        if (verifiedDepth > value.depth) review = await evaluate(verifiedDepth)
-        const remainingReasons = knownDrawContinuation
-          ? []
-          : unresolvedSearchReasons(parent.fen, review, unrestricted!, verifiedDepth, {
-              move: node.uci,
-              forcedResult: forcedPlayedResult,
-              outcomeKnown: positionAfter.isGameOver()
-            })
-        review.verification = {
-          initialDepth,
-          finalDepth: Math.min(review.before.depth, review.after.depth),
-          reasons,
-          unresolved: remainingReasons.length > 0,
-          remainingReasons
-        }
-        report.moves.push(review)
-        historyMoves.push(node.uci)
-        emit({ id: value.id, completed: report.moves.length, total: nodes.length, move: review })
-      }
+          ratings: { w: report.whiteRating!, b: report.blackRating! }
+        },
+        profile,
+        [engine, ...helpers],
+        stretches,
+        check,
+        (move, completed) => emit({ id: value.id, completed, total: nodes.length, move })
+      )
       report.whiteAccuracy = averageAccuracy(report.moves, game, 'w')
       report.blackAccuracy = averageAccuracy(report.moves, game, 'b')
       report.completedAt = new Date().toISOString()
-      primaryComplete = true
       engine.dispose()
+      for (const helper of helpers) helper.dispose()
       // Final labels cannot feed primary scheduling/grading. Bind sidecars only afterward.
       const finalReport = annotateFinalBookMoves(game, report)
       if (this.evidenceOptions) {
@@ -537,13 +358,15 @@ export class EngineManager {
       }
       return finalReport
     } finally {
-      if (this.channels.get('review')?.engine === engine) {
+      reviewAbort.abort()
+      if (this.channels.get('review') === channel) {
         this.channels.delete('review')
         this.reviewId = null
         this.reviewToken = null
         this.reviewAbort = null
       }
       engine.dispose()
+      for (const helper of channel.helpers ?? []) helper.dispose()
     }
   }
   /**
@@ -651,9 +474,9 @@ export class EngineManager {
       controller.dispose()
       if (!controller.hasRetainedCleanup) this.ownedConfirmations.delete(controller)
     }
-    for (const { engine, idle } of this.channels.values()) {
+    for (const { engine, helpers = [], idle } of this.channels.values()) {
       clearTimeout(idle)
-      engine.hardTerminate()
+      for (const running of [engine, ...helpers]) running.hardTerminate()
     }
     this.channels.clear()
     this.reviewId = null

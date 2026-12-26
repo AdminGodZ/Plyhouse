@@ -10,6 +10,7 @@ import { importPgn, mainline, pathTo } from '../../../../shared/game'
 import { GAMES, engineIdFor, enginePlays, gameKind, numberedMove } from '../../../../shared/games'
 import type { GameDocument, GameKind, LibraryEntry, UpdateNotice } from '../../../../shared/types'
 import type { PlaySettings, PlyhouseController } from '@/lib/controller-types'
+import { formatDate } from '@/lib/utils'
 import type { DialogKey } from './Dialogs'
 import { AppearanceSelect, SoundButton } from './Panels'
 import { UpdateMessage } from './UpdateMessage'
@@ -21,6 +22,7 @@ import {
   ChevronRight,
   FolderOpen,
   Grid2x2,
+  Info,
   Library,
   Palette,
   Pause,
@@ -37,6 +39,7 @@ interface HomePageProps {
   onKindChange: (kind: GameKind) => void
   onPlay: (opponent: PlaySettings['opponent']) => void
   onDialogChange: (key: DialogKey) => void
+  onAbout: () => void
   update: UpdateNotice | null
   onUpdateClose: () => void
 }
@@ -55,13 +58,6 @@ let classic: GameDocument | undefined
 const classicGame = (): GameDocument =>
   (classic ??= { ...importPgn(CLASSIC_PGN), title: 'The Opera Game' })
 const noop = (): void => {}
-
-const fmtDate = (s: string): string => {
-  const d = new Date(s)
-  return Number.isNaN(d.getTime())
-    ? s
-    : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-}
 
 function CheckersIcon({ className }: { className?: string }): React.JSX.Element {
   return (
@@ -245,6 +241,7 @@ export default function HomePage({
   onKindChange,
   onDialogChange,
   onPlay,
+  onAbout,
   update,
   onUpdateClose
 }: HomePageProps): React.JSX.Element {
@@ -310,12 +307,22 @@ export default function HomePage({
           <Button
             variant="ghost"
             aria-label="Customize"
+            title="Customize"
             onClick={() => onDialogChange('appearance')}
           >
-            <Palette /> Customize
+            <Palette /> <span className="max-[1120px]:hidden">Customize</span>
           </Button>
           <SoundButton c={c} />
           <AppearanceSelect c={c} />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="About Plyhouse"
+            title="About Plyhouse"
+            onClick={onAbout}
+          >
+            <Info />
+          </Button>
         </div>
       </header>
       {update && <UpdateMessage key={update.version} notice={update} onClose={onUpdateClose} />}
@@ -432,7 +439,7 @@ export default function HomePage({
                           </span>
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {fmtDate(entry.updatedAt)}
+                          {formatDate(entry.updatedAt)}
                         </span>
                       </button>
                     </li>

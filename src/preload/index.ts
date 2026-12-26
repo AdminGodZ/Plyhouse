@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { PlyhouseAPI, EngineUpdate, ReviewProgress, UpdateNotice } from '../shared/types'
 
+// Asked for before the page starts, so Home doesn't have to wait for the library.
+const library: ReturnType<PlyhouseAPI['bootstrap']> = ipcRenderer.invoke('plyhouse:bootstrap')
+library.catch(() => {})
+
 const api: PlyhouseAPI = {
   platform: process.platform,
   checkpointGame: (game) => {
@@ -19,7 +23,7 @@ const api: PlyhouseAPI = {
       ipcRenderer.removeListener('plyhouse:request-close', listener)
     }
   },
-  bootstrap: () => ipcRenderer.invoke('plyhouse:bootstrap'),
+  bootstrap: () => library,
   saveGame: (game) => ipcRenderer.invoke('plyhouse:save-game', game),
   loadGame: (id) => ipcRenderer.invoke('plyhouse:load-game', id),
   deleteGame: (id) => ipcRenderer.invoke('plyhouse:delete-game', id),
@@ -52,6 +56,16 @@ const api: PlyhouseAPI = {
       ipcRenderer.removeListener('plyhouse:review-progress', listener)
     }
   },
+  about: () => ipcRenderer.invoke('plyhouse:about'),
+  onShowAbout: (callback) => {
+    const listener = (): void => callback()
+    ipcRenderer.on('plyhouse:show-about', listener)
+    return () => {
+      ipcRenderer.removeListener('plyhouse:show-about', listener)
+    }
+  },
+  openLibraryFolder: () => ipcRenderer.invoke('plyhouse:open-library-folder'),
+  checkForUpdates: () => ipcRenderer.invoke('plyhouse:check-for-updates'),
   updateNotice: () => ipcRenderer.invoke('plyhouse:update-notice'),
   getUpdate: () => ipcRenderer.invoke('plyhouse:get-update'),
   onUpdateNotice: (callback) => {

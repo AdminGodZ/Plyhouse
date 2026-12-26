@@ -17,6 +17,7 @@ import { Storage } from './storage'
 import { EngineManager } from './engines'
 import { mateEvidenceUtilityPath } from './mate-evidence-paths'
 import { migrateUserData } from './migrate-user-data'
+import { aboutInfo } from './about'
 import { installMenu } from './menu'
 import { Updates, downloadUrl } from './updates'
 import { latestVersion, packageKind, updateInstaller } from './update-installer'
@@ -74,7 +75,7 @@ function isTrustedSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   )
 }
 
-function installIPC(initialized: Promise<void>): void {
+function installIPC(initialized: Promise<void>, regicidePath: string): void {
   ipcMain.on('plyhouse:checkpoint', (event, game: GameDocument) => {
     try {
       if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.')
@@ -235,6 +236,12 @@ function installIPC(initialized: Promise<void>): void {
     )
   )
   handle('cancel-review', (id: string) => engines.cancelReview(id))
+  handle('about', () => aboutInfo(regicidePath))
+  handle('open-library-folder', async () => {
+    const error = await shell.openPath(join(app.getPath('userData'), 'library'))
+    if (error) throw new Error(error)
+  })
+  handle('check-for-updates', () => updates.check())
   handle('update-notice', () => updates.notice)
   handle('get-update', getUpdate)
 }
@@ -248,51 +255,15 @@ async function getUpdate(): Promise<void> {
   } else await shell.openExternal(downloadUrl(packageKind()))
 }
 
-/** "Check for updates" in the menu always answers, unlike the quiet checks. */
-async function checkForUpdates(): Promise<void> {
-  const show = async (message: string, detail: string, action?: string): Promise<void> => {
-    const options = {
-      message,
-      detail,
-      buttons: action ? [action, 'Later'] : ['OK'],
-      defaultId: 0,
-      cancelId: action ? 1 : 0,
-      noLink: true
-    }
-    const { response } = mainWindow
-      ? await dialog.showMessageBox(mainWindow, options)
-      : await dialog.showMessageBox(options)
-    if (action && response === 0) await getUpdate()
-  }
-  try {
-    const result = await updates.check()
-    if (result.state === 'current')
-      await show('Plyhouse is up to date', `You have version ${app.getVersion()}, the newest one.`)
-    else if (result.state === 'downloading')
-      await show(
-        `Plyhouse ${result.version} is downloading`,
-        'It installs by itself when you quit Plyhouse.'
-      )
-    else if (result.state === 'ready')
-      await show(
-        `Plyhouse ${result.version} is ready`,
-        'Restart now, or it installs when you quit Plyhouse.',
-        'Restart now'
-      )
-    else
-      await show(
-        `Plyhouse ${result.version} is available`,
-        `You have version ${app.getVersion()}.`,
-        'Download'
-      )
-  } catch {
-    await show(
-      'Plyhouse could not check for updates',
-      'Check your internet connection and try again.'
-    )
-  }
+/** For the menu. About Plyhouse also looks for updates, so it answers "Check for updates" as well. */
+function showAbout(): void {
+  if (!mainWindow) return createWindow(true)
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.webContents.send('plyhouse:show-about')
 }
-function createWindow(): void {
+
+function createWindow(about = false): void {
   closeAuthorized = false
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -311,7 +282,9 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // Everywhere but on macOS, Chromium would download a dictionary from Google for it.
+      spellcheck: process.platform === 'darwin'
     }
   })
   mainWindow.once('ready-to-show', () => mainWindow?.show())
@@ -342,9 +315,11 @@ function createWindow(): void {
         : url === pathToFileURL(join(__dirname, '../renderer/index.html')).href
     if (!allowed) event.preventDefault()
   })
+  // The page opens About Plyhouse itself when its address says so.
+  const hash = about ? 'about' : ''
   if (is.dev && process.env.ELECTRON_RENDERER_URL)
-    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    void mainWindow.loadURL(`${process.env.ELECTRON_RENDERER_URL}#${hash}`)
+  else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash })
 }
 app
   .whenReady()
@@ -379,8 +354,8 @@ app
       },
       regicidePath
     )
-    installIPC(initialized)
-    installMenu(() => void checkForUpdates())
+    installIPC(initialized, regicidePath)
+    installMenu(showAbout)
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
     createWindow()
     await initialized

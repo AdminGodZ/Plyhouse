@@ -70,7 +70,7 @@ When you're online, Plyhouse asks GitHub for a newer version, shortly after it o
 - **Windows and the Linux AppImage** download it in the background and install it when you quit. **Restart now** on Home does it right away.
 - **macOS and the Debian package** show a message on Home with the download. macOS only lets apps with a paid certificate update themselves. After an update, allow the app once more as on the first start.
 
-**Check for updates…** is in the **Plyhouse** menu on macOS and in the **Help** menu elsewhere (press `Alt` to see it). Your games and settings stay.
+The info button at the top right of Home opens **About Plyhouse**, which shows your version and looks for a newer one right away. Your games and settings stay.
 
 ## At the board
 
@@ -173,6 +173,8 @@ The engines evaluate positions. **Plyhouse assigns move labels and estimates eac
 <summary><strong>How chess moves are graded</strong></summary>
 
 Stockfish searches at full strength and compares up to three candidate lines from the same position. If the played move is missing, Plyhouse searches that move separately at the depth the candidates reached. Scores are shown from White's perspective. The review uses player ratings from PGN when available and falls back to the rating in analysis settings.
+
+Up to six copies of the engine share the game, depending on your computer's processor and memory. The result is the same with one.
 
 - A single verification pass can revisit an unstable result, a close grading decision or a tactical sequence. Plyhouse checks material recoveries and whether a sacrifice can be accepted. An exchange it cannot finish evaluating within budget stays unresolved.
 - A provisional notice marks uncertain evidence. A separate check can run one more search for a reported mate. Its findings appear alongside the original grade without changing the score.
@@ -300,7 +302,7 @@ npm run build      # static files in site/dist
 npm run test:e2e   # browser tests of the built site; needs: npx playwright install chromium
 ```
 
-Its grades and scores come from Plyhouse's own review. Refresh them from the repository's root after the review model or the bundled Stockfish changes; it takes about two minutes.
+Its grades and scores come from Plyhouse's own review. Refresh them from the repository's root after the review model or the bundled Stockfish changes; it takes under a minute.
 
 ```sh
 node --import tsx scripts/build-site-data.ts

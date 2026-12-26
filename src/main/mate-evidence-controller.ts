@@ -28,6 +28,10 @@ export interface ControllerOptions {
   blockedReason?: string
   onLease?: (pid: number | null) => void
 }
+/** Whether this computer and engine can confirm a checkmate after the review. */
+export function confirmationSupported(profile: EngineProfile): boolean {
+  return process.platform !== 'win32' && Number(profile.options.Threads) === 1
+}
 export class MateEvidenceController {
   private ownedGroups = new Set<OwnedProcessGroup>()
   private used = false
@@ -122,7 +126,7 @@ export class MateEvidenceController {
           wallMs: performance.now() - start
         }
       )
-    if (process.platform === 'win32' || Number(profile.options.Threads) !== 1)
+    if (!confirmationSupported(profile))
       return wrap(
         {
           status: 'skipped-unsupported',

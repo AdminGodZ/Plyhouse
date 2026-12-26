@@ -20,6 +20,7 @@ import {
   CircleHelp,
   FilePlus2,
   FolderOpen,
+  Info,
   Palette,
   RotateCw,
   Settings2,
@@ -280,10 +281,12 @@ export type WorkspaceAction =
 export function WorkspaceHeader({
   c,
   onDialogChange,
+  onAbout,
   onAction
 }: {
   c: PlyhouseController
   onDialogChange: (key: DialogKey) => void
+  onAbout: () => void
   onAction: (action: WorkspaceAction) => void
 }): React.JSX.Element {
   const hasEngine = c.engines.some(
@@ -438,6 +441,16 @@ export function WorkspaceHeader({
             <Button variant="ghost" onClick={() => showSettings('engines')}>
               <Settings2 />
               Engine settings
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setMenu(null)
+                onAbout()
+              }}
+            >
+              <Info />
+              About Plyhouse
             </Button>
           </PopoverContent>
         </Popover>

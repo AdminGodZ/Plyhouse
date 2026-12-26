@@ -6,6 +6,7 @@ import type { EngineLine, EngineProfile, SearchRequest, SearchResult } from '../
 
 const sourceFiles = [
   'src/main/engines.ts',
+  'src/main/chess-review.ts',
   'src/main/annotate-final-book.ts',
   'src/main/uci.ts',
   'src/main/bundled-engines.ts',
@@ -100,31 +101,33 @@ export interface ReviewWorkSummary {
 }
 
 export function observeReviewSearchWork(): {
-  begin(depth: number, positions: ReadonlyArray<{ beforeFen: string }>): void
-  completed(plies: number): void
+  begin(depth: number): void
   finish(): ReviewWorkSummary
   dispose(): void
 } {
   const original = UciEngine.prototype.search
   let searches: ReviewSearchWork[] = []
-  let completed = 0
   let baseDepth = 0
-  let positions: ReadonlyArray<{ beforeFen: string }> = []
+  // Several engines share a review. Each grades one move at a time, starting with its candidates.
+  const plies = new WeakMap<UciEngine, number>()
   UciEngine.prototype.search = async function (
     this: UciEngine,
     request: SearchRequest,
     profile: EngineProfile,
-    update: (line: EngineLine) => void
+    update: (line: EngineLine) => void,
+    options?: { current?: () => boolean; newGame?: boolean }
   ): Promise<SearchResult> {
-    const result = await original.call(this, request, profile, update)
+    const historyPlies = request.history?.moves.length ?? 0
+    if (request.multiPV > 1) plies.set(this, historyPlies + 1)
+    const ply = plies.get(this) ?? historyPlies + 1
+    const result = await original.call(this, request, profile, update, options)
     if (
       !Number.isSafeInteger(result.searchedNodes) ||
       result.searchedNodes! < 0 ||
       !Number.isFinite(result.elapsedMs)
     )
       throw new Error('Benchmark requires actual reported search work and timing.')
-    const ply = completed + 1
-    const acceptance = !!positions[ply - 1] && request.fen !== positions[ply - 1].beforeFen
+    const acceptance = historyPlies === ply
     searches.push({
       ply,
       purpose: acceptance
@@ -137,7 +140,7 @@ export function observeReviewSearchWork(): {
       requestedDepth: request.depth,
       multiPV: request.multiPV,
       searchMoves: request.searchMoves ?? null,
-      historyPlies: request.history?.moves.length ?? 0,
+      historyPlies,
       fen: request.fen,
       searchedNodes: result.searchedNodes!,
       elapsedMs: result.elapsedMs!,
@@ -147,18 +150,13 @@ export function observeReviewSearchWork(): {
     return result
   }
   return {
-    begin(depth, value): void {
+    begin(depth): void {
       searches = []
-      completed = 0
       baseDepth = depth
-      positions = value
-    },
-    completed(value): void {
-      completed = value
     },
     finish(): ReviewWorkSummary {
       return {
-        searches: [...searches],
+        searches: [...searches].sort((a, b) => a.ply - b.ply),
         searchedNodes: searches.reduce((sum, query) => sum + query.searchedNodes, 0),
         searchElapsedMs: searches.reduce((sum, query) => sum + query.elapsedMs, 0),
         searchCount: searches.length,
