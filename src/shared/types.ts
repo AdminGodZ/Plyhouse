@@ -214,6 +214,11 @@ export interface BootstrapData {
   engines: EngineProfile[]
   preferences: Preferences
 }
+/** A newer version: already downloaded and installed by a restart, or one to download. */
+export interface UpdateNotice {
+  version: string
+  action: 'restart' | 'download'
+}
 export interface PlyhouseAPI {
   platform?: string
   checkpointGame?(game: GameDocument): void
@@ -238,4 +243,8 @@ export interface PlyhouseAPI {
   cancelReview(id: string): Promise<void>
   onEngineUpdate(callback: (update: EngineUpdate) => void): () => void
   onReviewProgress(callback: (progress: ReviewProgress) => void): () => void
+  updateNotice?(): Promise<UpdateNotice | null>
+  /** Restarts into the downloaded update, or opens the download in the browser. */
+  getUpdate?(): Promise<void>
+  onUpdateNotice?(callback: (notice: UpdateNotice) => void): () => void
 }

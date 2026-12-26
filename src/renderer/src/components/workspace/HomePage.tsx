@@ -8,10 +8,11 @@ import { BoardThumbnail } from './BoardThumbnail'
 import { PlyhouseMark } from './PlyhouseMark'
 import { importPgn, mainline, pathTo } from '../../../../shared/game'
 import { GAMES, engineIdFor, enginePlays, gameKind, numberedMove } from '../../../../shared/games'
-import type { GameDocument, GameKind, LibraryEntry } from '../../../../shared/types'
+import type { GameDocument, GameKind, LibraryEntry, UpdateNotice } from '../../../../shared/types'
 import type { PlaySettings, PlyhouseController } from '@/lib/controller-types'
 import type { DialogKey } from './Dialogs'
 import { AppearanceSelect, SoundButton } from './Panels'
+import { UpdateMessage } from './UpdateMessage'
 import {
   ArrowUpRight,
   Bot,
@@ -36,6 +37,8 @@ interface HomePageProps {
   onKindChange: (kind: GameKind) => void
   onPlay: (opponent: PlaySettings['opponent']) => void
   onDialogChange: (key: DialogKey) => void
+  update: UpdateNotice | null
+  onUpdateClose: () => void
 }
 
 const STEP_MS = 1400
@@ -241,7 +244,9 @@ export default function HomePage({
   kind,
   onKindChange,
   onDialogChange,
-  onPlay
+  onPlay,
+  update,
+  onUpdateClose
 }: HomePageProps): React.JSX.Element {
   const { importText, library } = c
   React.useEffect(() => {
@@ -313,6 +318,7 @@ export default function HomePage({
           <AppearanceSelect c={c} />
         </div>
       </header>
+      {update && <UpdateMessage key={update.version} notice={update} onClose={onUpdateClose} />}
       <main className="ph-home" aria-label="Home">
         <div className="ph-home-layout">
           <GamePreview

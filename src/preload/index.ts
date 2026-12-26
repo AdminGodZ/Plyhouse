@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { PlyhouseAPI, EngineUpdate, ReviewProgress } from '../shared/types'
+import type { PlyhouseAPI, EngineUpdate, ReviewProgress, UpdateNotice } from '../shared/types'
 
 const api: PlyhouseAPI = {
   platform: process.platform,
@@ -50,6 +50,16 @@ const api: PlyhouseAPI = {
     ipcRenderer.on('plyhouse:review-progress', listener)
     return () => {
       ipcRenderer.removeListener('plyhouse:review-progress', listener)
+    }
+  },
+  updateNotice: () => ipcRenderer.invoke('plyhouse:update-notice'),
+  getUpdate: () => ipcRenderer.invoke('plyhouse:get-update'),
+  onUpdateNotice: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, notice: UpdateNotice): void =>
+      callback(notice)
+    ipcRenderer.on('plyhouse:update-notice', listener)
+    return () => {
+      ipcRenderer.removeListener('plyhouse:update-notice', listener)
     }
   }
 }

@@ -8,7 +8,7 @@ const REPOSITORY = 'https://github.com/AdminGodZ/Plyhouse'
  * offers Reload, which would drop unsaved work, so Plyhouse replaces it. On Windows and Linux the
  * menu bar stays hidden until Alt is pressed.
  */
-export function installMenu(): void {
+export function installMenu(checkForUpdates: () => void): void {
   const mac = process.platform === 'darwin'
   const resources = app.isPackaged ? process.resourcesPath : app.getAppPath()
   const license = join(resources, app.isPackaged ? 'LICENSE.txt' : 'LICENSE')
@@ -19,10 +19,15 @@ export function installMenu(): void {
     copyright: 'Copyright © 2026 Plyhouse contributors · MIT License',
     website: REPOSITORY
   })
+  const update = { label: 'Check for updates…', click: checkForUpdates }
   const help: MenuItemConstructorOptions[] = [
     ...(mac
       ? []
-      : [{ role: 'about' as const, label: 'About Plyhouse' }, { type: 'separator' as const }]),
+      : [
+          { role: 'about' as const, label: 'About Plyhouse' },
+          update,
+          { type: 'separator' as const }
+        ]),
     { label: 'Plyhouse on GitHub', click: () => void shell.openExternal(REPOSITORY) },
     {
       label: 'Report a problem',
@@ -39,6 +44,7 @@ export function installMenu(): void {
             label: 'Plyhouse',
             submenu: [
               { role: 'about' as const, label: 'About Plyhouse' },
+              update,
               { type: 'separator' as const },
               { role: 'services' as const },
               { type: 'separator' as const },

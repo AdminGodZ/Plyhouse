@@ -63,6 +63,15 @@ The downloads aren't signed with a paid certificate, so Windows and macOS ask on
 
 Both engines are included. Once installed, Plyhouse works offline without an account.
 
+### Updates
+
+When you're online, Plyhouse asks GitHub for a newer version, shortly after it opens and twice a day. It sends nothing about you or your games.
+
+- **Windows and the Linux AppImage** download it in the background and install it when you quit. **Restart now** on Home does it right away.
+- **macOS and the Debian package** show a message on Home with the download. macOS only lets apps with a paid certificate update themselves. After an update, allow the app once more as on the first start.
+
+**Check for updates…** is in the **Plyhouse** menu on macOS and in the **Help** menu elsewhere (press `Alt` to see it). Your games and settings stay.
+
 ## At the board
 
 - **Play** against an engine or a friend at the same computer, with or without a clock. Engine hints stay hidden during play.

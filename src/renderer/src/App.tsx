@@ -1,6 +1,7 @@
 import { useState, useLayoutEffect, useEffect, useMemo, useCallback } from 'react'
 import { useGameSounds } from '@/hooks/use-game-sounds'
 import { usePlyhouse } from '@/hooks/use-plyhouse'
+import { useUpdateNotice } from '@/hooks/use-update-notice'
 import { ChessBoard } from '@/components/chess/ChessBoard'
 import { CheckersBoard } from '@/components/checkers/CheckersBoard'
 import { gameKind, rulesFor, type GameKind } from '../../shared/games'
@@ -41,6 +42,8 @@ export default function App(): React.JSX.Element {
   const [homeKind, setHomeKind] = useState<GameKind | null>(null)
   const [opponentType, setOpponentType] = useState<PlaySettings['opponent']>('engine')
   const kind = c.page === 'home' && homeKind ? homeKind : gameKind(c.game)
+  const update = useUpdateNotice()
+  const [closedUpdate, setClosedUpdate] = useState<typeof update>(null)
   const [pending, setPending] = useState<{
     action: WorkspaceAction
     resume: (() => void) | undefined
@@ -188,6 +191,8 @@ export default function App(): React.JSX.Element {
                 kind={kind}
                 onKindChange={setHomeKind}
                 onDialogChange={setDialog}
+                update={update === closedUpdate ? null : update}
+                onUpdateClose={() => setClosedUpdate(update)}
                 onPlay={(opponent) => {
                   setOpponentType(opponent)
                   setDialog('play')

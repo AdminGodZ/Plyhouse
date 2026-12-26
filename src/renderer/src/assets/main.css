@@ -359,6 +359,25 @@
 }
 
 /* Home pairs a playable study preview with the actions for that game. */
+.ph-update {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 12px 7px 22px;
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 14px;
+}
+.ph-update p {
+  margin-right: 8px;
+  color: var(--muted-foreground);
+}
+.ph-update strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
 .ph-home {
   flex: 1;
   overflow: auto;

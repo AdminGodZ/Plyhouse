@@ -18,6 +18,8 @@ import { EngineManager } from './engines'
 import { mateEvidenceUtilityPath } from './mate-evidence-paths'
 import { migrateUserData } from './migrate-user-data'
 import { installMenu } from './menu'
+import { Updates, downloadUrl } from './updates'
+import { latestVersion, packageKind, updateInstaller } from './update-installer'
 import { isRegicide, regicideBinaryPath, regicideUnavailable } from './bundled-engines'
 import type {
   EngineProfile,
@@ -34,6 +36,15 @@ let storageReady = false
 let engines: EngineManager
 let closeAuthorized = false
 let quitRequested = false
+let restartToUpdate = false
+const FIRST_UPDATE_CHECK_MS = 5000
+const UPDATE_CHECK_MS = 12 * 60 * 60 * 1000
+const updates = new Updates({
+  current: app.getVersion(),
+  installer: updateInstaller(packageKind()),
+  latest: latestVersion,
+  announce: (notice) => mainWindow?.webContents.send('plyhouse:update-notice', notice)
+})
 if (process.env.PLYHOUSE_USER_DATA) app.setPath('userData', process.env.PLYHOUSE_USER_DATA)
 else {
   try {
@@ -84,7 +95,7 @@ function installIPC(initialized: Promise<void>): void {
   // The renderer kept the window open (a failed save the user chose not to discard),
   // so a quit that asked it to close is over; a later window close must not quit.
   ipcMain.on('plyhouse:close-cancelled', (event) => {
-    if (isTrustedSender(event)) quitRequested = false
+    if (isTrustedSender(event)) quitRequested = restartToUpdate = false
   })
   const handle = (name: string, action: (...args: never[]) => unknown): void => {
     ipcMain.handle(`plyhouse:${name}`, async (event, ...args) => {
@@ -224,6 +235,62 @@ function installIPC(initialized: Promise<void>): void {
     )
   )
   handle('cancel-review', (id: string) => engines.cancelReview(id))
+  handle('update-notice', () => updates.notice)
+  handle('get-update', getUpdate)
+}
+
+/** Restarts into the downloaded update, or opens the download in the browser. */
+async function getUpdate(): Promise<void> {
+  if (updates.notice?.action === 'restart') {
+    // The window saves the open game first. The installer starts once the app really quits.
+    restartToUpdate = true
+    app.quit()
+  } else await shell.openExternal(downloadUrl(packageKind()))
+}
+
+/** "Check for updates" in the menu always answers, unlike the quiet checks. */
+async function checkForUpdates(): Promise<void> {
+  const show = async (message: string, detail: string, action?: string): Promise<void> => {
+    const options = {
+      message,
+      detail,
+      buttons: action ? [action, 'Later'] : ['OK'],
+      defaultId: 0,
+      cancelId: action ? 1 : 0,
+      noLink: true
+    }
+    const { response } = mainWindow
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options)
+    if (action && response === 0) await getUpdate()
+  }
+  try {
+    const result = await updates.check()
+    if (result.state === 'current')
+      await show('Plyhouse is up to date', `You have version ${app.getVersion()}, the newest one.`)
+    else if (result.state === 'downloading')
+      await show(
+        `Plyhouse ${result.version} is downloading`,
+        'It installs by itself when you quit Plyhouse.'
+      )
+    else if (result.state === 'ready')
+      await show(
+        `Plyhouse ${result.version} is ready`,
+        'Restart now, or it installs when you quit Plyhouse.',
+        'Restart now'
+      )
+    else
+      await show(
+        `Plyhouse ${result.version} is available`,
+        `You have version ${app.getVersion()}.`,
+        'Download'
+      )
+  } catch {
+    await show(
+      'Plyhouse could not check for updates',
+      'Check your internet connection and try again.'
+    )
+  }
 }
 function createWindow(): void {
   closeAuthorized = false
@@ -313,10 +380,16 @@ app
       regicidePath
     )
     installIPC(initialized)
-    installMenu()
+    installMenu(() => void checkForUpdates())
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
     createWindow()
     await initialized
+    if (app.isPackaged) {
+      // Without a connection there is simply nothing to tell.
+      const check = (): void => void updates.check().catch(() => undefined)
+      setTimeout(check, FIRST_UPDATE_CHECK_MS)
+      setInterval(check, UPDATE_CHECK_MS)
+    }
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
@@ -329,6 +402,12 @@ app
 app.on('before-quit', () => {
   quitRequested = true
   engines?.dispose()
+})
+app.on('will-quit', () => {
+  if (!restartToUpdate) return
+  // The new version may start before this one is gone. It would quit again over the lock.
+  app.releaseSingleInstanceLock()
+  updates.installAndRestart()
 })
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
