@@ -199,9 +199,12 @@ export interface Preferences {
   multiPV: number
   rating: number
   theme: 'light' | 'dark' | 'system'
+  appColor: string
   orientation: Side
   showArrows: boolean
   gameSounds: boolean
+  soundStyle: 'auto' | 'wood' | 'disc'
+  soundVolume: number
   pieceStyle: PieceStyleId
   boardStyle: BoardStyleId
 }

@@ -17,6 +17,25 @@ export const PIECE_STYLES = [
   { id: 'blindfold', name: 'Blindfold', credit: null }
 ] as const
 
+/** Color seeds for both light and dark mode. The UI derives readable shades from each seed. */
+export const APP_COLORS = [
+  { name: 'Graphite', value: '#858585' },
+  { name: 'Ocean', value: '#3887db' },
+  { name: 'Indigo', value: '#7164db' },
+  { name: 'Plum', value: '#ab5bb8' },
+  { name: 'Rose', value: '#cb5075' },
+  { name: 'Copper', value: '#cc7238' },
+  { name: 'Forest', value: '#318861' },
+  { name: 'Teal', value: '#249795' }
+] as const
+export const DEFAULT_APP_COLOR = APP_COLORS[0].value
+
+export function currentAppColor(value: unknown): string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+    ? value.toLowerCase()
+    : DEFAULT_APP_COLOR
+}
+
 /**
  * Boards are drawn in code as SVG: two square colours, optionally with a noise texture.
  * `coordinateOnLight` labels the light squares and `coordinateOnDark` the dark ones.
@@ -25,11 +44,11 @@ export const BOARD_STYLES = [
   {
     id: 'translucent',
     name: 'Translucent',
-    // A slate-green tint keeps both sets legible over light and dark surfaces.
-    light: 'rgba(225, 236, 228, 0.91)',
-    dark: 'rgba(101, 143, 133, 0.92)',
-    coordinateOnLight: '#3e6158',
-    coordinateOnDark: '#f5fcf7'
+    // The desktop app tints these neutral squares to match its selected color.
+    light: '#e3e3e3',
+    dark: '#898989',
+    coordinateOnLight: '#343434',
+    coordinateOnDark: '#ffffff'
   },
   {
     id: 'green',

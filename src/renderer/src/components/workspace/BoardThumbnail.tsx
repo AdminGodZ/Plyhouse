@@ -18,7 +18,7 @@ export function BoardThumbnail({
   fen?: string
   size?: number
 }): React.JSX.Element {
-  const { pieceStyle, boardStyle } = useBoardAppearance()
+  const { pieceStyle, boardStyle, appColor } = useBoardAppearance()
   const cells: React.JSX.Element[] = []
   if (fen && kind === 'checkers') {
     let position: ReturnType<typeof parseFen> | null = null
@@ -79,7 +79,7 @@ export function BoardThumbnail({
       style={{
         width: size,
         height: size,
-        backgroundImage: `url("${boardImage(boardStyle.id)}")`,
+        backgroundImage: `url("${boardImage(boardStyle.id, appColor)}")`,
         backgroundSize: '100% 100%'
       }}
     >

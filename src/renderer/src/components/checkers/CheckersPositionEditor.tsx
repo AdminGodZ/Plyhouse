@@ -51,7 +51,7 @@ export function CheckersPositionEditor({
   initial: string
   onApply: (fen: string) => void
 }): React.JSX.Element {
-  const { boardStyle } = useBoardAppearance()
+  const { boardStyle, appColor } = useBoardAppearance()
   const [start] = useState(() => {
     try {
       return read(initial)
@@ -139,7 +139,7 @@ export function CheckersPositionEditor({
         className="ph-position-board grid grid-cols-8 overflow-hidden rounded-sm"
         aria-label="Position editor board"
         style={{
-          backgroundImage: `url("${boardImage(boardStyle.id)}")`,
+          backgroundImage: `url("${boardImage(boardStyle.id, appColor)}")`,
           backgroundSize: '100% 100%'
         }}
       >

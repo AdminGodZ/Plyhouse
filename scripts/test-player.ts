@@ -31,6 +31,27 @@ async function play(page: Page): Promise<void> {
   const click = (name: string | RegExp): Promise<void> => button(name).click()
   const current = page.locator('.ph-moves [aria-current="true"]')
   const dialog = page.getByRole('dialog')
+  await click('Customize')
+  assert.equal(await button('Graphite').getAttribute('aria-pressed'), 'true')
+  const squareColors = (): Promise<string> =>
+    dialog.locator('[data-board-style]').evaluate((el) => getComputedStyle(el).backgroundImage)
+  const graphite = await squareColors()
+  await click('Ocean')
+  assert.notEqual(await squareColors(), graphite)
+  await click('Choose a board')
+  await click('Sand board')
+  const sand = await squareColors()
+  await page.getByRole('tab', { name: 'Colors' }).click()
+  await page.getByLabel('Custom color').fill('#ca5f3d')
+  assert.equal(await squareColors(), sand)
+  await page.getByRole('tab', { name: 'Sounds' }).click()
+  await click('Discs')
+  const volume = page.getByRole('slider', { name: 'Sound volume' })
+  await volume.press('ArrowLeft')
+  await volume.press('ArrowLeft')
+  assert.equal(await volume.getAttribute('aria-valuenow'), '73')
+  await click('Capture')
+  await click('Done')
   await click('Previous move')
   await click('Analyze game')
   await current.waitFor()
@@ -107,9 +128,23 @@ async function main(): Promise<void> {
       const move = page.locator('.ph-moves [aria-current="true"]')
       await move.waitFor()
       assert.equal(await move.innerText(), 'exd5')
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('button', { name: 'Customize' }).click()
+      assert.equal(await page.getByLabel('Custom color').inputValue(), '#ca5f3d')
+      await page.getByRole('button', { name: 'Match app color' }).click()
+      await page.getByRole('tab', { name: 'Sounds' }).click()
+      assert.equal(
+        await page.getByRole('button', { name: 'Discs' }).getAttribute('aria-pressed'),
+        'true'
+      )
+      assert.equal(
+        await page.getByRole('slider', { name: 'Sound volume' }).getAttribute('aria-valuenow'),
+        '73'
+      )
+      await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, import, game controls, local chess and checkers, saved study and mute setting passed.'
+      'Preview, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

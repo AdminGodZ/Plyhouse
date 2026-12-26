@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useLayoutEffect, useEffect, useMemo, useCallback } from 'react'
 import { useGameSounds } from '@/hooks/use-game-sounds'
 import { usePlyhouse } from '@/hooks/use-plyhouse'
 import { ChessBoard } from '@/components/chess/ChessBoard'
@@ -83,13 +83,21 @@ export default function App(): React.JSX.Element {
     [active, act, pause]
   )
   const mac = window.api?.platform === 'darwin'
-  const theme = c.preferences.theme
+  const { theme, appColor } = c.preferences
   const boardAppearance = useMemo(
-    () => ({ pieceStyle: c.preferences.pieceStyle, boardStyle: c.preferences.boardStyle }),
-    [c.preferences.pieceStyle, c.preferences.boardStyle]
+    () => ({
+      pieceStyle: c.preferences.pieceStyle,
+      boardStyle: c.preferences.boardStyle,
+      appColor
+    }),
+    [c.preferences.pieceStyle, c.preferences.boardStyle, appColor]
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty('--app-color', appColor)
+  }, [appColor])
+
+  useLayoutEffect(() => {
     const root = document.documentElement
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = (): void => {

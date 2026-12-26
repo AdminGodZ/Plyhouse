@@ -16,9 +16,15 @@ test('older preferences gain Cburnett and Translucent without resetting existing
   }
   delete legacy.pieceStyle
   delete legacy.boardStyle
+  delete legacy.appColor
+  delete legacy.soundStyle
+  delete legacy.soundVolume
   const restored = validatePreferences(legacy as Preferences)
   assert.equal(restored.pieceStyle, 'cburnett')
   assert.equal(restored.boardStyle, 'translucent')
+  assert.equal(restored.appColor, '#858585')
+  assert.equal(restored.soundStyle, 'auto')
+  assert.equal(restored.soundVolume, 75)
   assert.equal(restored.depth, 9)
   assert.equal(restored.theme, 'light')
   assert.equal(restored.orientation, 'b')
@@ -65,13 +71,25 @@ test('board and piece selections persist across storage restarts, including lega
     const storage = new Storage(directory)
     await storage.initialize()
     const original = (await storage.bootstrap()).preferences
-    await storage.savePreferences({ ...original, pieceStyle: 'fantasy', boardStyle: 'slate' })
+    await storage.savePreferences({
+      ...original,
+      pieceStyle: 'fantasy',
+      boardStyle: 'slate',
+      appColor: '#f680a0',
+      soundStyle: 'disc',
+      soundVolume: 26,
+      gameSounds: false
+    })
 
     const restarted = new Storage(directory)
     await restarted.initialize()
     const saved = (await restarted.bootstrap()).preferences
     assert.equal(saved.pieceStyle, 'fantasy')
     assert.equal(saved.boardStyle, 'slate')
+    assert.equal(saved.appColor, '#f680a0')
+    assert.equal(saved.soundStyle, 'disc')
+    assert.equal(saved.soundVolume, 26)
+    assert.equal(saved.gameSounds, false)
 
     const legacy: Partial<Preferences> = { ...saved, depth: 11 }
     delete legacy.pieceStyle
@@ -107,4 +125,19 @@ test('game sounds start enabled for old libraries and honor an explicit mute', (
   const upgraded = validatePreferences(legacy as Preferences)
   assert.equal(upgraded.gameSounds, true)
   assert.equal(validatePreferences({ ...upgraded, gameSounds: false }).gameSounds, false)
+})
+
+test('invalid colors and audio settings fall back independently of the selected board', () => {
+  const prefs = validatePreferences({
+    ...defaultPreferences,
+    appColor: 'url(bad)',
+    soundStyle: 'invalid',
+    soundVolume: 105,
+    boardStyle: 'wood'
+  } as unknown as Preferences)
+  assert.equal(prefs.appColor, defaultPreferences.appColor)
+  assert.equal(prefs.soundStyle, 'auto')
+  assert.equal(prefs.soundVolume, defaultPreferences.soundVolume)
+  assert.equal(prefs.boardStyle, 'wood')
+  assert.equal(validatePreferences({ ...prefs, appColor: '#AA00CC' }).appColor, '#aa00cc')
 })

@@ -2,6 +2,7 @@ import { createContext, use } from 'react'
 import {
   BOARD_STYLES,
   DEFAULT_BOARD_STYLE,
+  DEFAULT_APP_COLOR,
   DEFAULT_PIECE_STYLE,
   type BoardStyleId,
   type PieceStyleId
@@ -10,8 +11,10 @@ import {
 export const BoardAppearanceContext = createContext<{
   pieceStyle: PieceStyleId
   boardStyle: BoardStyleId
+  appColor: string
 }>({
   pieceStyle: DEFAULT_PIECE_STYLE,
+  appColor: DEFAULT_APP_COLOR,
   boardStyle: DEFAULT_BOARD_STYLE
 })
 
@@ -47,11 +50,13 @@ const TEXTURES = {
 } as const
 
 /** An 8×8 board as an SVG data URL, a1 dark, for use as a CSS background. */
-export function boardSvg(style: (typeof BOARD_STYLES)[number]): string {
+export function boardSvg(style: (typeof BOARD_STYLES)[number], color?: string): string {
+  const light = color ? `oklch(from ${color} 91% calc(min(c, 0.16) * .21) h)` : style.light
+  const dark = color ? `oklch(from ${color} 62% calc(min(c, 0.16) * .46) h)` : style.dark
   let squares = ''
   for (let row = 0; row < 8; row++)
     for (let col = 0; col < 8; col++)
-      squares += `<rect x="${col}" y="${row}" width="1" height="1" fill="${(row + col) % 2 ? style.dark : style.light}"/>`
+      squares += `<rect x="${col}" y="${row}" width="1" height="1" fill="${(row + col) % 2 ? dark : light}"/>`
   const texture =
     'texture' in style
       ? `${TEXTURES[style.texture]}<rect width="800" height="800" filter="url(#t)" transform="scale(0.01)"/>`
@@ -62,17 +67,24 @@ export function boardSvg(style: (typeof BOARD_STYLES)[number]): string {
 
 const boards = new Map(BOARD_STYLES.map((style) => [style.id, boardSvg(style)]))
 
-export function boardImage(style: BoardStyleId): string {
-  return boards.get(style)!
+// Only the matching board follows the app color. Keep fixed boards and their
+// thumbnails untouched and cache only the most recently chosen custom shade.
+let tinted: { color: string; image: string } | undefined
+export function boardImage(style: BoardStyleId, color: string): string {
+  if (style !== DEFAULT_BOARD_STYLE || color === DEFAULT_APP_COLOR) return boards.get(style)!
+  if (tinted?.color !== color) tinted = { color, image: boardSvg(BOARD_STYLES[0], color) }
+  return tinted.image
 }
 
 export function useBoardAppearance(): {
+  appColor: string
   pieceStyle: PieceStyleId
   boardStyle: (typeof BOARD_STYLES)[number]
 } {
   const appearance = use(BoardAppearanceContext)
   return {
     pieceStyle: appearance.pieceStyle,
+    appColor: appearance.appColor,
     boardStyle: BOARD_STYLES.find((style) => style.id === appearance.boardStyle)!
   }
 }

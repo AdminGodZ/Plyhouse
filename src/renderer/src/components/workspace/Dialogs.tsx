@@ -42,7 +42,7 @@ const names: Record<Exclude<DialogKey, null>, [string, string]> = {
   engines: ['Engine settings', 'Configure the bundled engine or add a local UCI engine.'],
   library: ['Study library', 'Your saved games, variations, and analyses.'],
   rename: ['Rename study', 'Give this game or position a name.'],
-  appearance: ['Board & pieces', 'Choose a board and a piece set. Changes are saved automatically.']
+  appearance: ['Customize Plyhouse', 'Changes are saved automatically.']
 }
 const PIECE_NAMES: Record<PieceSymbol, string> = {
   k: 'king',
@@ -91,7 +91,7 @@ function PositionEditor({
   initial: string
   onApply: (fen: string) => void
 }): React.JSX.Element {
-  const { boardStyle } = useBoardAppearance()
+  const { boardStyle, appColor } = useBoardAppearance()
   type Placed = { type: PieceSymbol; color: Side }
   const read = (fen: string): Record<string, Placed> => {
     const chess = new Chess(fen),
@@ -177,7 +177,7 @@ function PositionEditor({
         aria-label="Position editor board"
         data-board-style={boardStyle.id}
         style={{
-          backgroundImage: `url("${boardImage(boardStyle.id)}")`,
+          backgroundImage: `url("${boardImage(boardStyle.id, appColor)}")`,
           backgroundSize: '100% 100%'
         }}
       >

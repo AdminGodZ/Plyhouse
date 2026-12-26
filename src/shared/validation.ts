@@ -4,6 +4,8 @@ import { setupPosition } from './game'
 import { applyMove, parseFen, toFen } from './games/checkers'
 import {
   DEFAULT_BOARD_STYLE,
+  DEFAULT_APP_COLOR,
+  currentAppColor,
   DEFAULT_PIECE_STYLE,
   currentBoardStyle,
   currentPieceStyle
@@ -227,9 +229,12 @@ export const defaultPreferences: Preferences = {
   multiPV: 3,
   rating: 1500,
   theme: 'dark',
+  appColor: DEFAULT_APP_COLOR,
   orientation: 'w',
   showArrows: true,
   gameSounds: true,
+  soundStyle: 'auto',
+  soundVolume: 75,
   pieceStyle: DEFAULT_PIECE_STYLE,
   boardStyle: DEFAULT_BOARD_STYLE
 }
@@ -259,6 +264,13 @@ export function validatePreferences(value: Preferences): Preferences {
   return {
     ...defaultPreferences,
     ...value,
+    appColor: currentAppColor(value.appColor),
+    soundStyle:
+      value.soundStyle === 'wood' || value.soundStyle === 'disc' ? value.soundStyle : 'auto',
+    soundVolume:
+      Number.isInteger(value.soundVolume) && value.soundVolume >= 1 && value.soundVolume <= 100
+        ? value.soundVolume
+        : defaultPreferences.soundVolume,
     // The unused "sound" placeholder in old libraries was always false.
     gameSounds:
       typeof value.gameSounds === 'boolean' ? value.gameSounds : defaultPreferences.gameSounds,

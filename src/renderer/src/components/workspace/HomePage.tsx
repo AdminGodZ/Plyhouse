@@ -304,10 +304,10 @@ export default function HomePage({
           </Button>
           <Button
             variant="ghost"
-            aria-label="Board & pieces"
+            aria-label="Customize"
             onClick={() => onDialogChange('appearance')}
           >
-            <Palette /> Board
+            <Palette /> Customize
           </Button>
           <SoundButton c={c} />
           <AppearanceSelect c={c} />

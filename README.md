@@ -72,7 +72,9 @@ Both engines are included. Once installed, Plyhouse works offline without an acc
 
 Click the study title to rename it. **Home** saves the study to your library, including moves, notes, variations and reviews. Leaving a live game or match ends it after you confirm. Open the saved study to analyze the position.
 
-Use the speaker button on Home or at the board to mute game sounds. Your choice carries over to the next session. Moves and captures have distinct sounds during play and engine matches. Analysis and replays stay silent.
+Open **Customize** on Home or **Settings → Customize** at the board. In **Colors**, choose a preset or a custom color. The default board follows your choice. Pick a board in **Boards** to keep its colors independent.
+
+In **Sounds**, preview moves and captures, adjust volume or choose which pieces you hear. **By game** uses wood for chess and lighter discs for checkers. The speaker button mutes or restores sound without changing the volume. Analysis and replays stay silent.
 
 <details>
 <summary><strong>Keyboard shortcuts and board controls</strong></summary>
@@ -85,7 +87,7 @@ Use the speaker button on Home or at the board to mute game sounds. Your choice 
 | Jump to the start or end | `↑` / `↓` or `Home` / `End` |
 | Flip the board           | `F`                         |
 
-In chess, drag with the right mouse button to draw a yellow arrow. Hold `Shift` for red or `Alt` for green. **Settings → Board & pieces** lets you change the board, switch chess sets or hide the pieces for blindfold practice.
+In chess, drag with the right mouse button to draw a yellow arrow. Hold `Shift` for red or `Alt` for green. **Customize → Pieces** lets you switch chess sets or hide the pieces for blindfold practice.
 
 </details>
 
