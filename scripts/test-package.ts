@@ -94,6 +94,16 @@ async function main(): Promise<void> {
   assert.deepEqual([about.version, about.packaged], [version, true])
   await page.screenshot({ path: join(screenshots, 'home.png') })
 
+  await page.getByRole('button', { name: 'About Plyhouse' }).click()
+  const window = page.getByRole('dialog', { name: 'Plyhouse', exact: true })
+  await window.getByText(`Version ${version}`).waitFor({ timeout: MINUTE })
+  const facts = (await window.getByRole('definition').allInnerTexts()).join(', ')
+  console.log(`  ${facts.replace(/\s+/g, ' ')}`)
+  assert.match(facts, /Stockfish 19, Regicide \(build [0-9a-f]{7}\), (Windows|macOS|Ubuntu) /)
+  await page.screenshot({ path: join(screenshots, 'about.png') })
+  await page.keyboard.press('Escape')
+  await window.waitFor({ state: 'hidden' })
+
   console.log('Chess')
   await study(page, CHESS, 'Go to 3 white Qh5', '3… ', /Stockfish 19 Full/)
   await page.screenshot({ path: join(screenshots, 'chess.png') })

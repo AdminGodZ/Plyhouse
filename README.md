@@ -70,7 +70,7 @@ When you're online, Plyhouse asks GitHub for a newer version, shortly after it o
 - **Windows and the Linux AppImage** download it in the background and install it when you quit. **Restart now** on Home does it right away.
 - **macOS and the Debian package** show a message on Home with the download. macOS only lets apps with a paid certificate update themselves. After an update, allow the app once more as on the first start.
 
-**Check for updates…** is in the **Plyhouse** menu on macOS and in the **Help** menu elsewhere (press `Alt` to see it). Your games and settings stay.
+The info button at the top right of Home opens **About Plyhouse**, which shows your version and looks for a newer one right away. Your games and settings stay.
 
 ## At the board
 

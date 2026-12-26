@@ -219,6 +219,15 @@ export interface UpdateNotice {
   version: string
   action: 'restart' | 'download'
 }
+export type UpdateCheck =
+  { state: 'current' } | { state: 'downloading' | 'ready' | 'available'; version: string }
+/** What About Plyhouse says about this copy and this computer. */
+export interface AboutInfo {
+  version: string
+  system: string
+  chessEngine: string
+  checkersEngine: string
+}
 export interface PlyhouseAPI {
   platform?: string
   checkpointGame?(game: GameDocument): void
@@ -243,6 +252,13 @@ export interface PlyhouseAPI {
   cancelReview(id: string): Promise<void>
   onEngineUpdate(callback: (update: EngineUpdate) => void): () => void
   onReviewProgress(callback: (progress: ReviewProgress) => void): () => void
+  about?(): Promise<AboutInfo>
+  /** The menu asked for About Plyhouse. */
+  onShowAbout?(callback: () => void): () => void
+  /** Shows the folder with the saved games. */
+  openLibraryFolder?(): Promise<void>
+  /** Rejects when GitHub can't be reached. */
+  checkForUpdates?(): Promise<UpdateCheck>
   updateNotice?(): Promise<UpdateNotice | null>
   /** Restarts into the downloaded update, or opens the download in the browser. */
   getUpdate?(): Promise<void>

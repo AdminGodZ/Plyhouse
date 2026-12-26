@@ -21,6 +21,7 @@ import {
   ChevronRight,
   FolderOpen,
   Grid2x2,
+  Info,
   Library,
   Palette,
   Pause,
@@ -37,6 +38,7 @@ interface HomePageProps {
   onKindChange: (kind: GameKind) => void
   onPlay: (opponent: PlaySettings['opponent']) => void
   onDialogChange: (key: DialogKey) => void
+  onAbout: () => void
   update: UpdateNotice | null
   onUpdateClose: () => void
 }
@@ -245,6 +247,7 @@ export default function HomePage({
   onKindChange,
   onDialogChange,
   onPlay,
+  onAbout,
   update,
   onUpdateClose
 }: HomePageProps): React.JSX.Element {
@@ -310,12 +313,22 @@ export default function HomePage({
           <Button
             variant="ghost"
             aria-label="Customize"
+            title="Customize"
             onClick={() => onDialogChange('appearance')}
           >
-            <Palette /> Customize
+            <Palette /> <span className="max-[1120px]:hidden">Customize</span>
           </Button>
           <SoundButton c={c} />
           <AppearanceSelect c={c} />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="About Plyhouse"
+            title="About Plyhouse"
+            onClick={onAbout}
+          >
+            <Info />
+          </Button>
         </div>
       </header>
       {update && <UpdateMessage key={update.version} notice={update} onClose={onUpdateClose} />}

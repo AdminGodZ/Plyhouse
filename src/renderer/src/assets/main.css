@@ -378,6 +378,53 @@
   color: var(--foreground);
   font-weight: 600;
 }
+.ph-update-actions {
+  display: flex;
+  gap: 4px;
+}
+.ph-about-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 11px 12px 11px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.ph-about-update .ph-update-actions {
+  margin-left: auto;
+}
+.ph-about-update p {
+  flex: 1 1 220px;
+  text-wrap: balance;
+  color: var(--muted-foreground);
+}
+.ph-about-update strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.ph-about-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 24px;
+}
+.ph-about-facts dt {
+  color: var(--muted-foreground);
+}
+.ph-about-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.ph-about-links > * {
+  justify-content: flex-start;
+  gap: 10px;
+  margin-left: -10px;
+}
 .ph-home {
   flex: 1;
   overflow: auto;

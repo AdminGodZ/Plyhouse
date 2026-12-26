@@ -8,26 +8,18 @@ const REPOSITORY = 'https://github.com/AdminGodZ/Plyhouse'
  * offers Reload, which would drop unsaved work, so Plyhouse replaces it. On Windows and Linux the
  * menu bar stays hidden until Alt is pressed.
  */
-export function installMenu(checkForUpdates: () => void): void {
+export function installMenu(showAbout: () => void): void {
   const mac = process.platform === 'darwin'
   const resources = app.isPackaged ? process.resourcesPath : app.getAppPath()
   const license = join(resources, app.isPackaged ? 'LICENSE.txt' : 'LICENSE')
   const notices = join(resources, 'THIRD_PARTY_NOTICES.md')
-  app.setAboutPanelOptions({
-    applicationName: 'Plyhouse',
-    applicationVersion: app.getVersion(),
-    copyright: 'Copyright © 2026 Plyhouse contributors · MIT License',
-    website: REPOSITORY
-  })
-  const update = { label: 'Check for updates…', click: checkForUpdates }
+  const about = [
+    { label: 'About Plyhouse', click: showAbout },
+    { label: 'Check for updates…', click: showAbout },
+    { type: 'separator' as const }
+  ]
   const help: MenuItemConstructorOptions[] = [
-    ...(mac
-      ? []
-      : [
-          { role: 'about' as const, label: 'About Plyhouse' },
-          update,
-          { type: 'separator' as const }
-        ]),
+    ...(mac ? [] : about),
     { label: 'Plyhouse on GitHub', click: () => void shell.openExternal(REPOSITORY) },
     {
       label: 'Report a problem',
@@ -43,9 +35,7 @@ export function installMenu(checkForUpdates: () => void): void {
           {
             label: 'Plyhouse',
             submenu: [
-              { role: 'about' as const, label: 'About Plyhouse' },
-              update,
-              { type: 'separator' as const },
+              ...about,
               { role: 'services' as const },
               { type: 'separator' as const },
               { role: 'hide' as const, label: 'Hide Plyhouse' },

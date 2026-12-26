@@ -32,6 +32,7 @@ import {
   WorkspaceHeader,
   type WorkspaceAction
 } from '@/components/workspace/Panels'
+import { AboutDialog } from '@/components/workspace/AboutDialog'
 import { WorkspaceDialogs, type DialogKey } from '@/components/workspace/Dialogs'
 import { shortcutFor } from '@/lib/shortcuts'
 
@@ -44,6 +45,10 @@ export default function App(): React.JSX.Element {
   const kind = c.page === 'home' && homeKind ? homeKind : gameKind(c.game)
   const update = useUpdateNotice()
   const [closedUpdate, setClosedUpdate] = useState<typeof update>(null)
+  // 0 is closed. Every other number opens it afresh, so that it looks for updates again.
+  const [about, setAbout] = useState(window.location.hash === '#about' ? 1 : 0)
+  const showAbout = useCallback(() => setAbout((opened) => opened + 1), [])
+  useEffect(() => window.api?.onShowAbout?.(showAbout), [showAbout])
   const [pending, setPending] = useState<{
     action: WorkspaceAction
     resume: (() => void) | undefined
@@ -191,6 +196,7 @@ export default function App(): React.JSX.Element {
                 kind={kind}
                 onKindChange={setHomeKind}
                 onDialogChange={setDialog}
+                onAbout={showAbout}
                 update={update === closedUpdate ? null : update}
                 onUpdateClose={() => setClosedUpdate(update)}
                 onPlay={(opponent) => {
@@ -200,7 +206,12 @@ export default function App(): React.JSX.Element {
               />
             ) : (
               <div className="ph-app">
-                <WorkspaceHeader c={c} onDialogChange={setDialog} onAction={requestAction} />
+                <WorkspaceHeader
+                  c={c}
+                  onDialogChange={setDialog}
+                  onAbout={showAbout}
+                  onAction={requestAction}
+                />
                 <main className="relative min-h-0">
                   <ResizablePanelGroup orientation="horizontal" className="h-full">
                     <ResizablePanel defaultSize="62%" minSize="520px">
@@ -349,6 +360,7 @@ export default function App(): React.JSX.Element {
             onDialogChange={setDialog}
           />
         )}
+        {about > 0 && <AboutDialog key={about} update={update} onClose={() => setAbout(0)} />}
       </TooltipProvider>
     </BoardAppearanceContext>
   )

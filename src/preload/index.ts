@@ -52,6 +52,16 @@ const api: PlyhouseAPI = {
       ipcRenderer.removeListener('plyhouse:review-progress', listener)
     }
   },
+  about: () => ipcRenderer.invoke('plyhouse:about'),
+  onShowAbout: (callback) => {
+    const listener = (): void => callback()
+    ipcRenderer.on('plyhouse:show-about', listener)
+    return () => {
+      ipcRenderer.removeListener('plyhouse:show-about', listener)
+    }
+  },
+  openLibraryFolder: () => ipcRenderer.invoke('plyhouse:open-library-folder'),
+  checkForUpdates: () => ipcRenderer.invoke('plyhouse:check-for-updates'),
   updateNotice: () => ipcRenderer.invoke('plyhouse:update-notice'),
   getUpdate: () => ipcRenderer.invoke('plyhouse:get-update'),
   onUpdateNotice: (callback) => {
