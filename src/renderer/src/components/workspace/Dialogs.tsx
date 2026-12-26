@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Chess, DEFAULT_POSITION, type PieceSymbol } from 'chess.js'
-import { Bot, Play, UsersRound, Download, Eraser, Plus, Search, Trash2, X } from 'lucide-react'
+import { Bot, Play, UsersRound, Download, Eraser, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -32,6 +32,7 @@ import { setupPosition } from '../../../../shared/game'
 import { GAMES, enginePlays, engineIdFor, rulesFor, type GameKind } from '../../../../shared/games'
 import { CheckersPositionEditor } from '@/components/checkers/CheckersPositionEditor'
 import { BoardThumbnail } from './BoardThumbnail'
+import { LibraryList } from './LibraryList'
 import { forgetInspected, inspectedEngine, rememberInspected } from '@/lib/inspected-engines'
 export type DialogKey =
   'import' | 'position' | 'play' | 'engines' | 'library' | 'rename' | 'appearance' | null
@@ -52,8 +53,6 @@ const PIECE_NAMES: Record<PieceSymbol, string> = {
   n: 'knight',
   p: 'pawn'
 }
-/** Matches .ph-library-row in main.css. */
-const LIBRARY_ROW_HEIGHT = 54
 const checkersExample =
   '[Event "Example"]\n[White "White"]\n[Black "Black"]\n[GameType "21"]\n[Result "*"]\n\n1. 11-15 23-19 2. 8-11 22-17 3. 9-14 25-22 4. 6-9 17-13 *'
 const example =
@@ -727,54 +726,20 @@ export function WorkspaceDialogs({
                 New {GAMES[kind].name.toLowerCase()} board
               </Button>
             </div>
-            <div
-              className="max-h-96 overflow-y-auto"
-              // As tall as the whole library, so the dialog keeps its place while a search narrows it.
-              style={{ minHeight: Math.min(c.library.length * LIBRARY_ROW_HEIGHT, 384) }}
+            <LibraryList
+              // Every search starts at the top.
+              key={query}
+              entries={libraryMatches}
+              total={c.library.length}
+              onOpen={(id) => void c.loadStudy(id).then(close)}
+              onDelete={(id) => void c.deleteStudy(id)}
             >
-              {libraryMatches.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="ph-library-row flex items-center gap-2 rounded-md px-2"
-                >
-                  <Button
-                    variant="ghost"
-                    className="h-auto min-w-0 flex-1 justify-start py-1 text-left"
-                    aria-label={`Open ${entry.title}`}
-                    onClick={() => void c.loadStudy(entry.id).then(close)}
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm">{entry.title}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
-                        {GAMES[entry.kind ?? 'chess'].name} · {Math.ceil(entry.moves / 2)}{' '}
-                        {entry.moves > 0 && entry.moves <= 2 ? 'move' : 'moves'} ·{' '}
-                        {entry.result === '*' ? '' : `${entry.result} · `}
-                        {new Date(entry.updatedAt).toLocaleDateString()}
-                      </span>
-                    </span>
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={`Delete ${entry.title}`}
-                    onClick={() => {
-                      if (window.confirm(`Delete "${entry.title}"?`)) void c.deleteStudy(entry.id)
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </Button>
-                </div>
-              ))}
-              {!c.library.length ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  Your saved studies will appear here.
-                </p>
-              ) : !libraryMatches.length ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  No studies match “{query.trim()}”.
-                </p>
-              ) : null}
-            </div>
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                {c.library.length
+                  ? `No studies match “${query.trim()}”.`
+                  : 'Your saved studies will appear here.'}
+              </p>
+            </LibraryList>
           </div>
         ) : null}
         {dialog === 'play' ? (

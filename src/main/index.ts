@@ -282,7 +282,9 @@ function createWindow(about = false): void {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // Everywhere but on macOS, Chromium would download a dictionary from Google for it.
+      spellcheck: process.platform === 'darwin'
     }
   })
   mainWindow.once('ready-to-show', () => mainWindow?.show())

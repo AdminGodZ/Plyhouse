@@ -36,6 +36,20 @@ import { AboutDialog } from '@/components/workspace/AboutDialog'
 import { WorkspaceDialogs, type DialogKey } from '@/components/workspace/Dialogs'
 import { shortcutFor } from '@/lib/shortcuts'
 
+/** Home usually follows within a few hundredths of a second, too soon for a message. */
+function Loading(): React.JSX.Element | null {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 250)
+    return () => clearTimeout(timer)
+  }, [])
+  return slow ? (
+    <div className="flex h-dvh w-full items-center justify-center text-sm text-muted-foreground">
+      Loading Plyhouse…
+    </div>
+  ) : null
+}
+
 export default function App(): React.JSX.Element {
   const c = usePlyhouse()
   useGameSounds(c)
@@ -142,13 +156,7 @@ export default function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [navigate, flip, requestAction, page])
 
-  if (!c.ready) {
-    return (
-      <div className="flex h-dvh w-full items-center justify-center text-sm text-muted-foreground">
-        Loading Plyhouse…
-      </div>
-    )
-  }
+  if (!c.ready) return <Loading />
 
   const node = c.game.nodes[c.game.currentId]
   const orientation = c.preferences.orientation

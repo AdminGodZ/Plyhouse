@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { PlyhouseAPI, EngineUpdate, ReviewProgress, UpdateNotice } from '../shared/types'
 
+// Asked for before the page starts, so Home doesn't have to wait for the library.
+const library: ReturnType<PlyhouseAPI['bootstrap']> = ipcRenderer.invoke('plyhouse:bootstrap')
+library.catch(() => {})
+
 const api: PlyhouseAPI = {
   platform: process.platform,
   checkpointGame: (game) => {
@@ -19,7 +23,7 @@ const api: PlyhouseAPI = {
       ipcRenderer.removeListener('plyhouse:request-close', listener)
     }
   },
-  bootstrap: () => ipcRenderer.invoke('plyhouse:bootstrap'),
+  bootstrap: () => library,
   saveGame: (game) => ipcRenderer.invoke('plyhouse:save-game', game),
   loadGame: (id) => ipcRenderer.invoke('plyhouse:load-game', id),
   deleteGame: (id) => ipcRenderer.invoke('plyhouse:delete-game', id),

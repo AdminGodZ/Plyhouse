@@ -10,6 +10,7 @@ import { importPgn, mainline, pathTo } from '../../../../shared/game'
 import { GAMES, engineIdFor, enginePlays, gameKind, numberedMove } from '../../../../shared/games'
 import type { GameDocument, GameKind, LibraryEntry, UpdateNotice } from '../../../../shared/types'
 import type { PlaySettings, PlyhouseController } from '@/lib/controller-types'
+import { formatDate } from '@/lib/utils'
 import type { DialogKey } from './Dialogs'
 import { AppearanceSelect, SoundButton } from './Panels'
 import { UpdateMessage } from './UpdateMessage'
@@ -57,13 +58,6 @@ let classic: GameDocument | undefined
 const classicGame = (): GameDocument =>
   (classic ??= { ...importPgn(CLASSIC_PGN), title: 'The Opera Game' })
 const noop = (): void => {}
-
-const fmtDate = (s: string): string => {
-  const d = new Date(s)
-  return Number.isNaN(d.getTime())
-    ? s
-    : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-}
 
 function CheckersIcon({ className }: { className?: string }): React.JSX.Element {
   return (
@@ -445,7 +439,7 @@ export default function HomePage({
                           </span>
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {fmtDate(entry.updatedAt)}
+                          {formatDate(entry.updatedAt)}
                         </span>
                       </button>
                     </li>
