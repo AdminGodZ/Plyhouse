@@ -78,13 +78,19 @@ export interface PlyhouseController {
   error: string | null
   clearError(): void
   saveStatus: 'saving' | 'saved' | 'error'
-  /** Starts a study of `kind` (default: the open study's game) from `fen` or the start position. */
-  newStudy(fen?: string, kind?: GameKind): Promise<void>
+  /**
+   * Starts a study of `kind` (default: the open study's game) from `fen` or the start position.
+   * Returns its id, or null when something else was opened in the meantime.
+   */
+  newStudy(fen?: string, kind?: GameKind, title?: string): Promise<string | null>
+  /** Corrects the position the open study starts from, as long as it has no moves. */
+  setStartPosition(fen: string): void
   loadStudy(id: string): Promise<void>
   deleteStudy(id: string): Promise<void>
   renameStudy(title: string): void
   importText(text: string, ply?: number, onError?: (message: string) => void): Promise<boolean>
-  importFile(onError: (message: string) => void): Promise<boolean>
+  /** Whether a chosen game was opened. A chosen picture comes back, for `useScreenshot` to read. */
+  importFile(onError: (message: string) => void): Promise<boolean | Blob>
   exportFile(): Promise<void>
   updateComment(comment: string): void
   updateArrows(arrows: Arrow[]): void

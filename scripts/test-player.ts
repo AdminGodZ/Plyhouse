@@ -25,6 +25,53 @@ async function withApp(library: string, run: (page: Page) => Promise<void>): Pro
   }
 }
 
+/** Pastes a picture as people do, but without touching the computer's clipboard. */
+async function pastePicture(page: Page, picture: Buffer): Promise<void> {
+  await page.evaluate((base64) => {
+    const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }))
+  }, picture.toString('base64'))
+}
+
+/** Plyhouse's own window serves as the picture: the Opera Game after 10. Nxb5 on Home. */
+async function readScreenshots(page: Page): Promise<void> {
+  const button = (name: string | RegExp): Locator =>
+    page.getByRole('button', { name, exact: typeof name === 'string' })
+  const pieceOn = (square: string): Promise<string | null> =>
+    page.locator(`[data-square="${square}"]`).getAttribute('aria-label')
+  await page.getByText('10. Nxb5').waitFor()
+  const home = await page.screenshot()
+  await pastePicture(page, home)
+  await page.getByText('Position from your screenshot.').waitFor()
+  await page.getByText('Black to move', { exact: true }).first().waitFor()
+  assert.match((await pieceOn('b5')) ?? '', /white knight/i)
+  assert.match((await pieceOn('e7')) ?? '', /black queen/i)
+  await button('White to move').click()
+  await button('Black to move').waitFor()
+  await button('Correct the pieces').click()
+  await button('Open position').click()
+  await button('Black to move').waitFor()
+  await button('Plyhouse home').click()
+  await page.getByText('1 chess study').waitFor()
+  await pastePicture(page, await button('Library').screenshot())
+  await page.getByRole('alert').filter({ hasText: 'No chess position found' }).waitFor()
+  await button('Dismiss').click()
+  await button(/^Play a friend/).click()
+  await button('Start game').click()
+  await page.locator('[data-square="e2"]').click()
+  await page.locator('[data-square="e4"]').click()
+  await pastePicture(page, home)
+  await page.getByText('Leave this game?').waitFor()
+  await button('Stay').click()
+  assert.match((await pieceOn('e4')) ?? '', /white pawn/i)
+  await pastePicture(page, home)
+  await button('Leave game').click()
+  await page.getByText('Position from your screenshot.').waitFor()
+  assert.match((await pieceOn('b5')) ?? '', /white knight/i)
+}
+
 async function play(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
     page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -120,7 +167,9 @@ async function play(page: Page): Promise<void> {
 
 async function main(): Promise<void> {
   const library = await mkdtemp(join(tmpdir(), 'plyhouse-player-'))
+  const pictures = await mkdtemp(join(tmpdir(), 'plyhouse-pictures-'))
   try {
+    await withApp(pictures, readScreenshots)
     await withApp(library, play)
     await withApp(library, async (page) => {
       await page.getByRole('button', { name: 'Enable game sounds' }).click()
@@ -144,10 +193,11 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
+    await rm(pictures, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 void main().catch((error) => {
