@@ -171,10 +171,12 @@ async function selfUpdate(installed: Installed): Promise<void> {
       await message.waitFor({ timeout: 3 * MINUTE })
       console.log('  downloaded')
       if (screenshots) await page.screenshot({ path: join(screenshots, 'update.png') })
-      const closed = app!.waitForEvent('close', { timeout: MINUTE })
+      // Not Playwright's "close": on Linux the reopened app holds the old one's connections, and
+      // Playwright waits for those too.
+      const old = app!.process()
       if (restart) await message.getByRole('button', { name: 'Restart now' }).click()
       else await app!.close()
-      await closed
+      await until('closed', () => old.exitCode !== null || old.signalCode !== null, MINUTE)
       await until('replaced', installed.isUpdated)
       if (restart) {
         await until('opened again', () => processes(installed.runsFrom).length > 0)
@@ -191,6 +193,8 @@ async function selfUpdate(installed: Installed): Promise<void> {
     }
   } finally {
     server.close()
+    // A reopened app would keep this script from ending.
+    kill(installed.runsFrom)
   }
 }
 
