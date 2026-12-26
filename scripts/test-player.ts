@@ -158,6 +158,9 @@ async function play(page: Page): Promise<void> {
   for (const square of ['e2', 'e4', 'd7', 'd5', 'e4', 'd5'])
     await page.locator(`[data-square="${square}"]`).click()
   assert.equal(await current.innerText(), 'exd5')
+  // Without a layer of its own, a dragged piece takes its square's highlight and the arrows along.
+  const piece = page.locator('[data-square="d5"] [data-chess-piece]')
+  assert.equal(await piece.evaluate((image) => getComputedStyle(image).isolation), 'isolate')
   await click('Mute game sounds')
   await click('Plyhouse home')
   await click('Leave game')
