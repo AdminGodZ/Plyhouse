@@ -16,8 +16,10 @@ on:
       - electron-builder.yml
       - build/**
       - scripts/build-regicide.ts
+      - scripts/compress-dmg.mjs
       - scripts/test-package.ts
       - scripts/test-update.ts
+      - src/main/engine-loader.ts
       - src/main/update*.ts
 
 permissions:
