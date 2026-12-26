@@ -6,11 +6,11 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   main: {
     build: {
-      externalizeDeps: { exclude: ['chess.js'] },
       rollupOptions: {
         input: {
           index: resolve('src/main/index.ts'),
-          'mate-evidence-utility': resolve('src/main/mate-evidence-utility.ts')
+          'mate-evidence-utility': resolve('src/main/mate-evidence-utility.ts'),
+          'engine-loader': resolve('src/main/engine-loader.ts')
         },
         output: { entryFileNames: '[name].js' }
       }

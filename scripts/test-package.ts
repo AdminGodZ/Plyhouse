@@ -8,9 +8,11 @@
  * The app gets a library of its own, so yours stays untouched.
  */
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 
 const CHESS = `[White "Ann"]
@@ -82,16 +84,52 @@ async function study(
   console.log(`  review: ${(await review.innerText()).replace(/\s+/g, ' ').slice(0, 160)}`)
 }
 
+/**
+ * Starts Stockfish as the app does and returns the sizes of the programs it compiled. One small one
+ * means that its network went straight into its memory (see src/main/engine-loader.ts).
+ */
+async function enginePrograms(runtime: string, engines: string): Promise<number[]> {
+  const spy = join(library, 'spy.cjs')
+  writeFileSync(
+    spy,
+    `const instantiate = WebAssembly.instantiate
+     WebAssembly.instantiate = (bytes, imports) => {
+       console.log('load ' + bytes.byteLength)
+       return instantiate(bytes, imports)
+     }`
+  )
+  const args = [
+    '-r',
+    spy,
+    '-r',
+    join(engines, 'loader.js'),
+    join(engines, 'stockfish-19-single.js')
+  ]
+  const engine = spawn(runtime, args, { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+  const programs: number[] = []
+  engine.stdin.write('uci\n')
+  for await (const line of createInterface({ input: engine.stdout })) {
+    if (line.startsWith('load ')) programs.push(Number(line.slice(5)))
+    else if (line === 'uciok') break
+  }
+  engine.stdin.end('quit\n')
+  return programs
+}
+
 async function main(): Promise<void> {
   mkdirSync(screenshots, { recursive: true })
   let { app, page, errors } = await open()
   const about = await app.evaluate(({ app: it }) => ({
     version: it.getVersion(),
     packaged: it.isPackaged,
-    system: `${process.platform}-${process.arch}`
+    system: `${process.platform}-${process.arch}`,
+    runtime: process.execPath,
+    engines: `${process.resourcesPath}/engine`
   }))
   console.log(`Plyhouse ${about.version} on ${about.system}`)
   assert.deepEqual([about.version, about.packaged], [version, true])
+  const programs = await enginePrograms(about.runtime, about.engines)
+  assert.ok(programs.length === 1 && programs[0] < 1_000_000, `Programs: ${programs} bytes`)
   await page.screenshot({ path: join(screenshots, 'home.png') })
 
   await page.getByRole('button', { name: 'About Plyhouse' }).click()

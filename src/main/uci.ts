@@ -1,4 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { EventEmitter } from 'node:events'
 import { Chess } from 'chess.js'
@@ -14,6 +16,13 @@ import type {
 /** A custom engine that stays silent is probably not an engine, so it gets less time. */
 const CUSTOM_ENGINE_START_MS = 15000
 
+const INFO_NUMBERS = {
+  depth: /\bdepth (\d+)/,
+  multipv: /\bmultipv (\d+)/,
+  nodes: /\bnodes (\d+)/,
+  nps: /\bnps (\d+)/
+}
+
 export function parseInfo(text: string, fen: string): EngineLine | null {
   if (
     !text.startsWith('info ') ||
@@ -23,9 +32,9 @@ export function parseInfo(text: string, fen: string): EngineLine | null {
     return null
   const score = text.match(/\bscore (cp|mate) (-?\d+)/)
   if (!score) return null
-  const n = (key: string): number =>
-    Number(text.match(new RegExp('\\b' + key + ' (\\d+)'))?.[1] || 0)
-  const sign = new Chess(fen).turn() === 'w' ? 1 : -1
+  const n = (key: keyof typeof INFO_NUMBERS): number =>
+    Number(text.match(INFO_NUMBERS[key])?.[1] || 0)
+  const sign = fen.split(' ')[1] === 'b' ? -1 : 1
   const mate = score[1] === 'mate' ? Number(score[2]) * sign : null
   const raw = Number(score[2])
   const cp =
@@ -73,9 +82,12 @@ export function engineTransport(
   profile: EngineProfile,
   bundledPath: string,
   runtime = process.execPath
-): { executable: string; args: string[]; env: NodeJS.ProcessEnv } {
+): { executable: string; execArgv: string[]; args: string[]; env: NodeJS.ProcessEnv } {
+  // Packaged apps ship engine-loader.ts next to the engines.
+  const loader = join(dirname(bundledPath), 'loader.js')
   return {
     executable: profile.bundled ? runtime : profile.path!,
+    execArgv: profile.bundled && existsSync(loader) ? ['-r', loader] : [],
     args: profile.bundled ? [bundledPath] : [],
     env: profile.bundled ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env
   }
@@ -132,7 +144,7 @@ export class UciEngine {
       args: transport.args,
       electronRunAsNode: profile.bundled
     }
-    this.child = spawn(transport.executable, transport.args, {
+    this.child = spawn(transport.executable, [...transport.execArgv, ...transport.args], {
       stdio: 'pipe',
       windowsHide: true,
       shell: false,
