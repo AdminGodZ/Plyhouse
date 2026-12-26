@@ -6,3 +6,9 @@ out
 *.log*
 # Regicide builds (npm run build:regicide)
 resources/engines/
+
+# Training the board reader (scripts/board-reader)
+scripts/board-reader/venv
+scripts/board-reader/work
+scripts/board-reader/fonts
+__pycache__

@@ -1,10 +1,10 @@
-## What's new in 1.2
+## What's new in 1.3
 
-- **About Plyhouse.** The new info button at the top right of Home shows your version, whether there's a newer one, the engines and your system. From there you can also open the folder with your games and report a problem.
-- **Faster chess reviews.** Up to six copies of the engine now share a game, depending on your computer's processor and memory. That makes reviews up to four times faster, with the same result on every computer.
-- **Less memory.** Stockfish needs about a third less.
-- **Faster start with many saved games.** Plyhouse now opens only the games that changed, and the library shows its list right away.
-- **Smaller downloads.** The Mac download is a fifth smaller.
+- **Analyze a screenshot.** Copy a picture of a chessboard, for example from a live stream, and paste it anywhere in Plyhouse with `Ctrl` + `V` or `⌘` + `V`. The position opens with the engine running, seen from the same side as in the picture.
+- **Help where a picture is unclear.** Plyhouse names squares that were hard to read or covered, and asks when it can't see whose turn it is. One click changes the side to move, another lets you correct the pieces.
+- **Private.** Plyhouse reads the picture on your computer, without a connection.
+
+It reads chess, not checkers, on a flat board seen straight from above.
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 

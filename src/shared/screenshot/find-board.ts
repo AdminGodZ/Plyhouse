@@ -1,0 +1,266 @@
+import { brightness, type BoardArea, type Picture } from './image'
+
+/** The search shrinks the picture until a square is this many to twice as many pixels wide. */
+const SQUARE = 10
+const LARGEST_SIDE = 800
+const SCALES_PER_LEVEL = 24
+/**
+ * How much of the 7 × 7 corner grid must look like a chessboard. Boards in streams reach 0.5 to 1,
+ * and what else is found in them hardly 0.1.
+ */
+const MIN_SCORE = 0.3
+const CANDIDATES = 4
+
+/** A part of the picture, shrunk. */
+interface Level {
+  left: number
+  top: number
+  width: number
+  height: number
+  /** Picture pixels for each pixel of this level. */
+  scale: number
+  /** Summed brightness above and left of every pixel. */
+  sums: Float64Array
+}
+interface Found {
+  /** The first inner corner, in picture pixels, and the size of a square. */
+  x: number
+  y: number
+  squareX: number
+  squareY: number
+  score: number
+}
+
+function makeLevel(picture: Picture, area: BoardArea, scale: number): Level {
+  const width = Math.max(1, Math.round(area.width / scale))
+  const height = Math.max(1, Math.round(area.height / scale))
+  const values = brightness(picture, area, width, height)
+  const sums = new Float64Array((width + 1) * (height + 1))
+  for (let y = 0; y < height; y++) {
+    let row = 0
+    for (let x = 0; x < width; x++) {
+      row += values[y * width + x]
+      sums[(y + 1) * (width + 1) + x + 1] = sums[y * (width + 1) + x + 1] + row
+    }
+  }
+  return { left: area.left, top: area.top, width, height, scale, sums }
+}
+
+/**
+ * How much the point looks like the corner where four squares meet, light at the top left and
+ * bottom right: the difference in brightness between the two diagonals, `reach` pixels each way.
+ */
+function corner({ width, height, sums }: Level, x: number, y: number, reach: number): number {
+  if (x < reach || y < reach || x > width - reach || y > height - reach) return 0
+  const stride = width + 1
+  const above = (y - reach) * stride + x
+  const here = y * stride + x
+  const below = (y + reach) * stride + x
+  // Both diagonals share the nine corner sums of the 2 × 2 grid of boxes around the point.
+  const difference =
+    4 * sums[here] +
+    sums[above - reach] +
+    sums[above + reach] +
+    sums[below - reach] +
+    sums[below + reach] -
+    2 * (sums[above] + sums[here - reach] + sums[here + reach] + sums[below])
+  return difference / (2 * reach * reach)
+}
+
+/** Strong corners count about the same on a pale board as on a bold one. */
+const soften = (value: number): number => value / (Math.abs(value) + 0.03)
+
+/**
+ * Like `corner`, but as weak as the weakest of the four edges that meet there. On the outline of a
+ * board only the squares inside alternate, so a grid that is off by a square stands out.
+ */
+function fullCorner({ width, height, sums }: Level, x: number, y: number, reach: number): number {
+  if (x < reach || y < reach || x > width - reach || y > height - reach) return 0
+  const stride = width + 1
+  const box = (left: number, top: number): number => {
+    const above = top * stride + left
+    const below = above + reach * stride
+    return (sums[below + reach] - sums[below] - sums[above + reach] + sums[above]) / (reach * reach)
+  }
+  const topLeft = box(x - reach, y - reach)
+  const topRight = box(x, y - reach)
+  const bottomLeft = box(x - reach, y)
+  const bottomRight = box(x, y)
+  const lightest = Math.min(topLeft, bottomRight) - Math.max(topRight, bottomLeft)
+  const darkest = Math.min(topRight, bottomLeft) - Math.max(topLeft, bottomRight)
+  return lightest > 0 ? lightest : darkest > 0 ? -darkest : 0
+}
+
+/** Slides a 7 × 7 grid of alternating corners over one level, for every square size in its range. */
+function searchLevel(level: Level): Found[] {
+  const { width, height } = level
+  const corners = new Float32Array(width * height)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) corners[y * width + x] = soften(corner(level, x, y, 3))
+  const rows = new Float32Array(width * height)
+  const found: Found[] = []
+  for (let index = 0; index < SCALES_PER_LEVEL; index++) {
+    const square = SQUARE * 2 ** (index / SCALES_PER_LEVEL)
+    const reach = Array.from({ length: 7 }, (_, i) => Math.round(i * square))
+    const lastX = width - reach[6]
+    const lastY = height - reach[6]
+    if (lastX <= 0 || lastY <= 0) break
+    for (let y = 0; y < height; y++) {
+      const start = y * width
+      for (let at = start; at < start + lastX; at++)
+        rows[at] =
+          corners[at] -
+          corners[at + reach[1]] +
+          corners[at + reach[2]] -
+          corners[at + reach[3]] +
+          corners[at + reach[4]] -
+          corners[at + reach[5]] +
+          corners[at + reach[6]]
+    }
+    const down = reach.map((offset) => offset * width)
+    let best = 0
+    let bestAt = -1
+    for (let y = 0; y < lastY; y++)
+      for (let at = y * width; at < y * width + lastX; at++) {
+        const score =
+          rows[at] -
+          rows[at + down[1]] +
+          rows[at + down[2]] -
+          rows[at + down[3]] +
+          rows[at + down[4]] -
+          rows[at + down[5]] +
+          rows[at + down[6]]
+        if (score > best) {
+          best = score
+          bestAt = at
+        }
+      }
+    if (bestAt >= 0)
+      found.push({
+        x: (bestAt % width) * level.scale,
+        y: Math.floor(bestAt / width) * level.scale,
+        squareX: square * level.scale,
+        squareY: square * level.scale,
+        score: best / 49
+      })
+  }
+  return found
+}
+
+function gridScore(level: Level, grid: Omit<Found, 'score'>, measure = corner): number {
+  const reach = Math.max(2, Math.round((grid.squareX * 0.16) / level.scale))
+  let sum = 0
+  for (let row = 0; row < 7; row++)
+    for (let column = 0; column < 7; column++) {
+      const x = Math.round((grid.x + column * grid.squareX - level.left) / level.scale)
+      const y = Math.round((grid.y + row * grid.squareY - level.top) / level.scale)
+      const value = soften(measure(level, x, y, reach))
+      sum += (row + column) % 2 ? -value : value
+    }
+  return sum / 49
+}
+
+/** Nudges the grid's place and size until its corners fit best, in ever smaller steps. */
+function refine(level: Level, start: Found): Found {
+  let best = { ...start, score: gridScore(level, start) }
+  for (let step = start.squareX * 0.12; step > level.scale * 0.4; step /= 1.7)
+    for (let improved = true, tries = 0; improved && tries < 12; tries++) {
+      improved = false
+      for (const [x, y, squareX, squareY] of [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [-3, 0, 1, 0],
+        [0, -3, 0, 1],
+        [-3, -3, 1, 1]
+      ])
+        for (const direction of [step, -step]) {
+          // A change in size turns around the board's middle, so it moves the first corner too.
+          const size = squareX || squareY ? direction / 3 : direction
+          const next = {
+            x: best.x + x * size,
+            y: best.y + y * size,
+            squareX: best.squareX + squareX * size,
+            squareY: best.squareY + squareY * size
+          }
+          const score = gridScore(level, next)
+          if (score > best.score + 1e-6) {
+            best = { ...next, score }
+            improved = true
+          }
+        }
+    }
+  return best
+}
+
+/** Moves a grid that fits by whole squares, to where its outer squares are part of the board too. */
+function settle(level: Level, start: Found): Found {
+  const moved = (columns: number, rows: number): Found => {
+    const x = start.x + columns * start.squareX
+    const y = start.y + rows * start.squareY
+    const grid = { ...start, x, y }
+    return { ...grid, score: gridScore(level, grid, fullCorner) }
+  }
+  let best = moved(0, 0)
+  for (let rows = -1; rows <= 1; rows++)
+    for (let columns = -1; columns <= 1; columns++) {
+      const grid = moved(columns, rows)
+      if (grid.score > best.score) best = grid
+    }
+  return best
+}
+
+const area = ({ x, y, squareX, squareY }: Found): BoardArea => ({
+  left: x - squareX,
+  top: y - squareY,
+  width: squareX * 8,
+  height: squareY * 8
+})
+
+/** Whether two grids lie on the same board, however they are shifted. */
+function overlap(one: Found, other: Found): boolean {
+  const shared = (from: number, size: number, start: number, length: number): number =>
+    Math.max(0, Math.min(from + size, start + length) - Math.max(from, start))
+  const [a, b] = [area(one), area(other)]
+  const both = shared(a.left, a.width, b.left, b.width) * shared(a.top, a.height, b.top, b.height)
+  return both > 0.3 * Math.min(a.width * a.height, b.width * b.height)
+}
+
+/** Straight-on chessboards in the picture, the most convincing first. */
+export function findBoards(picture: Picture): BoardArea[] {
+  const longest = Math.max(picture.width, picture.height)
+  const shortest = Math.min(picture.width, picture.height)
+  if (shortest < 60) return []
+  const whole = { left: 0, top: 0, width: picture.width, height: picture.height }
+  const coarse: Found[] = []
+  // Seven corners span six squares, and at least those have to be in the picture.
+  for (let scale = Math.max(1, longest / LARGEST_SIDE); shortest / scale > 6 * SQUARE; scale *= 2)
+    coarse.push(...searchLevel(makeLevel(picture, whole, scale)))
+  coarse.sort((a, b) => b.score - a.score)
+  const boards: Found[] = []
+  const isNear = (one: Found, other: Found): boolean =>
+    Math.abs(one.x - other.x) < other.squareX * 0.6 &&
+    Math.abs(one.y - other.y) < other.squareX * 0.6
+  const tried: Found[] = []
+  for (const candidate of coarse.slice(0, 16)) {
+    if (candidate.score < MIN_SCORE) break
+    if (tried.some((other) => isNear(other, candidate))) continue
+    tried.push(candidate)
+    // About 64 pixels a square place an edge to within a hundredth of a square. The grid can move
+    // by a square and a bit while it settles.
+    const { x, y, squareX } = candidate
+    const near = { left: x - 2.2 * squareX, top: y - 2.2 * squareX, width: 0, height: 0 }
+    near.width = near.height = 10.4 * squareX
+    const level = makeLevel(picture, near, Math.max(1, squareX / 64))
+    const board = settle(level, refine(level, candidate))
+    if (board.score < MIN_SCORE) continue
+    const same = boards.findIndex((other) => overlap(other, board))
+    if (same < 0) boards.push(board)
+    else if (board.score > boards[same].score) boards[same] = board
+  }
+  // Of two clear boards, the bigger one is what the stream is about.
+  const rank = (board: Found): number => board.score + 0.12 * Math.log2(board.squareX)
+  return boards
+    .sort((a, b) => rank(b) - rank(a))
+    .slice(0, CANDIDATES)
+    .map(area)
+}

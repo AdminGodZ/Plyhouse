@@ -76,6 +76,7 @@ The info button at the top right of Home opens **About Plyhouse**, which shows y
 
 - **Play** against an engine or a friend at the same computer, with or without a clock. Engine hints stay hidden during play.
 - **Analyze a game** by opening a file or pasting it on Home. Use PGN for chess, PDN for checkers or FEN for a position. You can also set up either board by hand.
+- **Analyze a screenshot** of a chessboard, for example from a live stream. Paste it anywhere in Plyhouse, and the position opens with the engine running. [More about screenshots](#screenshots)
 - **Explore a variation** by playing a different move or clicking a move in an engine line. Plyhouse keeps the original line alongside yours.
 - **Run an engine match** from any position. Set a time per move, choose each side's strength and swap colors between games.
 
@@ -91,6 +92,7 @@ In **Sounds**, preview moves and captures, adjust volume or choose which pieces 
 | Action                   | Shortcut                    |
 | ------------------------ | --------------------------- |
 | Open the import dialog   | `Ctrl` + `O` or `⌘` + `O`   |
+| Open a copied screenshot | `Ctrl` + `V` or `⌘` + `V`   |
 | Start a study            | `Ctrl` + `N` or `⌘` + `N`   |
 | Step back or forward     | `←` / `→`                   |
 | Jump to the start or end | `↑` / `↓` or `Home` / `End` |
@@ -110,6 +112,20 @@ Plyhouse saves each study in its own file under Electron's `userData/library` di
 Plyhouse was called Chessium until November 2026. On first launch, it moves your old Chessium library and settings into the Plyhouse data folder if you don't already have a Plyhouse library.
 
 </details>
+
+### Screenshots
+
+Take a screenshot of the whole screen or just the board, then press `Ctrl` + `V` or `⌘` + `V` in Plyhouse. You can also drop a picture on the window or choose it with **Analyze a game → Open file**.
+
+| System  | Copy a part of the screen                                  |
+| ------- | ---------------------------------------------------------- |
+| Windows | `Windows` + `Shift` + `S`                                  |
+| macOS   | `Control` + `Shift` + `⌘` + `4`                            |
+| Linux   | Your desktop's screenshot tool, with **Copy to clipboard** |
+
+Plyhouse finds the board, reads the pieces and turns the board the way you saw it. The colored squares of the last move tell it whose turn it is. When a screenshot doesn't show that, Plyhouse assumes White and asks. It also names squares that were hard to read, for example because an emote or the streamer's camera covers them. **Correct the pieces** opens the position editor to fix them.
+
+It reads chess, not checkers, and needs a flat board seen straight from above. A picture can't show whether a king or rook has moved before, so castling stays allowed while both stand on their first squares. The picture never leaves your computer.
 
 ## Analysis engines
 

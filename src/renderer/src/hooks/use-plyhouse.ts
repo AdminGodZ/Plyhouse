@@ -883,14 +883,29 @@ export function usePlyhouse(): PlyhouseController {
   )
 
   const newStudy = useCallback(
-    async (startFen?: string, kind?: GameKind) => {
+    async (startFen?: string, kind?: GameKind, title?: string) => {
       const rules = rulesFor(kind ?? gameKind(gameRef.current))
+      let opened: string | null = null
       await transition(async () => {
-        replaceGame(rules.createGame(startFen), true)
+        const study = rules.createGame(startFen, title)
+        replaceGame(study, true)
         setPage('workspace')
+        opened = study.id
       })
+      return opened
     },
     [transition, replaceGame]
+  )
+
+  const setStartPosition = useCallback(
+    (startFen: string) => {
+      const g = gameRef.current
+      const root = g.nodes[g.rootId]
+      if (root.children.length) return
+      const fen = rulesFor(g).setupPosition(startFen)
+      commit({ ...g, nodes: { [root.id]: { ...root, fen } } })
+    },
+    [commit]
   )
 
   const openWorkspace = useCallback(
@@ -987,8 +1002,9 @@ export function usePlyhouse(): PlyhouseController {
         return false
       }
       try {
-        const text = await api.importFile()
-        return text ? await importText(text, 0, onError) : false
+        const file = await api.importFile()
+        if (file instanceof Uint8Array) return new Blob([file])
+        return file ? await importText(file, 0, onError) : false
       } catch (e) {
         onError(messageOf(e))
         return false
@@ -1454,6 +1470,7 @@ export function usePlyhouse(): PlyhouseController {
     clearError,
     saveStatus,
     newStudy,
+    setStartPosition,
     loadStudy,
     deleteStudy,
     renameStudy,

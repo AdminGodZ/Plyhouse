@@ -236,7 +236,8 @@ export interface PlyhouseAPI {
   saveGame(game: GameDocument): Promise<LibraryEntry>
   loadGame(id: string): Promise<GameDocument>
   deleteGame(id: string): Promise<void>
-  importFile(): Promise<string | null>
+  /** The text of a chosen game file, the bytes of a chosen picture, or null when cancelled. */
+  importFile(): Promise<string | Uint8Array<ArrayBuffer> | null>
   /** A native folder picker; null when cancelled. */
   chooseFolder(title: string): Promise<string | null>
   /** Saves a game file; `format` picks the extension (PGN unless given). */

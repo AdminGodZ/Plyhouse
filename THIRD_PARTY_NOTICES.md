@@ -28,6 +28,10 @@ The chess piece sets are unmodified SVG files, taken from the [lichess-org/lila]
 
 The boards, the checkers pieces and the move-quality icons are drawn in Plyhouse's own code. The Book icon is Lucide's `book-open`, ISC.
 
+## Screenshot reader
+
+The network that reads chess positions from screenshots was trained for Plyhouse, on boards drawn by the scripts in `scripts/board-reader`. They use the chess piece sets listed above, the chess figures of the fonts [DejaVu Sans](https://dejavu-fonts.github.io/) (Bitstream Vera license), [Fairfax HD](https://github.com/kreativekorp/open-relay), [Gothic A1](https://fonts.google.com/specimen/Gothic+A1), [JuliaMono](https://github.com/cormullion/juliamono) and [Noto Sans Symbols 2](https://fonts.google.com/noto/specimen/Noto+Sans+Symbols+2) (all SIL Open Font License 1.1), and positions from the first 36,000 games of `lichess_db_standard_rated_2026-09.pgn.zst` in the [lichess.org open database](https://database.lichess.org/), CC0 1.0 Universal. Plyhouse ships only the resulting weights, not the fonts or the games.
+
 ## Opening data
 
 Opening positions are derived from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings/tree/a6189a30dc273ccb21fc2536a9a2fefd5592a67a), CC0 1.0 Universal, containing 3,865 named lines and 7,982 unique positions. A further 4,060 positions come from the [lichess.org open database](https://database.lichess.org/), CC0 1.0 Universal: the first 3,000,000,000 bytes of each of `lichess_db_standard_rated_2026-06.pgn.zst` through `2026-09`, which contain 623,337 rated blitz, rapid and classical games between players rated 2200+. Positions within 40 plies that occur in at least 1 of 5,000 of those games are kept. To rebuild, run `for m in 06 07 08 09; do curl -s -r 0-2999999999 https://database.lichess.org/standard/lichess_db_standard_rated_2026-$m.pgn.zst | zstd -dc 2>/dev/null; done | npx tsx scripts/build-opening-book.ts <chess-openings checkout> - "<source description>"`, then Prettier. The CC0 text is included in `resources/openings/CC0.txt`. This is opening data only; Plyhouse's analysis and interface are independently implemented.

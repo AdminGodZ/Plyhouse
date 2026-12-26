@@ -7,7 +7,7 @@ import {
   type IpcMainEvent,
   type IpcMainInvokeEvent
 } from 'electron'
-import { join, basename } from 'node:path'
+import { join, basename, extname } from 'node:path'
 import { access, readFile, stat, writeFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -38,6 +38,7 @@ let engines: EngineManager
 let closeAuthorized = false
 let quitRequested = false
 let restartToUpdate = false
+const PICTURES = ['png', 'jpg', 'jpeg', 'webp']
 const FIRST_UPDATE_CHECK_MS = 5000
 const UPDATE_CHECK_MS = 12 * 60 * 60 * 1000
 const updates = new Updates({
@@ -115,15 +116,23 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
       title: 'Import game or position',
       properties: ['openFile'],
       filters: [
-        { name: 'Games and positions', extensions: ['pgn', 'pdn', 'fen', 'txt'] },
+        {
+          name: 'Games, positions and screenshots',
+          extensions: ['pgn', 'pdn', 'fen', 'txt', ...PICTURES]
+        },
         { name: 'Chess (PGN, FEN)', extensions: ['pgn', 'fen'] },
-        { name: 'Checkers (PDN)', extensions: ['pdn'] }
+        { name: 'Checkers (PDN)', extensions: ['pdn'] },
+        { name: 'Screenshots of a chessboard', extensions: PICTURES }
       ]
     })
     if (result.canceled) return null
     const file = result.filePaths[0]
-    if ((await stat(file)).size > 2_000_000)
-      throw new Error('Choose a game or position file smaller than 2 MB.')
+    const { size } = await stat(file)
+    if (PICTURES.includes(extname(file).slice(1).toLowerCase())) {
+      if (size > 50_000_000) throw new Error('Choose a picture smaller than 50 MB.')
+      return new Uint8Array(await readFile(file))
+    }
+    if (size > 2_000_000) throw new Error('Choose a game or position file smaller than 2 MB.')
     return readFile(file, 'utf8')
   })
   handle('export-file', async (text: string, title: string, format: unknown = 'PGN') => {

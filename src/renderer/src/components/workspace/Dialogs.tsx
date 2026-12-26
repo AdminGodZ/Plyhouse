@@ -33,11 +33,12 @@ import { GAMES, enginePlays, engineIdFor, rulesFor, type GameKind } from '../../
 import { CheckersPositionEditor } from '@/components/checkers/CheckersPositionEditor'
 import { BoardThumbnail } from './BoardThumbnail'
 import { LibraryList } from './LibraryList'
+import type { Correction } from '@/hooks/use-screenshot'
 import { forgetInspected, inspectedEngine, rememberInspected } from '@/lib/inspected-engines'
 export type DialogKey =
   'import' | 'position' | 'play' | 'engines' | 'library' | 'rename' | 'appearance' | null
 const names: Record<Exclude<DialogKey, null>, [string, string]> = {
-  import: ['Analyze a game', 'Choose a saved game, open a file or paste moves below.'],
+  import: ['Analyze a game', 'Choose a saved game, open a file, or paste moves or a screenshot.'],
   position: ['Set up a position', 'Place pieces on the board or edit the FEN.'],
   play: ['Start a game', 'Choose your opponent and time control.'],
   engines: ['Engine settings', 'Configure the bundled engine or add a local UCI engine.'],
@@ -85,15 +86,18 @@ export function Choice({
 }
 function PositionEditor({
   initial,
+  problem = '',
   onApply
 }: {
+  /** Can break the rules of chess, such as a screenshot with a covered king. */
   initial: string
+  problem?: string
   onApply: (fen: string) => void
 }): React.JSX.Element {
   const { boardStyle, appColor } = useBoardAppearance()
   type Placed = { type: PieceSymbol; color: Side }
   const read = (fen: string): Record<string, Placed> => {
-    const chess = new Chess(fen),
+    const chess = new Chess(fen, { skipValidation: true }),
       map: Record<string, Placed> = {}
     for (const piece of chess.board().flat())
       if (piece) map[piece.square] = { type: piece.type, color: piece.color }
@@ -104,7 +108,7 @@ function PositionEditor({
   const [rights, setRights] = useState(initial.split(' ')[2] || '-')
   const [fen, setFen] = useState(initial)
   const [selected, setSelected] = useState<Placed | null>({ type: 'p', color: 'w' })
-  const [error, setError] = useState('')
+  const [error, setError] = useState(problem)
   const compose = (pieces: Record<string, Placed>, turn: Side, castles: string): void => {
     const rows: string[] = []
     for (let rank = 8; rank >= 1; rank--) {
@@ -466,7 +470,9 @@ export function WorkspaceDialogs({
   dialog,
   kind = 'chess',
   opponent,
-  onDialogChange
+  onDialogChange,
+  onPicture,
+  correction
 }: {
   c: PlyhouseController
   dialog: DialogKey
@@ -474,6 +480,9 @@ export function WorkspaceDialogs({
   kind?: GameKind
   opponent: PlaySettings['opponent']
   onDialogChange: (key: DialogKey) => void
+  onPicture: (picture: Blob) => void
+  /** A misread screenshot, for the position editor to put right. */
+  correction: Correction | null
 }): React.JSX.Element {
   const [text, setText] = useState(''),
     [error, setError] = useState(''),
@@ -504,8 +513,9 @@ export function WorkspaceDialogs({
     }
   }, [dialog, engineId, inspect])
   const close = (): void => onDialogChange(null)
-  const finishImport = (success: boolean): void => {
-    if (success) close()
+  const finishImport = (result: boolean | Blob): void => {
+    if (result instanceof Blob) onPicture(result)
+    else if (result) close()
   }
   // Saved games of the dialog's game with moves in them, newest first, to analyze directly.
   const libraryMatches =
@@ -609,7 +619,9 @@ export function WorkspaceDialogs({
                 ) : null}
               </section>
             ) : null}
-            <Label htmlFor="import-game">Paste {GAMES[kind].fileFormat} or FEN</Label>
+            <Label htmlFor="import-game">
+              Paste {GAMES[kind].fileFormat}, FEN{kind === 'chess' ? ' or a screenshot' : ''}
+            </Label>
             <Textarea
               id="import-game"
               aria-label="PGN, PDN or FEN to import"
@@ -668,13 +680,18 @@ export function WorkspaceDialogs({
           />
         ) : dialog === 'position' ? (
           <PositionEditor
-            key={c.game.currentId}
+            key={correction?.fen ?? c.game.currentId}
             initial={
-              c.page === 'workspace' && rulesFor(c.game).kind === 'chess'
+              correction?.fen ??
+              (c.page === 'workspace' && rulesFor(c.game).kind === 'chess'
                 ? c.game.nodes[c.game.currentId].fen
-                : GAMES.chess.startFen
+                : GAMES.chess.startFen)
             }
-            onApply={(fen) => void c.newStudy(fen, 'chess').then(close)}
+            problem={correction?.problem}
+            onApply={(fen) => {
+              const open = correction?.onApply ?? ((fen) => c.newStudy(fen, 'chess'))
+              void Promise.resolve(open(fen)).then(close)
+            }}
           />
         ) : null}
         {dialog === 'rename' ? (
