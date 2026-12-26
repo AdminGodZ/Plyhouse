@@ -1,0 +1,121 @@
+/** Launch the built desktop app with a disposable library and use the player controls. */
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron, type Locator, type Page } from 'playwright-core'
+
+async function withApp(library: string, run: (page: Page) => Promise<void>): Promise<void> {
+  const env = { ...process.env } as Record<string, string>
+  delete env.ELECTRON_RUN_AS_NODE
+  const app = await _electron.launch({ args: ['.'], env: { ...env, PLYHOUSE_USER_DATA: library } })
+  try {
+    const page = await app.firstWindow()
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.setDefaultTimeout(10000)
+    await page.getByRole('main', { name: 'Home' }).waitFor()
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].setContentSize(1000, 700)
+    )
+    await run(page)
+    assert.deepEqual(errors, [])
+  } finally {
+    await app.close()
+  }
+}
+
+async function play(page: Page): Promise<void> {
+  const button = (name: string | RegExp): Locator =>
+    page.getByRole('button', { name, exact: typeof name === 'string' })
+  const click = (name: string | RegExp): Promise<void> => button(name).click()
+  const current = page.locator('.ph-moves [aria-current="true"]')
+  const dialog = page.getByRole('dialog')
+  await click('Previous move')
+  await click('Analyze game')
+  await current.waitFor()
+  assert.equal(await current.innerText(), 'b5')
+  const bar = await page.locator('.ph-eval').boundingBox()
+  const board = await page.getByRole('group', { name: 'Chess board' }).boundingBox()
+  assert.ok(bar && board && board.height > 300 && Math.abs(bar.height - board.height) < 1)
+  await click('Play')
+  await click('Cancel')
+  assert.equal(await button('Analyze').getAttribute('aria-pressed'), 'true')
+  await click('Plyhouse home')
+  await click(/^Analyze a game/)
+  const input = dialog.getByRole('textbox')
+  await input.fill('1. e4 oops')
+  await click('Import')
+  await dialog.getByRole('alert').waitFor()
+  assert.equal(await input.inputValue(), '1. e4 oops')
+  await click('Cancel')
+  await click('Library')
+  await dialog.getByRole('searchbox').or(dialog.getByRole('textbox')).waitFor()
+  assert.equal(await dialog.getByRole('alert').count(), 0)
+  await click('Close')
+  await click('Set up a position')
+  await button('Open position').waitFor()
+  assert.ok(await dialog.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+  await click('Close')
+  await click('Checkers')
+  await click('Set up a position')
+  await button('Open position').waitFor()
+  assert.ok(await dialog.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+  await click('Close')
+  await click(/^Play a friend/)
+  await click('Start game')
+  await page.getByText('Black to move', { exact: true }).waitFor()
+  await click(/^Square 11,/)
+  await click(/^Square 15,/)
+  await current.waitFor()
+  assert.equal(await current.innerText(), '11-15')
+  assert.ok(await current.isDisabled())
+  await click('Analyze')
+  await click('Stay')
+  await click('Pause')
+  await click('Analyze')
+  await click('Stay')
+  await click('Resume')
+  await click('Take back')
+  await current.waitFor({ state: 'detached' })
+  await click('Offer draw')
+  await click('Decline')
+  await click('Offer draw')
+  await click('Accept draw')
+  await page.getByText('Draw', { exact: true }).waitFor()
+  await click('Plyhouse home')
+  await click('Chess')
+  await click(/^Play a friend/)
+  await click('Start game')
+  for (const square of ['e2', 'e4', 'd7', 'd5', 'e4', 'd5'])
+    await page.locator(`[data-square="${square}"]`).click()
+  assert.equal(await current.innerText(), 'exd5')
+  await click('Mute game sounds')
+  await click('Plyhouse home')
+  await click('Leave game')
+  await page.getByRole('main', { name: 'Home' }).waitFor()
+  await button('Enable game sounds').waitFor()
+}
+
+async function main(): Promise<void> {
+  const library = await mkdtemp(join(tmpdir(), 'plyhouse-player-'))
+  try {
+    await withApp(library, play)
+    await withApp(library, async (page) => {
+      await page.getByRole('button', { name: 'Enable game sounds' }).click()
+      await page.getByRole('button', { name: 'Open study', exact: true }).click()
+      const move = page.locator('.ph-moves [aria-current="true"]')
+      await move.waitFor()
+      assert.equal(await move.innerText(), 'exd5')
+    })
+    console.log(
+      'Preview, import, game controls, local chess and checkers, saved study and mute setting passed.'
+    )
+  } finally {
+    await rm(library, { recursive: true, force: true, maxRetries: 5 })
+  }
+}
+void main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

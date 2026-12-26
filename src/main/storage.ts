@@ -11,6 +11,7 @@ import type {
 } from '../shared/types'
 import {
   defaultPreferences,
+  parseGameJson,
   safeId,
   validateGame as validateGameBase,
   validatePreferences
@@ -21,6 +22,10 @@ import { REGICIDE_DEFAULT_OPTIONS } from './regicide'
 
 const validateGame = (value: unknown): GameDocument =>
   validateStoredMateEvidence(validateGameBase(value))
+
+async function readGame(file: string): Promise<GameDocument> {
+  return validateStoredMateEvidence(parseGameJson(await readFile(file, 'utf8')))
+}
 
 interface State {
   lastId: string | null
@@ -93,17 +98,18 @@ export class Storage {
     } catch {
       /* First launch or damaged settings: recover studies independently. */
     }
-    const files = await readdir(join(this.directory, 'games'))
-    for (const file of files.filter((name) => name.endsWith('.json'))) {
-      try {
-        this.entries.push(
-          toLibraryEntry(
-            validateGame(JSON.parse(await readFile(join(this.directory, 'games', file), 'utf8')))
-          )
-        )
-      } catch {
-        /* Keep malformed files on disk for recovery. */
-      }
+    const directory = join(this.directory, 'games')
+    const files = (await readdir(directory)).filter((name) => name.endsWith('.json'))
+    // Overlap reads, bounding the number of open files and study documents in memory.
+    const batchSize = 4
+    for (let i = 0; i < files.length; i += batchSize) {
+      const results = await Promise.allSettled(
+        files
+          .slice(i, i + batchSize)
+          .map(async (file) => toLibraryEntry(await readGame(join(directory, file))))
+      )
+      // Leave malformed files on disk for recovery and preserve directory order for ties.
+      for (const item of results) if (item.status === 'fulfilled') this.entries.push(item.value)
     }
   }
   private saveState(): Promise<void> {
@@ -125,9 +131,7 @@ export class Storage {
   private async restoreCheckpoint(): Promise<void> {
     let game: GameDocument
     try {
-      game = validateGame(
-        JSON.parse(await readFile(join(this.directory, 'checkpoint.json'), 'utf8'))
-      )
+      game = await readGame(join(this.directory, 'checkpoint.json'))
     } catch {
       return
     }
@@ -190,9 +194,7 @@ export class Storage {
     })
   }
   async loadGame(id: string): Promise<GameDocument> {
-    return validateGame(
-      JSON.parse(await readFile(join(this.directory, 'games', safeId(id) + '.json'), 'utf8'))
-    )
+    return readGame(join(this.directory, 'games', safeId(id) + '.json'))
   }
   deleteGame(id: string): Promise<void> {
     safeId(id)

@@ -1,4 +1,4 @@
-import { Chess } from 'chess.js'
+import { Chess, validateFen } from 'chess.js'
 import type { EngineProfile, GameDocument, GameKind, Preferences, SearchRequest } from './types'
 import { setupPosition } from './game'
 import { applyMove, parseFen, toFen } from './games/checkers'
@@ -18,13 +18,27 @@ export function safeId(id: unknown): string {
   return id
 }
 export function validateGame(value: unknown): GameDocument {
+  return validateOwnedGame(structuredClone(value))
+}
+
+/** JSON.parse already gives us an isolated snapshot, unlike a document passed by a caller. */
+export function parseGameJson(text: string): GameDocument {
+  return validateOwnedGame(JSON.parse(text))
+}
+
+function validateChessFen(fen: string): void {
+  // The same validator used by Chess.load, without building a board and hashing every piece.
+  // Preserve Chess.load's shorthand handling and exact errors for nonstandard inputs.
+  if (!validateFen(fen).ok) new Chess(fen)
+}
+
+function validateOwnedGame(value: unknown): GameDocument {
   if (!value || typeof value !== 'object') throw new Error('Invalid game document.')
-  const game = structuredClone(value) as GameDocument
+  const game = value as GameDocument
   safeId(game.id)
   if (game.kind !== undefined && game.kind !== 'chess' && game.kind !== 'checkers')
     throw new Error('Unknown game type.')
-  const checkPosition =
-    game.kind === 'checkers' ? (fen: string) => parseFen(fen) : (fen: string) => new Chess(fen)
+  const checkPosition = game.kind === 'checkers' ? parseFen : validateChessFen
   if (
     !game.nodes ||
     typeof game.nodes !== 'object' ||
@@ -41,7 +55,8 @@ export function validateGame(value: unknown): GameDocument {
     throw new Error('Invalid PGN headers.')
   if (Object.keys(game.headers).some((key) => !/^[A-Za-z0-9_]+$/.test(key)))
     throw new Error('Invalid PGN header name.')
-  if (Object.keys(game.nodes).length > 10001) throw new Error('Study exceeds 10,000 moves.')
+  const nodeCount = Object.keys(game.nodes).length
+  if (nodeCount > 10001) throw new Error('Study exceeds 10,000 moves.')
   const visited = new Set<string>()
   const pending = [game.rootId]
   while (pending.length) {
@@ -69,7 +84,7 @@ export function validateGame(value: unknown): GameDocument {
       pending.push(child)
     }
   }
-  if (visited.size !== Object.keys(game.nodes).length || game.nodes[game.rootId].parentId !== null)
+  if (visited.size !== nodeCount || game.nodes[game.rootId].parentId !== null)
     throw new Error('Move tree contains disconnected positions.')
   if (JSON.stringify(game).length > 10_000_000) throw new Error('Study exceeds the 10 MB limit.')
   return game
@@ -214,7 +229,7 @@ export const defaultPreferences: Preferences = {
   theme: 'dark',
   orientation: 'w',
   showArrows: true,
-  sound: false,
+  gameSounds: true,
   pieceStyle: DEFAULT_PIECE_STYLE,
   boardStyle: DEFAULT_BOARD_STYLE
 }
@@ -244,6 +259,9 @@ export function validatePreferences(value: Preferences): Preferences {
   return {
     ...defaultPreferences,
     ...value,
+    // The unused "sound" placeholder in old libraries was always false.
+    gameSounds:
+      typeof value.gameSounds === 'boolean' ? value.gameSounds : defaultPreferences.gameSounds,
     reviewDepth: value.reviewDepth ?? defaultPreferences.reviewDepth,
     // Only known names come back, so a stored path or URL can never reach an image source.
     pieceStyle: currentPieceStyle(value.pieceStyle),

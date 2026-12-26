@@ -70,7 +70,9 @@ Both engines are included. Once installed, Plyhouse works offline without an acc
 - **Explore a variation** by playing a different move or clicking a move in an engine line. Plyhouse keeps the original line alongside yours.
 - **Run an engine match** from any position. Set a time per move, choose each side's strength and swap colors between games.
 
-Click the study title to rename it. Click **Plyhouse** to save and return Home. Your library keeps the moves, notes, variations and review together.
+Click the study title to rename it. **Home** saves the study to your library, including moves, notes, variations and reviews. Leaving a live game or match ends it after you confirm. Open the saved study to analyze the position.
+
+Use the speaker button on Home or at the board to mute game sounds. Your choice carries over to the next session. Moves and captures have distinct sounds during play and engine matches. Analysis and replays stay silent.
 
 <details>
 <summary><strong>Keyboard shortcuts and board controls</strong></summary>
@@ -83,7 +85,7 @@ Click the study title to rename it. Click **Plyhouse** to save and return Home. 
 | Jump to the start or end | `↑` / `↓` or `Home` / `End` |
 | Flip the board           | `F`                         |
 
-In chess, drag with the right mouse button to draw a yellow arrow. Hold `Shift` for red or `Alt` for green. **Board & pieces** lets you change the board, switch chess sets or hide the pieces for blindfold practice.
+In chess, drag with the right mouse button to draw a yellow arrow. Hold `Shift` for red or `Alt` for green. **Settings → Board & pieces** lets you change the board, switch chess sets or hide the pieces for blindfold practice.
 
 </details>
 
@@ -202,7 +204,7 @@ npm run build:regicide
 npm run dev
 ```
 
-For chess alone, skip `npm run build:regicide`. The locked npm dependencies include both Stockfish builds. Plyhouse marks Regicide as unavailable until its executable is built.
+For chess and local two-player checkers, skip `npm run build:regicide`. The locked npm dependencies include both Stockfish builds. Plyhouse marks Regicide as unavailable until its executable is built.
 
 <details>
 <summary><strong>Development workflow and engine builds</strong></summary>
@@ -236,6 +238,8 @@ npm test
 ```
 
 [CI](.github/workflows/ci.yml) builds Regicide and runs these checks on pull requests and pushes to `master`. Local Regicide tests need a built executable. The optional native Stockfish test reads `PLYHOUSE_NATIVE_STOCKFISH_PATH`.
+
+After building, run `npm run test:player` on a desktop to exercise the controls, local play, imports and saved preferences in a temporary library.
 
 Type checking uses TypeScript 7 through the `typescript-compiler` alias. Keep the explicit compiler commands in [package.json](package.json). The `typescript` package stays at 6.0.3 for the compiler API used by typescript-eslint. ESLint 10 uses `@eslint-react/eslint-plugin`.
 

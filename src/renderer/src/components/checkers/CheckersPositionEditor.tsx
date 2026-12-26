@@ -107,8 +107,8 @@ export function CheckersPositionEditor({
     }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-center gap-1">
+    <div className="ph-position-editor">
+      <div className="ph-palette">
         {PALETTE.map((piece) => (
           <Button
             key={`${piece.color}-${piece.king}`}
@@ -118,6 +118,7 @@ export function CheckersPositionEditor({
                 : 'ghost'
             }
             size="icon"
+            aria-pressed={selected?.color === piece.color && selected.king === piece.king}
             aria-label={`Place ${piece.color} ${piece.king ? 'king' : 'man'}`}
             onClick={() => setSelected(piece)}
           >
@@ -127,6 +128,7 @@ export function CheckersPositionEditor({
         <Button
           variant={selected === null ? 'secondary' : 'ghost'}
           size="icon"
+          aria-pressed={selected === null}
           aria-label="Erase piece"
           onClick={() => setSelected(null)}
         >
@@ -134,7 +136,7 @@ export function CheckersPositionEditor({
         </Button>
       </div>
       <div
-        className="mx-auto grid w-72 grid-cols-8 overflow-hidden rounded-sm"
+        className="ph-position-board grid grid-cols-8 overflow-hidden rounded-sm"
         aria-label="Position editor board"
         style={{
           backgroundImage: `url("${boardImage(boardStyle.id)}")`,
