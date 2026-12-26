@@ -1,7 +1,8 @@
 /**
  * Opens an installed Plyhouse and uses it: a chess game with Stockfish, a checkers game with
- * Regicide, a review of each, then a restart to see that the library was saved. The release
- * workflow runs it on every system before it publishes the installers.
+ * Regicide, a review of each and a position from a screenshot, then a restart to see that the
+ * library was saved. The release workflow runs it on every system before it publishes the
+ * installers.
  *
  *   node --import tsx scripts/test-package.ts <executable> [folder for screenshots]
  *
@@ -55,6 +56,35 @@ async function paste(page: Page, text: string): Promise<void> {
     clipboardData.setData('text/plain', value)
     window.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }))
   }, text)
+}
+
+/** Pastes a picture of a stream, where the board fills a part of the screen. */
+async function pasteScreenshot(page: Page): Promise<void> {
+  const picture = readFileSync(resolve('tests/screenshots/stream.png')).toString('base64')
+  const started = Date.now()
+  await page.evaluate((base64) => {
+    const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }))
+  }, picture)
+  await page.getByText('Position from your screenshot.').waitFor({ timeout: MINUTE })
+  console.log(`  read in ${((Date.now() - started) / 1000).toFixed(1)} s`)
+  await page.getByText('Black to move', { exact: true }).first().waitFor()
+  for (const [square, piece] of [
+    ['g5', /white bishop/i],
+    ['c3', /white knight/i],
+    ['e7', /black queen/i]
+  ] as const)
+    assert.match(
+      (await page.locator(`[data-square="${square}"]`).getAttribute('aria-label')) ?? '',
+      piece
+    )
+  const analysis = page.getByRole('region', { name: 'Engine analysis' })
+  await analysis
+    .filter({ hasText: '1… ' })
+    .getByText(/depth (1[4-9]|[2-9]\d)/)
+    .waitFor({ timeout: 2 * MINUTE })
 }
 
 /** `next` starts the engine's line after `move`, so an earlier position's analysis doesn't count. */
@@ -153,18 +183,27 @@ async function main(): Promise<void> {
   await page.screenshot({ path: join(screenshots, 'checkers.png') })
   await page.getByRole('button', { name: 'Plyhouse home' }).click()
   await page.getByRole('main', { name: 'Home' }).waitFor()
+
+  console.log('Screenshot')
+  await pasteScreenshot(page)
+  await page.screenshot({ path: join(screenshots, 'screenshot.png') })
+  await page.getByRole('button', { name: 'Plyhouse home' }).click()
+  await page.getByRole('main', { name: 'Home' }).waitFor()
   assert.deepEqual(errors, [])
   await app.close()
 
   console.log('Restart')
   ;({ app, page, errors } = await open())
-  for (const game of ['Chess', 'Checkers']) {
+  for (const [game, saved] of [
+    ['Chess', '2 chess studies'],
+    ['Checkers', '1 checkers study']
+  ]) {
     await page.getByRole('group', { name: 'Game' }).getByRole('button', { name: game }).click()
-    await page.getByText(`1 ${game.toLowerCase()} study`).waitFor({ timeout: MINUTE })
+    await page.getByText(saved).waitFor({ timeout: MINUTE })
   }
   assert.deepEqual(errors, [])
   await app.close()
-  console.log('Both games, both engines and the library work.')
+  console.log('Both games, both engines, screenshots and the library work.')
 }
 
 main()
