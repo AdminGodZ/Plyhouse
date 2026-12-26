@@ -35,6 +35,8 @@ import {
 import { AboutDialog } from '@/components/workspace/AboutDialog'
 import { WorkspaceDialogs, type DialogKey } from '@/components/workspace/Dialogs'
 import { shortcutFor } from '@/lib/shortcuts'
+import { ScreenshotMessage } from '@/components/workspace/ScreenshotMessage'
+import { useScreenshot, type Correction } from '@/hooks/use-screenshot'
 
 /** Home usually follows within a few hundredths of a second, too soon for a message. */
 function Loading(): React.JSX.Element | null {
@@ -63,10 +65,16 @@ export default function App(): React.JSX.Element {
   const [about, setAbout] = useState(window.location.hash === '#about' ? 1 : 0)
   const showAbout = useCallback(() => setAbout((opened) => opened + 1), [])
   useEffect(() => window.api?.onShowAbout?.(showAbout), [showAbout])
+  /** What to do after a live game is left, and how to go on playing instead. */
   const [pending, setPending] = useState<{
-    action: WorkspaceAction
+    run: () => void
     resume: (() => void) | undefined
   } | null>(null)
+  const [correction, setCorrection] = useState<Correction | null>(null)
+  const showDialog = useCallback((key: DialogKey) => {
+    setCorrection(null)
+    setDialog(key)
+  }, [])
   const { navigate, flip, newStudy, goHome, setMode, page } = c
   const playing = c.play.status === 'running' || c.play.status === 'paused'
   const matching =
@@ -96,14 +104,30 @@ export default function App(): React.JSX.Element {
     },
     [goHome, kind, newStudy, setMode]
   )
-  const requestAction = useCallback(
-    (action: WorkspaceAction) => {
-      if (!active) return act(action)
+  const guard = useCallback(
+    (run: () => void) => {
+      if (!active) return run()
       pause?.()
-      setPending({ action, resume: pause })
+      setPending({ run, resume: pause })
     },
-    [active, act, pause]
+    [active, pause]
   )
+  const requestAction = useCallback(
+    (action: WorkspaceAction) => guard(() => act(action)),
+    [guard, act]
+  )
+  const leaveForScreenshot = useCallback(
+    (run: () => void) => {
+      setDialog(null)
+      guard(run)
+    },
+    [guard]
+  )
+  const correct = useCallback((next: Correction) => {
+    setCorrection(next)
+    setDialog('position')
+  }, [])
+  const screenshots = useScreenshot(c, leaveForScreenshot, correct)
   const mac = window.api?.platform === 'darwin'
   const { theme, appColor } = c.preferences
   const boardAppearance = useMemo(
@@ -203,10 +227,11 @@ export default function App(): React.JSX.Element {
                 c={c}
                 kind={kind}
                 onKindChange={setHomeKind}
-                onDialogChange={setDialog}
+                onDialogChange={showDialog}
                 onAbout={showAbout}
                 update={update === closedUpdate ? null : update}
                 onUpdateClose={() => setClosedUpdate(update)}
+                message={<ScreenshotMessage screenshots={screenshots} />}
                 onPlay={(opponent) => {
                   setOpponentType(opponent)
                   setDialog('play')
@@ -216,11 +241,12 @@ export default function App(): React.JSX.Element {
               <div className="ph-app">
                 <WorkspaceHeader
                   c={c}
-                  onDialogChange={setDialog}
+                  onDialogChange={showDialog}
                   onAbout={showAbout}
                   onAction={requestAction}
                 />
-                <main className="relative min-h-0">
+                <main className="relative flex min-h-0 flex-col">
+                  <ScreenshotMessage screenshots={screenshots} />
                   <ResizablePanelGroup orientation="horizontal" className="h-full">
                     <ResizablePanel defaultSize="62%" minSize="520px">
                       <div className="ph-stage">
@@ -287,7 +313,7 @@ export default function App(): React.JSX.Element {
                           <MatchPanel c={c} />
                         ) : null}
                         {analyzing ? (
-                          <EngineSection c={c} onManageEngines={() => setDialog('engines')} />
+                          <EngineSection c={c} onManageEngines={() => showDialog('engines')} />
                         ) : null}
                         <section className="ph-history" aria-label="Move history">
                           <h2>Moves</h2>
@@ -349,7 +375,7 @@ export default function App(): React.JSX.Element {
                   onClick={() => {
                     setPending(null)
                     setMode('analyze')
-                    act(pending.action)
+                    pending.run()
                   }}
                 >
                   Leave {matching ? 'match' : 'game'}
@@ -365,7 +391,9 @@ export default function App(): React.JSX.Element {
             dialog={dialog}
             kind={kind}
             opponent={opponentType}
-            onDialogChange={setDialog}
+            onDialogChange={showDialog}
+            onPicture={(picture) => void screenshots.open(picture)}
+            correction={correction}
           />
         )}
         {about > 0 && <AboutDialog key={about} update={update} onClose={() => setAbout(0)} />}

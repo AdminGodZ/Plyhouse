@@ -42,6 +42,8 @@ interface HomePageProps {
   onAbout: () => void
   update: UpdateNotice | null
   onUpdateClose: () => void
+  /** Shown below the header, such as a screenshot being read. */
+  message: React.ReactNode
 }
 
 const STEP_MS = 1400
@@ -243,7 +245,8 @@ export default function HomePage({
   onPlay,
   onAbout,
   update,
-  onUpdateClose
+  onUpdateClose,
+  message
 }: HomePageProps): React.JSX.Element {
   const { importText, library } = c
   React.useEffect(() => {
@@ -326,6 +329,7 @@ export default function HomePage({
         </div>
       </header>
       {update && <UpdateMessage key={update.version} notice={update} onClose={onUpdateClose} />}
+      {message}
       <main className="ph-home" aria-label="Home">
         <div className="ph-home-layout">
           <GamePreview
@@ -377,7 +381,9 @@ export default function HomePage({
                   <ScanSearch />
                   Analyze a game
                   <span className="ml-auto text-xs font-normal text-muted-foreground">
-                    Open or paste {rules.fileFormat} or FEN
+                    {kind === 'chess'
+                      ? 'Paste PGN, FEN or a screenshot'
+                      : `Open or paste ${rules.fileFormat} or FEN`}
                   </span>
                   <ChevronRight />
                 </button>

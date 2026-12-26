@@ -104,7 +104,10 @@ function PieceImage({
         height: size,
         display: 'block',
         objectFit: 'contain',
-        pointerEvents: 'none'
+        pointerEvents: 'none',
+        // A layer of its own: while dragged, the piece would otherwise take a copy of its square's
+        // highlight and of the arrows above it along.
+        isolation: 'isolate'
       }}
     />
   )
