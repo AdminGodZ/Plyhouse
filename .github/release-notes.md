@@ -5,6 +5,7 @@ Checkers now has nearly everything chess has, and the engines can use your whole
 - **Checkers screenshots.** PENDING
 - **Your own checkers engines.** Add an engine made for CheckerBoard, such as KingsRow, Cake or GuiNN, or another build of Regicide. It analyzes and plays, and in **Match** you can pair any two. KingsRow and Cake only exist for Windows.
 - **Checkers reviews** have the same grades as chess now, with **Brilliant**, **Great**, **Miss** and **Book**. The board shows the grade on the piece that moved.
+- **Fairer grades in lost games.** A move that gives material away there is a **Mistake** now, no longer **Excellent**, in chess and checkers. Checkers reviews also say how many pieces it gave away. Choose **Review again** to regrade an older game.
 - **Full strength.** In the engine settings, let an engine use every processor core and far more memory, and choose how long it thinks about each move. The usual settings stay easy on your computer.
 - **Evaluation bar.** It moves calmly instead of jumping with every new depth. When the engine has found a mate, the bar keeps it from move to move.
 - **Drawing.** Right-click a square to mark it, or drag with the right button to draw an arrow, on both boards. PGN and PDN files keep your drawings.
