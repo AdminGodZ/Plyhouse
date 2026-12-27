@@ -2,7 +2,7 @@
 
 Checkers now has nearly everything chess has, and the engines can use your whole computer.
 
-- **Checkers screenshots.** PENDING
+- **Checkers screenshots.** Paste a picture of a checkers board, for example from a live stream, and its position opens with the engine running. Plyhouse sees by itself whether it is chess or checkers, and names squares that were hard to read. The board has to be 8 × 8 and seen from straight above.
 - **Your own checkers engines.** Add an engine made for CheckerBoard, such as KingsRow, Cake or GuiNN, or another build of Regicide. It analyzes and plays, and in **Match** you can pair any two. KingsRow and Cake only exist for Windows.
 - **Checkers reviews** have the same grades as chess now, with **Brilliant**, **Great**, **Miss** and **Book**. The board shows the grade on the piece that moved.
 - **Fairer grades in lost games.** A move that gives material away there is a **Mistake** now, no longer **Excellent**, in chess and checkers. Checkers reviews also say how many pieces it gave away. Choose **Review again** to regrade an older game.
