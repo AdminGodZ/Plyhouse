@@ -124,24 +124,25 @@
 .dark {
   color-scheme: dark;
   --q-excellent: #81b64c;
-  --background: oklch(from var(--tone) 19% calc(c * 0.07) h);
+  /* The page is black in every color. The hue shows in what lies on it. */
+  --background: #000000;
   --foreground: oklch(from var(--tone) 96% calc(c * 0.04) h);
-  --surface: oklch(from var(--tone) 23% calc(c * 0.07) h);
-  --raised: oklch(from var(--tone) 28% calc(c * 0.08) h);
-  --hover: oklch(from var(--tone) 33% calc(c * 0.13) h);
+  --surface: oklch(from var(--tone) 14.5% calc(c * 0.07) h);
+  --raised: oklch(from var(--tone) 17.5% calc(c * 0.08) h);
+  --hover: oklch(from var(--tone) 24% calc(c * 0.13) h);
   --subtle: oklch(from var(--tone) 69% calc(c * 0.1) h);
   --primary: oklch(from var(--tone) 83% calc(c * 0.7) h);
   --primary-hover: oklch(from var(--tone) 92% calc(c * 0.45) h);
   --primary-foreground: oklch(from var(--tone) 22% calc(c * 0.2) h);
-  --secondary: oklch(from var(--tone) 31% calc(c * 0.1) h);
-  --muted: oklch(from var(--tone) 29% calc(c * 0.1) h);
+  --secondary: oklch(from var(--tone) 23% calc(c * 0.1) h);
+  --muted: oklch(from var(--tone) 21% calc(c * 0.1) h);
   --muted-foreground: oklch(from var(--tone) 74% calc(c * 0.1) h);
-  --accent: oklch(from var(--tone) 36% calc(c * 0.15) h);
+  --accent: oklch(from var(--tone) 28% calc(c * 0.15) h);
   --destructive: #ff938c;
-  --border: oklch(from var(--tone) 34% calc(c * 0.1) h);
-  --input: oklch(from var(--tone) 42% calc(c * 0.12) h);
+  --border: oklch(from var(--tone) 25% calc(c * 0.1) h);
+  --input: oklch(from var(--tone) 34% calc(c * 0.12) h);
   --ring: var(--primary);
-  --selection: oklch(from var(--tone) 40% calc(c * 0.42) h);
+  --selection: oklch(from var(--tone) 35% calc(c * 0.42) h);
   --sidebar: #0a0a0a;
   --sidebar-foreground: #ededed;
   --sidebar-primary: #c3c9d1;
@@ -268,7 +269,7 @@
   opacity: 0;
 }
 .dark .ph-segmented-thumb {
-  background: oklch(from var(--tone) 42% calc(c * 0.23) h);
+  background: oklch(from var(--tone) 33% calc(c * 0.23) h);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
 }
 .ph-segmented > :not(.ph-segmented-thumb) {
