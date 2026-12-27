@@ -424,8 +424,14 @@ export class RegicideEngine {
         this.send(`set book ${book ? 'builtin' : 'off'}`)
         this.book = book
       }
-      // A game keeps its hash table between its positions; an unrelated position starts afresh.
-      if (!request.history || this.gameRoot !== request.history.initialFen) this.send('newgame')
+      // A game keeps its hash table between its positions; an unrelated position starts afresh. So
+      // does every position of a review, which several engines share.
+      if (
+        request.channel === 'review' ||
+        !request.history ||
+        this.gameRoot !== request.history.initialFen
+      )
+        this.send('newgame')
       this.gameRoot = request.history?.initialFen ?? null
       if (!legalMoves(position).length) {
         // The side to move has no move and has lost; Regicide would answer `bestmove (none)`.

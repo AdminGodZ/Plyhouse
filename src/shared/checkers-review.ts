@@ -18,16 +18,21 @@
  *   loss  >= 0.20   Blunder
  *
  * plus Best (the engine's move, or one that loses nothing) and Forced (the only legal move). What
- * differs from chess is the score scale, see CHECKERS_SCORE_SCALE. Chess-only labels need chess
- * evidence and are not used: Book (no checkers opening data), Brilliant (sacrifice detection),
- * Great and Miss (they compare candidate lines, which a single-line engine does not give).
+ * differs from chess is the score scale, see CHECKERS_SCORE_SCALE. Four more labels say why a move
+ * stands out, with the rules of the chess review where checkers has the same idea:
+ *
+ *   Book        a known opening move, see checkersBookMoves
+ *   Brilliant   gives a man away to win more back or to play on without it, and it is right
+ *   Great       the only good move, and not an obvious one: the others are clearly worse and no
+ *               better than even, which a quick look does not show
+ *   Miss        a won game, a man or the opponent's mistake was there for the taking
  */
 import type { Classification, EngineLine, GameDocument, GameNode, MoveReview, Side } from './types'
 import { gameAccuracy, moveAccuracy, sideScore, standardClassification } from './analysis'
-import { legalMoves, parseFen } from './games/checkers'
+import { applyMove, legalMoves, opponent, parseFen, type CheckersPosition } from './games/checkers'
 
 /** The checkers review model; a report keeps the version that graded it. */
-export const CHECKERS_REVIEW_MODEL_VERSION = 1 as const
+export const CHECKERS_REVIEW_MODEL_VERSION = 2 as const
 
 /**
  * Centi-men per unit of the logistic win-probability curve: a side-to-move score `s` is an
@@ -52,12 +57,16 @@ export const CHECKERS_SCORE_SCALE = 110
 
 /** The labels a checkers review gives, in the order the move counts list them. */
 export const CHECKERS_LABELS: readonly Classification[] = [
+  'brilliant',
+  'great',
   'best',
   'excellent',
   'good',
+  'book',
   'forced',
   'inaccuracy',
   'mistake',
+  'miss',
   'blunder'
 ]
 
@@ -89,6 +98,186 @@ function worsensProvenDistance(before: EngineLine, after: EngineLine, side: Side
     : Math.abs(after.mate) < Math.abs(before.mate)
 }
 
+/** Men and kings, in men. A king is worth about a man and a half. */
+function materialLead(position: CheckersPosition, side: CheckersPosition['turn']): number {
+  return position.squares.reduce(
+    (sum, piece) => sum + (piece ? (piece.color === side ? 1 : -1) * (piece.king ? 1.5 : 1) : 0),
+    0
+  )
+}
+
+const canCapture = (position: CheckersPosition): boolean =>
+  legalMoves(position).some((move) => move.captures.length > 0)
+
+/** How far a line is followed to see which pieces come off because of its first move. */
+const TACTIC_PLIES = 9
+
+/** What a line has won (or lost) in men, for the side that starts it, whenever the captures settle. */
+function settledChanges(
+  fen: string,
+  line: string[]
+): { ply: number; ours: boolean; men: number }[] {
+  let position = parseFen(fen)
+  const side = position.turn
+  const start = materialLead(position, side)
+  const changes: { ply: number; ours: boolean; men: number }[] = []
+  for (const [index, move] of line.entries()) {
+    position = applyMove(position, move)
+    if (!canCapture(position))
+      changes.push({
+        ply: index + 1,
+        ours: position.turn === side,
+        men: materialLead(position, side) - start
+      })
+  }
+  return changes
+}
+
+/** The men a line wins (or loses) through its first move, for the side that makes it. */
+export function checkersMaterialChange(fen: string, line: string[]): number {
+  return settledChanges(fen, line.slice(0, TACTIC_PLIES)).at(-1)?.men ?? 0
+}
+
+/** The men a line wins and keeps to its end. */
+function keptMaterial(fen: string, line: string[]): number {
+  return Math.min(checkersMaterialChange(fen, line), settledChanges(fen, line).at(-1)?.men ?? 0)
+}
+
+/**
+ * Whether the first move of a line gives a man away on purpose. The opponent takes it, and then the
+ * side either wins more back or plays on without it. Taking one back at once or a move later is an
+ * exchange, and a man that was attacked anyway was not given away.
+ */
+export function isCheckersSacrifice(fen: string, line: string[]): boolean {
+  const position = parseFen(fen)
+  if (canCapture(position) || canCapture({ ...position, turn: opponent(position.turn) }))
+    return false
+  const [first, ...later] = settledChanges(fen, line)
+  // Settled after the first move: the opponent had nothing to take.
+  if (!first || first.ply === 1) return false
+  if (first.men >= 1) return true
+  if (!first.ours || first.men > -1) return false
+  const nextTurn = later.find(({ ours }) => ours)
+  return (
+    (!!nextTurn && nextTurn.men < 0) ||
+    later.some(({ ply, men }) => ply <= TACTIC_PLIES && men >= 1)
+  )
+}
+
+const provenLoss = (line: EngineLine, side: Side): boolean =>
+  line.mate !== null && sideScore(line, side) < 0
+
+/** From this expected score on, a game counts as won. */
+const WON = 0.75
+/** Below this expected score, a move cannot be called sound. */
+const SOUND = 0.45
+
+/** With a score like this, any move of the game wins and giving a man away is no feat. */
+const DECIDED = 0.9
+
+const sideToMove = (fen: string): Side => (fen.trim()[0]?.toUpperCase() === 'W' ? 'w' : 'b')
+
+/** The openings are drawn from cards with the first three moves, so the book starts after them. */
+export const BALLOT_PLIES = 3
+
+/**
+ * How many moves from the start of a game are known opening moves. `lookups` has what the opening
+ * book says about the position after each move, White's like all scores, and undefined where it says
+ * nothing. The first three moves are drawn, not chosen: they count together, unless they leave one
+ * side clearly worse. After them, a move that the book itself finds inferior ends the opening.
+ */
+export function checkersBookMoves(lookups: readonly (EngineLine | undefined)[]): number {
+  const whitePoints = (line: EngineLine): number => checkersExpectedPoints(line.cp)
+  const start = lookups.slice(0, BALLOT_PLIES).findIndex((line) => line)
+  if (start < 0 || Math.abs(whitePoints(lookups[start]!) - 0.5) >= 0.1) return 0
+  let count = start + 1
+  for (; count < lookups.length; count++) {
+    const line = lookups[count]
+    if (!line) break
+    // Either way: the side that moved cannot gain, so any change is its loss.
+    if (Math.abs(whitePoints(line) - whitePoints(lookups[count - 1]!)) >= 0.05) break
+  }
+  return count
+}
+
+/** What a grade takes from outside the two searches around the move. */
+export interface CheckersMoveContext {
+  /** A known opening move, see checkersBookMoves. */
+  book?: boolean
+  /** The move before this one. */
+  previous?: Pick<MoveReview, 'classification' | 'expectedPointsLoss'>
+  /**
+   * The search after the best of the other moves. Only needed where `othersLimit` asks for it, and
+   * left out when the played move was the obvious one.
+   */
+  second?: EngineLine
+}
+
+interface MoveScores {
+  side: Side
+  /** The only legal move. */
+  forced: boolean
+  /** Expected score before the move, if the best one is played, and after it. */
+  prior: number
+  actual: number
+  loss: number
+  /** The engine's move, or one that is as good. */
+  best: boolean
+  /** Gives a man away for good, and the game is no worse for it. */
+  soundSacrifice: boolean
+}
+
+function moveScores(
+  uci: string,
+  parentFen: string,
+  before: EngineLine,
+  after: EngineLine
+): MoveScores {
+  const side = sideToMove(parentFen)
+  const forced = isForcedCheckersPosition(parentFen)
+  const prior = checkersExpectedPoints(sideScore(before, side))
+  const actual = checkersExpectedPoints(sideScore(after, side))
+  // The engine's own move cannot lose against itself: a lower score after it is the extra ply of
+  // the child search, not a mistake. A sole legal move cannot lose against an alternative.
+  const loss = forced || uci === before.pv[0] ? 0 : Math.max(0, prior - actual)
+  return {
+    side,
+    forced,
+    prior,
+    actual,
+    loss,
+    best: loss === 0,
+    soundSacrifice:
+      !forced &&
+      loss < 0.02 &&
+      actual >= SOUND &&
+      isCheckersSacrifice(parentFen, [uci, ...after.pv])
+  }
+}
+
+/** The most the second choice may be worth for the only good move, or null if there is none. */
+function onlyMoveLimit({ forced, best, prior, actual }: MoveScores): number | null {
+  const worth = Math.min(prior, actual)
+  return !forced && best && worth >= 0.35 ? Math.min(0.5, worth - 0.12) : null
+}
+
+/**
+ * What the other moves must be like for this one to be Brilliant or Great, or null when its grade
+ * does not depend on them: no better than `limit`, and for a Great move not `obvious`ly so.
+ */
+export function othersLimit(
+  uci: string,
+  parentFen: string,
+  before: EngineLine,
+  after: EngineLine
+): { limit: number; obvious: boolean } | null {
+  const scores = moveScores(uci, parentFen, before, after)
+  if (scores.soundSacrifice)
+    return scores.prior < DECIDED ? null : { limit: DECIDED, obvious: true }
+  const limit = onlyMoveLimit(scores)
+  return limit === null ? null : { limit, obvious: false }
+}
+
 /**
  * Grades one mainline move. `before` is the search of the position before the move (its PV starts
  * with the best move), `after` the search of the position after it at the same depth, or the
@@ -98,22 +287,40 @@ export function classifyCheckersMove(
   node: Pick<GameNode, 'id' | 'uci'>,
   parentFen: string,
   before: EngineLine,
-  after: EngineLine
+  after: EngineLine,
+  { book, previous, second }: CheckersMoveContext = {}
 ): MoveReview {
-  const side: Side = parentFen.trim()[0]?.toUpperCase() === 'W' ? 'w' : 'b'
-  const forced = isForcedCheckersPosition(parentFen)
+  const scores = moveScores(node.uci, parentFen, before, after)
+  const { side, forced, prior, actual, best } = scores
+  // The book judges its moves by far longer searches than a review.
+  const loss = book ? 0 : scores.loss
   const bestMove = before.pv[0] ?? ''
-  const prior = checkersExpectedPoints(sideScore(before, side))
-  const actual = checkersExpectedPoints(sideScore(after, side))
-  // The engine's own move cannot lose against itself: a lower score after it is the extra ply of
-  // the child search, not a mistake. A sole legal move cannot lose against an alternative.
-  const loss = forced || node.uci === bestMove ? 0 : Math.max(0, prior - actual)
-  const worse = !forced && node.uci !== bestMove && worsensProvenDistance(before, after, side)
-  let classification: Classification = forced
-    ? 'forced'
-    : standardClassification(loss, node.uci === bestMove || loss === 0)
+  const isBest = node.uci === bestMove
+  const others = second && checkersExpectedPoints(sideScore(second, side))
+  const limit = onlyMoveLimit(scores)
+  let classification: Classification = forced ? 'forced' : standardClassification(loss, best)
+  if (forced) {
+    // There was nothing to find or to miss.
+  } else if (book) classification = 'book'
+  else if (scores.soundSacrifice && (prior < DECIDED || (others ?? 1) < DECIDED))
+    classification = 'brilliant'
+  else if (limit !== null && others !== undefined && others <= limit) classification = 'great'
+  else if (loss >= 0.05) {
+    const played = checkersMaterialChange(parentFen, [node.uci, ...after.pv])
+    const possible = keptMaterial(parentFen, before.pv)
+    // A move that gives something away is a Blunder, whatever else it passed up.
+    const blunders = classification === 'blunder' && (played <= -1 || provenLoss(after, side))
+    const lostWin = prior >= WON && actual < WON
+    if (
+      !blunders &&
+      ((lostWin && before.mate !== null) ||
+        (possible >= 1 && possible - played >= 1) ||
+        (lostWin && loss >= 0.1 && (previous?.expectedPointsLoss ?? 0) >= 0.1))
+    )
+      classification = 'miss'
+  }
   // A slower proven win (or a faster proven loss) is good but not the best continuation.
-  if (worse) classification = 'excellent'
+  if (!forced && !isBest && worsensProvenDistance(before, after, side)) classification = 'excellent'
   return {
     nodeId: node.id,
     classification,
@@ -139,8 +346,7 @@ export function checkersAverageAccuracy(
       .filter((move) => {
         const parent = game.nodes[game.nodes[move.nodeId]?.parentId ?? '']
         if (!parent) return false
-        const mover: Side = parent.fen.trim()[0]?.toUpperCase() === 'W' ? 'w' : 'b'
-        return mover === side && move.classification !== 'forced'
+        return sideToMove(parent.fen) === side && move.classification !== 'forced'
       })
       .map((move) => move.accuracy)
   )

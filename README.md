@@ -132,7 +132,7 @@ It reads chess, not checkers, and needs a flat board seen straight from above. A
 | Game     | Live analysis                                                                  | Game review                                                  |
 | -------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------ |
 | Chess    | **Stockfish 19** by default, Lite or a local UCI engine                        | Selected Stockfish profile or **Stockfish 19** as a fallback |
-| Checkers | **[Regicide](https://github.com/AdminGodZ/Regicide)** without its opening book | **Regicide** with the opening book and avoid list off        |
+| Checkers | **[Regicide](https://github.com/AdminGodZ/Regicide)** without its opening book | **Regicide**. The opening book only marks **Book** moves     |
 
 In **Analyze**, the engine name and depth appear above the moves. Open **Analysis settings** next to the live analysis switch to change them.
 
@@ -211,7 +211,7 @@ Plyhouse uses its own model. Its labels and accuracy can differ from Chess.com's
 <details>
 <summary><strong>How checkers moves are graded</strong></summary>
 
-Regicide returns one line per search. Plyhouse searches each nonterminal position on the main line once. The position before a move supplies the best move and its score. The next position supplies the played move's score and doubles as the starting point for the next comparison. A finished game uses its actual result.
+Regicide returns one line per search. Plyhouse searches each position of the game once, on its own. The position before a move supplies the best move and its score. The next position supplies the played move's score and doubles as the starting point for the next comparison. A finished game uses its actual result. Up to six copies of the engine share the game, and the result is the same with one.
 
 Plyhouse converts scores in hundredths of a man to expected points with `1 / (1 + exp(-score / 110))`. The scale comes from Regicide's self-play. The chess review rating has no effect on checkers.
 
@@ -225,7 +225,14 @@ Plyhouse converts scores in hundredths of a man to expected points with `1 / (1 
 | Mistake    | 0.10 to below 0.20           |
 | Blunder    | 0.20 or more                 |
 
-A slower proven win or faster proven loss earns **Excellent** when the search establishes the distance. Database distances measure time to the next conversion, so Plyhouse leaves them out of this comparison. Checkers uses the same accuracy formulas as chess and omits the chess-specific Book, Brilliant, Great and Miss labels.
+Four more grades say what is special about a move:
+
+- **Brilliant** gives a man away and is right. Either it wins more back, or the player goes on without it for a better game. Exchanges don't count, nor do men that were attacked anyway or games that any move wins.
+- **Great** is the only good move, and not an obvious one. Every other move is at least 0.12 worse and leaves no better than an even game, and a two-move look does not show it.
+- **Miss** passes up a man, a proven win or an opponent's mistake. A move that gives something away itself stays a **Blunder**.
+- **Book** follows Regicide's opening book. The first three moves count together, because checkers openings are often drawn. Book moves cost nothing.
+
+A slower proven win or faster proven loss earns **Excellent** when the search establishes the distance. Database distances measure time to the next conversion, so Plyhouse leaves them out of this comparison. Checkers uses the same accuracy formulas as chess.
 
 The scale has yet to be calibrated against human checkers games. The search after a move sees one ply farther into the game. Small opening evaluations can shift enough with depth to change a label.
 

@@ -246,7 +246,6 @@ async function markMoves(page: Page): Promise<void> {
   }
 }
 
-/** Each game offers its own engines, and an engine match says who thinks in few words. */
 /** On the way to a mate the bar stays full and counts down, whatever the new search says first. */
 async function keepMates(page: Page): Promise<void> {
   await pasteText(
@@ -280,6 +279,31 @@ async function keepMates(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Plyhouse home' }).click()
 }
 
+/** A checkers review names the special moves too, and says nothing that speaks against them. */
+async function gradeCheckers(page: Page): Promise<void> {
+  await pasteText(
+    page,
+    '[GameType "21"]\n\n1. 9-13 21-17 2. 5-9 23-18 3. 11-15 18x11 4. 8x15 25-21 5. 4-8 27-23 ' +
+      '6. 15-19 23x16 7. 12x19 24x15 8. 10x19 29-25 9. 7-11 17-14 10. 9x18 22x15 11. 11x18 32-27 ' +
+      '12. 3-7 26-23 13. 19x26 30x23x14 *'
+  )
+  await page.getByRole('button', { name: 'Review game' }).click()
+  await page.getByRole('button', { name: 'Review again' }).waitFor()
+  const move = page.locator('.ph-reviewed-move')
+  const goTo = async (steps: number): Promise<void> => {
+    await page.keyboard.press('Home')
+    for (let step = 0; step < steps; step++) await page.keyboard.press('ArrowRight')
+  }
+  await goTo(1)
+  await move.getByText('9-13 is a book move').waitFor()
+  assert.equal(await move.getByText('White went').count(), 0)
+  await goTo(24)
+  await move.getByText('26-23 was brilliant').waitFor()
+  await page.locator('.ph-board-badge .ph-badge[data-c="brilliant"]').waitFor()
+  await page.getByRole('button', { name: 'Plyhouse home' }).click()
+}
+
+/** Each game offers its own engines, and an engine match says who thinks in few words. */
 async function checkEngines(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
   const dialog = page.getByRole('dialog', { name: 'Engine', exact: true })
@@ -611,6 +635,7 @@ async function main(): Promise<void> {
     await withApp(sounds, checkVersion)
     await withApp(sounds, markMoves)
     await withApp(sounds, keepMates)
+    await withApp(sounds, gradeCheckers)
     await withApp(library, play)
     await withApp(library, async (page) => {
       await page.getByRole('button', { name: 'Enable game sounds' }).click()
