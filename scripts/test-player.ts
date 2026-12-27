@@ -93,9 +93,10 @@ async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<voi
   const animation = popup.evaluate(
     (el) =>
       new Promise((resolve) => {
-        el.addEventListener('animationstart', (event) =>
-          resolve((event as AnimationEvent).animationName)
-        )
+        el.addEventListener('animationstart', (event) => {
+          // Something inside it may begin to move at the same time.
+          if (event.target === el) resolve((event as AnimationEvent).animationName)
+        })
         setTimeout(() => resolve('none'), 2000)
       })
   )
