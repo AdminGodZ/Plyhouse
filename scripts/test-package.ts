@@ -126,13 +126,7 @@ async function enginePrograms(runtime: string, engines: string): Promise<number[
        return instantiate(bytes, imports)
      }`
   )
-  const args = [
-    '-r',
-    spy,
-    '-r',
-    join(engines, 'loader.js'),
-    join(engines, 'stockfish-19-single.js')
-  ]
+  const args = ['-r', spy, '-r', join(engines, 'loader.js'), join(engines, 'stockfish-19.js')]
   const engine = spawn(runtime, args, { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
   const programs: number[] = []
   engine.stdin.write('uci\n')
@@ -157,7 +151,7 @@ async function main(): Promise<void> {
   console.log(`Plyhouse ${about.version} on ${about.system}`)
   assert.deepEqual([about.version, about.packaged], [version, true])
   const programs = await enginePrograms(about.runtime, about.engines)
-  assert.ok(programs.length === 1 && programs[0] < 1_000_000, `Programs: ${programs} bytes`)
+  assert.ok(programs.length === 1 && programs[0] < 1_500_000, `Programs: ${programs} bytes`)
   await page.screenshot({ path: join(screenshots, 'home.png') })
 
   await page.getByRole('button', { name: 'About Plyhouse' }).click()

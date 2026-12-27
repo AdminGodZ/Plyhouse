@@ -42,7 +42,7 @@ async function fixture(options: { remembers?: boolean; stops?: number }): Promis
   dispose: () => Promise<void>
 }> {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-shared-review-'))
-  const path = join(directory, 'stockfish-19-single.js')
+  const path = join(directory, 'stockfish-19.js')
   const flag = join(directory, 'stopped')
   await writeFile(
     path,

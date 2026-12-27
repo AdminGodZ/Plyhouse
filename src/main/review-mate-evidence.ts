@@ -6,6 +6,7 @@ import { isEvidenceLine } from '../shared/evidence-line'
 import { reviewContextSignature, type ReviewMateEvidence } from '../shared/mate-evidence'
 import { projectPlayedAfter } from '../shared/played-root-projection'
 import type { GameDocument, ReviewReport, EngineProfile, EngineLine } from '../shared/types'
+import { bundledEngines } from './bundled-engines'
 import type { EvidenceSnapshot } from './mate-evidence-assets'
 import { rules, type ConfirmationFrame } from './mate-evidence-core'
 import { object } from './mate-evidence-wire'
@@ -243,8 +244,9 @@ export function validateMateEvidence(
         (backend.kind === 'native'
           ? backend.args.length !== 0
           : backend.args.length !== 1 ||
-            basename(backend.args[0]) !==
-              (backend.kind === 'full' ? 'stockfish-19-single.js' : 'stockfish-19-lite-single.js'))
+            // Plyhouse 1.4 and older came with builds without threads.
+            basename(backend.args[0]).replace('-single', '') !==
+              bundledEngines[backend.kind === 'full' ? 0 : 1].file)
       )
         return null
       if (

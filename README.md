@@ -140,14 +140,22 @@ In **Analyze**, the engine name and depth appear above the moves. Open **Analysi
 - **Review depth** controls a full pass through the game. Both depths default to **14** and can be set independently.
 - In an **engine match**, the selected analysis engine evaluates both sides at depth 14 for the evaluation bar.
 
+The engines start with one processor core and little memory, so your computer stays quick. To let them loose, open **Engine settings** and turn on **Full strength**: every core, as much memory as the engine can use and no depth limit. You can also set each of these yourself:
+
+- **Processor cores** makes the engine faster, up to all the cores you have.
+- **Memory** holds the positions the engine has seen, which helps in long analysis. The bundled Stockfish takes up to 1 GB, other engines up to 4 GB or a quarter of your computer's memory.
+- **Time per move** is how long the computer thinks when you play it at full strength. With a clock it takes less when time runs low.
+
+They apply to live analysis and to games against the computer. A review with a bundled engine always uses the same settings, so it comes out the same.
+
 <details>
 <summary><strong>Custom engines, playing strength and endgame databases</strong></summary>
 
-Stockfish 19 and Stockfish 19 Lite run as separate, single-threaded JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Choose **Manage → Add your own engine** in analysis settings to add a local UCI chess engine. Your own copy of Stockfish 19 shows up as **Your Stockfish 19**.
+Stockfish 19 and Stockfish 19 Lite run as separate JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Choose **Manage → Add your own engine** in analysis settings to add a local UCI chess engine. Your own copy of Stockfish 19 shows up as **Your Stockfish 19**.
 
 A native Stockfish 19 or newer can also review games if it passes inspection. Plyhouse checks the engine identity and its support for hash size, threads, at least three candidate lines (MultiPV) and win/draw/loss scores. For other custom engines, Plyhouse switches to the included Stockfish 19 for review. The review panel names the engine it will use.
 
-**Full strength** removes the playing handicap. For Stockfish this disables the Elo limit and restores the maximum skill level. Regicide approximates lower strengths by limiting depth and nodes. Its strength labels are estimates.
+As an opponent, **Full strength** removes the playing handicap. For Stockfish this disables the Elo limit and restores the maximum skill level. Regicide approximates lower strengths by limiting depth and nodes. Its strength labels are estimates.
 
 Regicide is a native checkers engine. To use an optional endgame database, select its folder in **Engine settings**, which you open from a checkers board. Regicide's `egdb_gen` builds these databases.
 

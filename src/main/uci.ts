@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline'
 import { EventEmitter } from 'node:events'
 import { Chess } from 'chess.js'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
+import { engineLimit } from './engine-limits'
 import type {
   EngineLine,
   EngineOption,
@@ -108,6 +109,7 @@ export class UciEngine {
   private child: ChildProcessWithoutNullStreams
   private events = new EventEmitter()
   private startMs: number
+  private bundled: boolean
   private ready: Promise<void>
   private active: {
     request: SearchRequest
@@ -169,6 +171,7 @@ export class UciEngine {
         )
       )
     )
+    this.bundled = profile.bundled
     this.startMs = profile.bundled ? BUNDLED_ENGINE_START_MS : CUSTOM_ENGINE_START_MS
     this.ready = this.waitFor('uciok', this.startMs).then(async () => {
       this.send('isready')
@@ -328,8 +331,7 @@ export class UciEngine {
       const n = Number(value)
       if (!Number.isFinite(n)) throw new Error(`Invalid value for ${name}.`)
       value = Math.min(option.max ?? 4096, Math.max(option.min ?? 0, Math.round(n)))
-      if (name === 'Hash') value = Math.min(value, 1024)
-      if (name === 'Threads') value = Math.min(value, 16)
+      value = Math.min(value, engineLimit(name, this.bundled))
     }
     if (option.type === 'combo' && !option.values?.includes(String(value)))
       throw new Error(`Invalid value for ${name}.`)

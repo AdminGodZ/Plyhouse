@@ -91,11 +91,11 @@ async function fixture(
   const directory = await mkdtemp(join(tmpdir(), 'mate-v3-fixture-')),
     log = join(directory, 'commands.jsonl')
   const body = `const fs=require('node:fs'),mode=${JSON.stringify(mode)};if(mode==='startup-hang')process.on('SIGTERM',()=>{});require('node:readline').createInterface({input:process.stdin}).on('line',line=>{fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({pid:process.pid,line,script:process.argv[1],electron:process.env.ELECTRON_RUN_AS_NODE})+'\\n');if(line==='uci'){console.log('id name Stockfish 19 fixture');for(const[name,type,rest]of[['Threads','spin','default 1 min 1 max 16'],['Hash','spin','default 16 min 1 max 1024'],['MultiPV','spin','default 1 min 1 max 256'],['Skill Level','spin','default 20 min 0 max 20'],['UCI_LimitStrength','check','default false'],['UCI_ShowWDL','check','default false']])console.log('option name '+name+' type '+type+' '+rest);if(mode!=='startup-hang')console.log('uciok')}else if(line==='isready')console.log('readyok');else if(line.startsWith('go ')){if(mode==='search-hang')return;console.log('info depth 24 multipv 1 score mate 5 wdl 1000 0 0 nodes 123 time 1 pv b6c6 d8e7 h6g6 e7e8 c6d6 e8f8 d6e6 f8e8 g6g8');console.log('info depth 25 score mate 5 lowerbound nodes 124 time 2 pv b6c6');console.log('bestmove b6c6')}else if(line==='quit'&&mode!=='startup-hang')process.exit(0)});`
-  for (const file of ['stockfish-19-single.js', 'stockfish-19-lite-single.js'])
+  for (const file of ['stockfish-19.js', 'stockfish-19-lite.js'])
     await writeFile(join(directory, file), body)
   const native = join(directory, 'stockfish-native.cjs')
   await writeFile(native, `#!${process.execPath}\n` + body, { mode: 0o755 })
-  return { directory, log, full: join(directory, 'stockfish-19-single.js'), native }
+  return { directory, log, full: join(directory, 'stockfish-19.js'), native }
 }
 const profile = (kind: string, f: { native: string }): EngineProfile =>
   kind === 'native'
@@ -142,13 +142,13 @@ test('Native, Full and Lite share the factory and one cold node path with no pri
       if (kind !== 'native')
         assert.equal(
           basename(transport.args[0]),
-          kind === 'full' ? 'stockfish-19-single.js' : 'stockfish-19-lite-single.js'
+          kind === 'full' ? 'stockfish-19.js' : 'stockfish-19-lite.js'
         )
       const second = await controller.confirm(game, report, p, f.full)
       assert.equal((second.confirmation as TestEvidence).status, 'not-run-budget')
       const descriptor = engineTransport(
         p,
-        kind === 'lite' ? join(f.directory, 'stockfish-19-lite-single.js') : f.full
+        kind === 'lite' ? join(f.directory, 'stockfish-19-lite.js') : f.full
       )
       assert.equal(
         descriptor.env.ELECTRON_RUN_AS_NODE,

@@ -334,8 +334,24 @@ async function checkEngines(page: Page): Promise<void> {
   await openSettings()
   assert.deepEqual(await dialog.locator('label b').allInnerTexts(), ['Regicide'])
   await dialog.getByRole('group', { name: 'Endgame database' }).waitFor()
-  await dialog.getByRole('button', { name: 'Raise threads' }).click()
-  assert.equal(await dialog.getByRole('spinbutton', { name: 'Threads' }).inputValue(), '2')
+  const cores = dialog.getByRole('spinbutton', { name: 'Processor cores' })
+  await dialog.getByRole('button', { name: 'Raise processor cores' }).click()
+  assert.equal(await cores.inputValue(), '2')
+  await dialog.getByRole('button', { name: '10 s', exact: true }).click()
+  // One switch for everything the computer has, and back.
+  const full = dialog.getByRole('switch', { name: 'Full strength' })
+  assert.equal(await full.getAttribute('aria-checked'), 'false')
+  await full.click()
+  assert.equal(await cores.inputValue(), await cores.getAttribute('aria-valuemax'))
+  await close()
+  await openSettings()
+  assert.equal(await full.getAttribute('aria-checked'), 'true')
+  assert.equal(
+    await dialog.getByRole('button', { name: '10 s', exact: true }).getAttribute('aria-pressed'),
+    'true'
+  )
+  await full.click()
+  assert.equal(await cores.inputValue(), '1')
   await close()
 }
 

@@ -9,7 +9,7 @@ import { EngineManager } from '../src/main/engines'
 import { defaultPreferences } from '../src/shared/validation'
 import { importPgn } from '../src/shared/game'
 
-const enginePath = resolve('node_modules/stockfish/bin/stockfish-19-single.js')
+const enginePath = resolve('node_modules/stockfish/bin/stockfish-19.js')
 
 test('Full and Lite have stable names, separate options and persistent selection', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-bundled-options-'))

@@ -9,7 +9,7 @@ import { addMove, createGame } from '../src/shared/game'
 
 async function fixture(reset: boolean): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-final-confidence-')),
-    path = join(directory, 'stockfish-19-single.js'),
+    path = join(directory, 'stockfish-19.js'),
     log = join(directory, 'commands.txt')
   await writeFile(
     path,

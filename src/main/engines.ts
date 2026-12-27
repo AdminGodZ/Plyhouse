@@ -8,9 +8,11 @@ import { reviewEngineCount, reviewMoves, reviewStretches } from './chess-review'
 import { MateEvidenceController, confirmationSupported } from './mate-evidence-controller'
 import { snapshotBackend, profileHash, type EvidenceSnapshot } from './mate-evidence-assets'
 import { createMateEvidence } from './review-mate-evidence'
+import { engineLimit } from './engine-limits'
 import {
   REGICIDE_NAME,
   bundledEnginePath,
+  bundledEngines,
   engineDisplayName,
   isBundledChessEngineId,
   isRegicide,
@@ -132,19 +134,19 @@ export class EngineManager {
     const engine = new UciEngine(profile, bundledEnginePath(this.bundledPath, profile))
     try {
       const info = await engine.inspect()
+      const hash = profile.bundled && bundledEngines.find(({ id }) => id === profile.id)?.hash
       return {
         ...profile,
         reviewBackend: nativeReviewBackend(profile, info),
         name: engineDisplayName(profile, info.name),
-        availableOptions: info.options.map((option) => ({
-          ...option,
-          max:
-            option.name === 'Hash'
-              ? Math.min(option.max ?? 1024, 1024)
-              : option.name === 'Threads'
-                ? Math.min(option.max ?? 16, 16)
-                : option.max
-        }))
+        availableOptions: info.options.map((option) => {
+          const limit = engineLimit(option.name, profile.bundled)
+          return {
+            ...option,
+            default: option.name === 'Hash' && hash ? String(hash) : option.default,
+            max: Number.isFinite(limit) ? Math.min(option.max ?? limit, limit) : option.max
+          }
+        })
       }
     } finally {
       engine.dispose()
@@ -163,10 +165,11 @@ export class EngineManager {
     // Keep at most one worker per interactive channel. Custom engines retain their
     // process-per-search isolation. Reviews continue to own a separate process.
     // Live analysis follows one game, so its engine also keeps its hash table from move to move
-    // and carries on where it was instead of starting over. That includes Regicide.
-    const live = request.channel === 'live'
+    // and carries on where it was instead of starting over. So does a player at full strength.
+    // A weaker one must not know what a stronger search found.
+    const keepsHash = request.channel === 'live' || request.elo === undefined
     const reusableId =
-      profile.bundled && (isBundledChessEngineId(profile.id) || (live && isRegicide(profile)))
+      profile.bundled && (isBundledChessEngineId(profile.id) || (keepsHash && isRegicide(profile)))
         ? profile.id
         : undefined
     const previous = this.channels.get(request.channel)
@@ -198,7 +201,7 @@ export class EngineManager {
       }
       const result =
         engine instanceof UciEngine
-          ? await engine.search(request, profile, update, { current, newGame: !live })
+          ? await engine.search(request, profile, update, { current, newGame: !keepsHash })
           : await engine.search(request, profile, update)
       if (!current()) throw new Error('Search cancelled')
       if (reusableId) {
@@ -239,9 +242,14 @@ export class EngineManager {
       selected?.reviewBackend === 'native-stockfish'
         ? selected
         : this.storage.engine(isBundledChessEngineId(value.engineId) ? value.engineId : 'stockfish')
+    // Several copies of the bundled engine share a review, one thread each. That beats one copy with
+    // many threads, and the review is the same on every computer. More memory changes little.
+    const bundled = bundledEngines.find(({ id }) => id === reviewEngine.id)
     const profile: EngineProfile = {
       ...reviewEngine,
-      options: { Hash: reviewEngine.options.Hash ?? 64, Threads: reviewEngine.options.Threads ?? 1 }
+      options: bundled
+        ? { Hash: bundled.hash, Threads: 1 }
+        : { Hash: reviewEngine.options.Hash ?? 64, Threads: reviewEngine.options.Threads ?? 1 }
     }
     this.cancel('review')
     const token = Symbol(value.id)

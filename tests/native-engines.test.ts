@@ -15,7 +15,7 @@ const capabilities: EngineOption[] = [
   { name: 'MultiPV', type: 'spin', min: 1, max: 256 },
   { name: 'UCI_ShowWDL', type: 'check' }
 ]
-const bundledPath = resolve('node_modules/stockfish/bin/stockfish-19-single.js')
+const bundledPath = resolve('node_modules/stockfish/bin/stockfish-19.js')
 const nativeProfile: EngineProfile = {
   id: 'native-review',
   name: 'Native fixture',

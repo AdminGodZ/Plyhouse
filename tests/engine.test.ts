@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
+import { MAX_THREADS, engineLimit } from '../src/main/engine-limits'
 import { EngineManager } from '../src/main/engines'
 import { Storage } from '../src/main/storage'
 import { UciEngine } from '../src/main/uci'
@@ -10,7 +11,7 @@ import { createGame, importPgn } from '../src/shared/game'
 import { addMove } from '../src/shared/game'
 import type { SearchRequest, SearchResult } from '../src/shared/types'
 
-const enginePath = resolve('node_modules/stockfish/bin/stockfish-19-single.js')
+const enginePath = resolve('node_modules/stockfish/bin/stockfish-19.js')
 
 test(
   'real Stockfish review identifies a missed equalizing rook capture for both colors',
@@ -63,11 +64,12 @@ async function reviewFixture(
   stop = ''
 ): Promise<{
   manager: EngineManager
+  storage: Storage
   directory: string
   dispose: () => Promise<void>
 }> {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-review-protocol-'))
-  const path = join(directory, 'stockfish-19-single.js')
+  const path = join(directory, 'stockfish-19.js')
   await writeFile(
     path,
     `
@@ -78,6 +80,8 @@ async function reviewFixture(
       if (line === 'uci') {
         console.log('id name Stockfish 19 protocol fixture');
         console.log('option name MultiPV type spin default 1 min 1 max 256');
+        console.log('option name Hash type spin default 16 min 1 max 2048');
+        console.log('option name Threads type spin default 1 min 1 max 1024');
         console.log('uciok');
       } else if (line === 'isready') console.log('readyok');
       else if (line.startsWith('setoption name MultiPV value ')) multiPV = Number(line.split(' ').at(-1));
@@ -93,6 +97,7 @@ async function reviewFixture(
   const manager = new EngineManager(storage, path)
   return {
     manager,
+    storage,
     directory,
     dispose: async () => {
       manager.dispose()
@@ -101,18 +106,19 @@ async function reviewFixture(
   }
 }
 
-test('bundled searches reuse only their channel, and only live analysis keeps its memory', async (t) => {
+test('bundled searches reuse only their channel, and only a weaker player loses its memory', async (t) => {
   const f = await reviewFixture(`
     console.log('info depth 1 score cp ' + searches + ' nodes ' + process.pid + ' pv e2e4');
     console.log('bestmove e2e4');
   `)
   try {
     const fen = Object.values(createGame().nodes)[0].fen
-    const search = (channel: 'live' | 'play'): Promise<SearchResult> =>
+    const search = (channel: 'live' | 'play', elo?: number): Promise<SearchResult> =>
       f.manager.search(
         {
           id: channel,
           channel,
+          elo,
           fen,
           history: { initialFen: fen, moves: [] },
           engineId: 'stockfish',
@@ -126,10 +132,16 @@ test('bundled searches reuse only their channel, and only live analysis keeps it
     assert.notEqual(live.lines[0].nodes, play.lines[0].nodes)
     assert.equal((await search('live')).lines[0].cp, 2)
     assert.equal((await search('play')).lines[0].cp, 2)
-    const commands = await readFile(join(f.directory, 'commands.txt'), 'utf8')
-    assert.equal(commands.match(/^uci$/gm)?.length, 2)
-    // Live analysis starts its game once; every search for a player starts afresh.
-    assert.equal(commands.match(/^ucinewgame$/gm)?.length, 3)
+    const newGames = async (): Promise<number | undefined> => {
+      const commands = await readFile(join(f.directory, 'commands.txt'), 'utf8')
+      assert.equal(commands.match(/^uci$/gm)?.length, 2)
+      return commands.match(/^ucinewgame$/gm)?.length
+    }
+    assert.equal(await newGames(), 2)
+    // A weaker player must not know what a stronger search found.
+    await search('play', 1500)
+    await search('play', 1500)
+    assert.equal(await newGames(), 4)
     f.manager.restartInteractiveSearches()
     t.mock.timers.enable({ apis: ['setTimeout'] })
     assert.equal((await search('live')).lines[0].cp, 1)
@@ -197,6 +209,53 @@ test(
     }
   }
 )
+
+test('the cores and memory you give the engine speed up live analysis and leave the review alone', async () => {
+  const f = await reviewFixture(`
+    console.log('info depth ' + line.match(/depth (\\d+)/)[1] + ' score cp 20 pv a2a3');
+    console.log('bestmove a2a3');
+  `)
+  try {
+    const game = importPgn('1. a3 *')
+    const { fen } = game.nodes[game.rootId]
+    const settings = async (): Promise<string[]> => {
+      const path = join(f.directory, 'commands.txt')
+      const commands = (await readFile(path, 'utf8')).split('\n')
+      await writeFile(path, '')
+      return commands.filter((line) => /^setoption name (Hash|Threads) /.test(line))
+    }
+    await f.storage.updateEngine({
+      ...f.storage.engine('stockfish'),
+      options: { Hash: 4096, Threads: 4096 }
+    })
+    await f.manager.search(
+      {
+        id: 'live',
+        channel: 'live',
+        fen,
+        history: { initialFen: fen, moves: [] },
+        engineId: 'stockfish',
+        depth: 1,
+        multiPV: 1
+      },
+      () => {}
+    )
+    assert.deepEqual(await settings(), [
+      `setoption name Threads value ${MAX_THREADS}`,
+      `setoption name Hash value ${engineLimit('Hash', true)}`
+    ])
+    await f.manager.review(
+      { id: 'review', game, engineId: 'stockfish', depth: 6, rating: 1500 },
+      () => {}
+    )
+    assert.deepEqual(await settings(), [
+      'setoption name Threads value 1',
+      'setoption name Hash value 32'
+    ])
+  } finally {
+    await f.dispose()
+  }
+})
 
 test('review searches only the played root from the same parent at the attained candidate depth', async () => {
   const f = await reviewFixture(`

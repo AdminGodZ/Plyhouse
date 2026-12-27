@@ -14,7 +14,8 @@ const engines = resolve('node_modules/stockfish/bin')
 async function run(
   engine: string,
   directory: string,
-  withLoader: boolean
+  withLoader: boolean,
+  threads = 1
 ): Promise<{ loads: number[]; answer: string[] }> {
   const spy = join(directory, 'spy.cjs')
   await writeFile(
@@ -31,6 +32,7 @@ async function run(
   for (const command of [
     'uci',
     'setoption name MultiPV value 3',
+    `setoption name Threads value ${threads}`,
     'position startpos',
     'go depth 10'
   ])
@@ -48,7 +50,7 @@ async function run(
   return { loads, answer }
 }
 
-for (const name of ['stockfish-19-single.js', 'stockfish-19-lite-single.js'])
+for (const name of ['stockfish-19.js', 'stockfish-19-lite.js'])
   test(`the loader keeps ${name}'s network out of the program and changes no search`, async () => {
     const directory = await mkdtemp(join(tmpdir(), 'plyhouse-loader-'))
     try {
@@ -59,9 +61,13 @@ for (const name of ['stockfish-19-single.js', 'stockfish-19-lite-single.js'])
       ])
       assert.deepEqual(plain.loads, [(await stat(engine.replace(/js$/, 'wasm'))).size])
       assert.equal(loaded.loads.length, 1, 'It did not fall back to loading the whole file.')
-      assert.ok(loaded.loads[0] < 1_000_000, `The program is ${loaded.loads[0]} bytes.`)
+      assert.ok(loaded.loads[0] < 1_500_000, `The program is ${loaded.loads[0]} bytes.`)
       assert.ok(plain.answer.length > 10)
       assert.deepEqual(loaded.answer, plain.answer)
+      // Every thread runs the same program, without the network.
+      const threaded = await run(engine, directory, true, 2)
+      assert.deepEqual(threaded.loads, loaded.loads)
+      assert.match(threaded.answer.at(-1)!, /^bestmove [a-h][1-8][a-h][1-8]/)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
@@ -93,7 +99,7 @@ test('bundled engines start with the loader where the app ships it, custom engin
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-loader-'))
   try {
     const bundled = { id: 'stockfish', name: 'Stockfish', bundled: true, options: {} }
-    const engine = join(directory, 'stockfish-19-single.js')
+    const engine = join(directory, 'stockfish-19.js')
     assert.deepEqual(engineTransport(bundled, engine).execArgv, [])
     await writeFile(join(directory, 'loader.js'), await readFile(loader))
     assert.deepEqual(engineTransport(bundled, engine).execArgv, [
