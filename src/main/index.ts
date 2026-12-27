@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { Storage } from './storage'
+import { checkEngineFile } from './engine-file'
 import { EngineManager } from './engines'
 import { mateEvidenceUtilityPath } from './mate-evidence-paths'
 import { migrateUserData } from './migrate-user-data'
@@ -30,6 +31,7 @@ import {
 import type {
   EngineProfile,
   GameDocument,
+  GameKind,
   Preferences,
   ReviewRequest,
   SearchRequest
@@ -166,23 +168,40 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
     })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
-  handle('add-engine', async () => {
+  handle('add-engine', async (game: GameKind) => {
+    const checkers = game === 'checkers'
     const result = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Choose a UCI engine executable',
+      title: checkers ? 'Choose a checkers engine' : 'Choose a UCI engine executable',
       properties: ['openFile'],
       ...(process.platform === 'win32'
-        ? { filters: [{ name: 'UCI engine', extensions: ['exe'] }] }
+        ? {
+            filters: [
+              checkers
+                ? { name: 'Checkers engine', extensions: ['dll', 'exe'] }
+                : { name: 'UCI engine', extensions: ['exe'] }
+            ]
+          }
         : {})
     })
     if (result.canceled) return null
     const path = result.filePaths[0]
-    await access(path, process.platform === 'win32' ? constants.F_OK : constants.X_OK)
+    const file = checkEngineFile(path)
+    if (file.library && !checkers)
+      throw new Error(
+        `${basename(path)} is not a chess engine for UCI. If it plays checkers, add it from a checkers board.`
+      )
+    // A library is only read, a program must be allowed to run.
+    if (process.platform !== 'win32' && !file.library)
+      await access(path, constants.X_OK).catch(() => {
+        throw new Error(`${basename(path)} is not a program this computer may run.`)
+      })
     const engine: EngineProfile = {
       id: randomUUID(),
       name: basename(path),
       path,
       bundled: false,
-      options: {}
+      options: {},
+      ...(checkers ? { games: ['checkers' as const] } : {})
     }
     const inspected = await engines.inspect(engine)
     return storage.updateEngine(inspected)
@@ -194,7 +213,8 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
       ...current,
       name: inspected.name,
       availableOptions: inspected.availableOptions,
-      reviewBackend: inspected.reviewBackend
+      reviewBackend: inspected.reviewBackend,
+      scoreSide: inspected.scoreSide
     })
   })
   handle('update-engine', async (value: EngineProfile) => {

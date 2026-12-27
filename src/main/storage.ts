@@ -279,6 +279,8 @@ export class Storage {
     return this.locked(async () => {
       this.state.engines = this.state.engines.filter((engine) => engine.id !== id)
       if (this.state.preferences.engineId === id) this.state.preferences.engineId = 'stockfish'
+      if (this.state.preferences.checkersEngineId === id)
+        this.state.preferences.checkersEngineId = REGICIDE_ID
       await this.saveState()
     })
   }

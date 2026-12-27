@@ -31,7 +31,7 @@ const api: PlyhouseAPI = {
   exportFile: (text, title, format) =>
     ipcRenderer.invoke('plyhouse:export-file', text, title, format),
   savePreferences: (preferences) => ipcRenderer.invoke('plyhouse:preferences', preferences),
-  addEngine: () => ipcRenderer.invoke('plyhouse:add-engine'),
+  addEngine: (game) => ipcRenderer.invoke('plyhouse:add-engine', game),
   chooseFolder: (title) => ipcRenderer.invoke('plyhouse:choose-folder', title),
   updateEngine: (engine) => ipcRenderer.invoke('plyhouse:update-engine', engine),
   removeEngine: (id) => ipcRenderer.invoke('plyhouse:remove-engine', id),

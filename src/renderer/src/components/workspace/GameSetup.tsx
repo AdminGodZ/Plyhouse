@@ -11,7 +11,14 @@ import { Stepper } from '@/components/ui/stepper'
 import { Switch } from '@/components/ui/switch'
 import type { PlyhouseController, PlaySettings } from '@/lib/controller-types'
 import { segmentedProps } from '@/lib/segmented'
-import { GAMES, engineIdFor, enginePlays, type GameKind } from '../../../../shared/games'
+import {
+  GAMES,
+  chosenEngine,
+  engineIdFor,
+  enginePlays,
+  hasLevels,
+  type GameKind
+} from '../../../../shared/games'
 import type { Side } from '../../../../shared/types'
 import { MAX_INCREMENT, MAX_MINUTES } from '../../../../shared/validation'
 
@@ -101,7 +108,10 @@ export function GameSetup({
   const [choice, setChoice] = useState(
     () => c.preferences.newGame ?? { elo: 1500, minutes: 10, increment: 0 }
   )
-  const { elo, minutes, increment } = choice
+  const { minutes, increment } = choice
+  const engine = engines.find((engine) => engine.id === engineId)
+  const levels = !engine || hasLevels(engine)
+  const elo = levels ? choice.elo : null
   const [custom, setCustom] = useState(
     () => !TIMES.some(([each, extra]) => each === minutes && extra === increment)
   )
@@ -113,14 +123,11 @@ export function GameSetup({
   const start = (): void => {
     c.setPreferences({
       newGame: choice,
-      ...(!vsEngine || !engineId
-        ? {}
-        : kind === 'checkers'
-          ? { checkersEngineId: engineId }
-          : { engineId })
+      ...(vsEngine && engineId ? chosenEngine(kind, engineId) : {})
     })
     const settings: PlaySettings = {
       ...choice,
+      elo,
       opponent: vsEngine ? 'engine' : 'human',
       humanSide: side === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : side,
       fromCurrent
@@ -151,7 +158,7 @@ export function GameSetup({
         <>
           <section className="ph-choice" aria-label="Level">
             <h3>
-              Level <span>{level?.text}</span>
+              Level <span>{levels ? level?.text : 'This engine always gives its best'}</span>
             </h3>
             <div className="ph-tiles" style={{ '--columns': 6 } as React.CSSProperties}>
               {LEVELS.map((level, i) => (
@@ -162,6 +169,7 @@ export function GameSetup({
                   aria-pressed={level.elo === elo}
                   aria-label={level.elo ? `Level ${level.elo}` : 'Full strength'}
                   title={level.text}
+                  disabled={!levels && level.elo !== null}
                   onClick={() => setChoice({ ...choice, elo: level.elo })}
                 >
                   <LevelPiece kind={kind} level={i} />

@@ -3,7 +3,7 @@
  * storage, navigation and panels are shared; rules, notation, files and game ends come from here.
  */
 import { Chess, DEFAULT_POSITION } from 'chess.js'
-import type { GameDocument, GameKind, Side } from '../types'
+import type { EngineProfile, GameDocument, GameKind, Side } from '../types'
 import { addMove, createGame, exportPgn, importPgn, pathTo, pvToSan, setupPosition } from '../game'
 import { START_FEN, legalMoves as checkersMoves, parseFen, toFen } from './checkers'
 import {
@@ -203,10 +203,28 @@ export function engineIdFor(
   return kind === 'checkers' ? preferences.checkersEngineId || 'regicide' : preferences.engineId
 }
 
+/** The preference that makes an engine the one for `kind`. */
+export function chosenEngine(
+  kind: GameKind,
+  id: string
+): { engineId: string } | { checkersEngineId: string } {
+  return kind === 'checkers' ? { checkersEngineId: id } : { engineId: id }
+}
+
 /** Whether an engine plays `kind`. Engines stored before checkers existed play chess. */
 export function enginePlays(engine: { games?: GameKind[] }, kind: GameKind): boolean {
   return (engine.games?.length ? engine.games : ['chess']).includes(kind)
 }
+
+/** Whether an engine can play weaker than it is. Some of people's own engines cannot. */
+export function hasLevels(engine: Pick<EngineProfile, 'bundled' | 'availableOptions'>): boolean {
+  return (
+    engine.bundled ||
+    !engine.availableOptions ||
+    engine.availableOptions.some(({ name }) => LEVEL_OPTIONS.includes(name))
+  )
+}
+const LEVEL_OPTIONS = ['UCI_LimitStrength', 'UCI_Elo', 'Skill Level']
 
 export const GAMES: Readonly<Record<GameKind, GameRules>> = { chess, checkers }
 

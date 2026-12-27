@@ -9,7 +9,7 @@
  * The app gets a library of its own, so yours stays untouched.
  */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -138,6 +138,14 @@ async function enginePrograms(runtime: string, engines: string): Promise<number[
   return programs
 }
 
+/** Starts the program that runs people's own checkers engines, with an engine that isn't there. */
+function engineHost(engines: string): string {
+  const suffix = process.platform === 'win32' ? '.exe' : ''
+  const host = join(engines, 'regicide', `checkerboard-host${suffix}`)
+  const { stdout, error } = spawnSync(host, [join(engines, 'missing.dll')], { encoding: 'utf8' })
+  return error ? error.message : stdout.trim()
+}
+
 async function main(): Promise<void> {
   mkdirSync(screenshots, { recursive: true })
   let { app, page, errors } = await open()
@@ -152,6 +160,7 @@ async function main(): Promise<void> {
   assert.deepEqual([about.version, about.packaged], [version, true])
   const programs = await enginePrograms(about.runtime, about.engines)
   assert.ok(programs.length === 1 && programs[0] < 1_500_000, `Programs: ${programs} bytes`)
+  assert.match(engineHost(about.engines), /^error /)
   await page.screenshot({ path: join(screenshots, 'home.png') })
 
   await page.getByRole('button', { name: 'About Plyhouse' }).click()

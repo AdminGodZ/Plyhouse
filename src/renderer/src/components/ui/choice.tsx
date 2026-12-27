@@ -13,16 +13,18 @@ export function Choice({
   onChange,
   label,
   items,
-  className
+  className,
+  disabled
 }: {
   value: string
   onChange: (value: string) => void
   label: string
   items: { value: string; label: string }[]
   className?: string
+  disabled?: boolean
 }): React.JSX.Element {
   return (
-    <Select value={value || undefined} onValueChange={onChange}>
+    <Select value={value || undefined} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger aria-label={label} className={className}>
         <SelectValue placeholder={label} />
       </SelectTrigger>

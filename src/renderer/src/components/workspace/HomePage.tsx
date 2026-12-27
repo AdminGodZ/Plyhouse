@@ -7,7 +7,14 @@ import { segmentedProps } from '@/lib/segmented'
 import { BoardThumbnail } from './BoardThumbnail'
 import { PlyhouseMark } from './PlyhouseMark'
 import { mainline, pathTo } from '../../../../shared/game'
-import { GAMES, engineIdFor, enginePlays, gameKind, numberedMove } from '../../../../shared/games'
+import {
+  GAMES,
+  engineIdFor,
+  enginePlays,
+  gameKind,
+  hasLevels,
+  numberedMove
+} from '../../../../shared/games'
 import type { GameDocument, GameKind, LibraryEntry, UpdateNotice } from '../../../../shared/types'
 import type { PlaySettings, PlyhouseController } from '@/lib/controller-types'
 import { movesText, resultText } from '@/lib/study-text'
@@ -384,7 +391,10 @@ export default function HomePage({
                 >
                   <Bot />
                   <span>
-                    Play the computer<small>{engine.name} · Choose your level</small>
+                    Play the computer
+                    <small>
+                      {engine.name} · {hasLevels(engine) ? 'Choose your level' : 'Full strength'}
+                    </small>
                   </span>
                   <ChevronRight />
                 </button>

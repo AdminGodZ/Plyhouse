@@ -16,11 +16,11 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import type { PlyhouseController, MatchPlayer, MatchSettings } from '@/lib/controller-types'
 import { matchPlayer, playerLabel } from '@/lib/match'
-import type { Side } from '../../../../shared/types'
+import type { EngineProfile, Side } from '../../../../shared/types'
 import { Choice } from '@/components/ui/choice'
 import { SegmentedThumb } from '@/components/ui/segmented'
 import { segmentedProps } from '@/lib/segmented'
-import { enginePlays, engineIdFor, gameKind, rulesFor } from '../../../../shared/games'
+import { enginePlays, engineIdFor, gameKind, hasLevels, rulesFor } from '../../../../shared/games'
 
 const STRENGTHS = [600, 800, 1000, 1200, 1500, 1800, 2200, 2600, 3000]
 const MOVE_TIMES = [100, 250, 500, 1000, 2000, 5000]
@@ -261,6 +261,12 @@ function Segmented<T extends string | number>({
   )
 }
 
+/** A player whose engine has only its full strength plays at that. */
+function atLevel(engines: EngineProfile[], player: MatchPlayer): MatchPlayer {
+  const engine = engines.find(({ id }) => id === player.engineId)
+  return engine && !hasLevels(engine) ? { ...player, elo: null } : player
+}
+
 /** One player of a match: their colour in the first game, engine and strength. */
 function PlayerRow({
   c,
@@ -276,6 +282,7 @@ function PlayerRow({
   const engines = c.engines.filter(
     (engine) => enginePlays(engine, gameKind(c.game)) && !engine.unavailable
   )
+  const engine = engines.find((engine) => engine.id === player.engineId)
   return (
     <div className="ph-match-player">
       <span className="ph-match-side" data-side={side}>
@@ -284,12 +291,13 @@ function PlayerRow({
       <Choice
         label={`${sideName(side)} engine`}
         value={player.engineId}
-        onChange={(engineId) => onChange({ ...player, engineId })}
+        onChange={(engineId) => onChange(atLevel(engines, { ...player, engineId }))}
         items={engines.map((engine) => ({ value: engine.id, label: engine.name }))}
       />
       <Choice
         label={`${sideName(side)} strength`}
         value={player.elo === null ? 'full' : String(player.elo)}
+        disabled={engine && !hasLevels(engine)}
         onChange={(value) => onChange({ ...player, elo: value === 'full' ? null : Number(value) })}
         items={[
           { value: 'full', label: 'Full' },
@@ -308,11 +316,12 @@ function MatchSetup({ c }: { c: PlyhouseController }): React.JSX.Element {
     const fallback =
       playable.find((e) => e.id === engineIdFor(kind, c.preferences))?.id ?? playable[0]?.id ?? ''
     const known = (id: string): boolean => playable.some((e) => e.id === id)
-    return {
-      ...saved,
-      a: { ...saved.a, engineId: known(saved.a.engineId) ? saved.a.engineId : fallback },
-      b: { ...saved.b, engineId: known(saved.b.engineId) ? saved.b.engineId : fallback }
-    }
+    const ready = (player: MatchPlayer): MatchPlayer =>
+      atLevel(playable, {
+        ...player,
+        engineId: known(player.engineId) ? player.engineId : fallback
+      })
+    return { ...saved, a: ready(saved.a), b: ready(saved.b) }
   })
   const same = settings.a.engineId === settings.b.engineId && settings.a.elo === settings.b.elo
   // Player A takes White in the first game; list the side that moves first on top.

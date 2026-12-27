@@ -129,10 +129,10 @@ It reads chess, not checkers, and needs a flat board seen straight from above. A
 
 ## Analysis engines
 
-| Game     | Live analysis                                                                  | Game review                                                  |
-| -------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| Chess    | **Stockfish 19** by default, Lite or a local UCI engine                        | Selected Stockfish profile or **Stockfish 19** as a fallback |
-| Checkers | **[Regicide](https://github.com/AdminGodZ/Regicide)** without its opening book | **Regicide**. The opening book only marks **Book** moves     |
+| Game     | Live analysis                                                                                                     | Game review                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Chess    | **Stockfish 19** by default, Lite or a local UCI engine                                                           | Selected Stockfish profile or **Stockfish 19** as a fallback |
+| Checkers | **[Regicide](https://github.com/AdminGodZ/Regicide)** by default or your own engine, both without an opening book | **Regicide**. The opening book only marks **Book** moves     |
 
 In **Analyze**, the engine name and depth appear above the moves. Open **Analysis settings** next to the live analysis switch to change them.
 
@@ -148,16 +148,27 @@ The engines start with one processor core and little memory, so your computer st
 
 They apply to live analysis and to games against the computer. A review with a bundled engine always uses the same settings, so it comes out the same.
 
+### Your own engines
+
+Open a board of the game, then **Engine settings → Add your own engine**. The engine then analyzes and plays like the others, and in **Match** you can pair any two.
+
+- **Chess:** any program that speaks UCI.
+- **Checkers:** an engine made for [CheckerBoard](https://www.fierz.ch/checkerboard.php), such as [KingsRow](https://edgilbert.org/EnglishCheckers/KingsRowEnglish.htm), Cake or GuiNN. Choose its library: a `.dll` file on Windows, a `.dylib` on a Mac, a `.so` on Linux. Another build of Regicide works too, as a program.
+
+The engine must be made for your system. KingsRow and Cake come for Windows, so there you can pair them with Regicide. Choose the 64-bit file, usually the one with 64 in its name, and leave it in the folder it came in: it finds its book and databases there. CheckerBoard's engines always play at full strength, and Regicide keeps reviewing the games.
+
 <details>
 <summary><strong>Custom engines, playing strength and endgame databases</strong></summary>
 
-Stockfish 19 and Stockfish 19 Lite run as separate JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Choose **Manage → Add your own engine** in analysis settings to add a local UCI chess engine. Your own copy of Stockfish 19 shows up as **Your Stockfish 19**.
+Stockfish 19 and Stockfish 19 Lite run as separate JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Your own copy of Stockfish 19 shows up as **Your Stockfish 19**.
 
 A native Stockfish 19 or newer can also review games if it passes inspection. Plyhouse checks the engine identity and its support for hash size, threads, at least three candidate lines (MultiPV) and win/draw/loss scores. For other custom engines, Plyhouse switches to the included Stockfish 19 for review. The review panel names the engine it will use.
 
 As an opponent, **Full strength** removes the playing handicap. For Stockfish this disables the Elo limit and restores the maximum skill level. Regicide approximates lower strengths by limiting depth and nodes. Its strength labels are estimates.
 
-Regicide is a native checkers engine. To use an optional endgame database, select its folder in **Engine settings**, which you open from a checkers board. Regicide's `egdb_gen` builds these databases.
+Regicide is a native checkers engine. To use an optional endgame database, select its folder in **Engine settings**, which you open from a checkers board. Regicide's `egdb_gen` builds these databases. KingsRow and GuiNN take their own databases the same way.
+
+An engine for CheckerBoard is a library, not a program. Plyhouse runs each one in a small program of its own, [checkerboard-host](native/checkerboard-host.cpp), so a crash of the engine doesn't take Plyhouse down. The engine describes its search in its own words. Plyhouse reads the score, the depth and the line from that text.
 
 </details>
 
@@ -248,7 +259,7 @@ npm run build:regicide
 npm run dev
 ```
 
-For chess and local two-player checkers, skip `npm run build:regicide`. The locked npm dependencies include both Stockfish builds. Plyhouse marks Regicide as unavailable until its executable is built.
+The same command builds [checkerboard-host](native/checkerboard-host.cpp), which runs people's own checkers engines. For chess and local two-player checkers, skip it. The locked npm dependencies include both Stockfish builds. Plyhouse marks Regicide as unavailable until its executable is built.
 
 <details>
 <summary><strong>Development workflow and engine builds</strong></summary>
@@ -265,7 +276,7 @@ The [Regicide build script](scripts/build-regicide.ts) checks `REGICIDE_SRC` fir
 | `REGICIDE_REF`          | Select a branch, tag or commit for the cached clone. The default follows the remote's default branch.                  |
 | `REGICIDE_TARGET_FLAGS` | Override the portable CPU flags. The defaults include `-mcpu=apple-m1` on Apple Silicon and `-march=x86-64-v2` on x64. |
 
-The script places the executable and `build-info.json` in `resources/engines/regicide/<platform>-<arch>/` and checks that the executable returns a move.
+The script places both executables and `build-info.json` in `resources/engines/regicide/<platform>-<arch>/`, then checks that Regicide returns a move and that the host runs a [small test engine](native/test-engine.cpp).
 
 </details>
 
@@ -300,7 +311,7 @@ npm run build:linux    # AppImage and .deb
 npm run build:mac      # .dmg
 ```
 
-The [package configuration](electron-builder.yml) includes Plyhouse's MIT license, both Stockfish builds and their GPL license, the platform's Regicide binary and its MIT license, and third-party notices. Custom UCI executables stay on the user's machine.
+The [package configuration](electron-builder.yml) includes Plyhouse's MIT license, both Stockfish builds and their GPL license, the platform's Regicide binary and its MIT license, and third-party notices. Your own engines stay on your computer.
 
 <details>
 <summary><strong>Releasing</strong></summary>

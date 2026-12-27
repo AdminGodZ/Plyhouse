@@ -133,7 +133,7 @@ export interface PlyhouseController {
   /** Opens the workspace in a mode without creating a new study. */
   /** Opens the workspace in a mode, starting a board of `kind` first when the open study is another game. */
   openWorkspace(mode: Mode, kind?: GameKind): Promise<void>
-  addEngine(): Promise<void>
+  addEngine(kind: GameKind): Promise<void>
   /** Asks for a folder (an engine's endgame database); null when cancelled or unavailable. */
   chooseFolder(title: string): Promise<string | null>
   inspectEngine(id: string): Promise<EngineProfile>

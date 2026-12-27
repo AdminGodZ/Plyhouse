@@ -329,14 +329,13 @@ export class RegicideEngine {
     this.child.kill('SIGKILL')
   }
   /** The engine's name from its banner, proving the executable runs. */
-  async inspect(): Promise<{ name: string; options: EngineOption[] }> {
+  async inspect(
+    startMs = BUNDLED_ENGINE_START_MS
+  ): Promise<{ name: string; options: EngineOption[] }> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const failed = new Promise<never>((_, reject) => {
       const name = this.kind.name
-      timer = setTimeout(
-        () => reject(new Error(`${name} did not respond in time.`)),
-        BUNDLED_ENGINE_START_MS
-      )
+      timer = setTimeout(() => reject(new Error(`${name} did not respond in time.`)), startMs)
       this.child.once('error', (error) =>
         reject(new Error(`${name} could not start: ${error.message}`))
       )
