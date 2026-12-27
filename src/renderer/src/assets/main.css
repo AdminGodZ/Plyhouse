@@ -129,7 +129,7 @@
   --foreground: oklch(from var(--tone) 96% calc(c * 0.04) h);
   --surface: oklch(from var(--tone) 14.5% calc(c * 0.07) h);
   --raised: oklch(from var(--tone) 17.5% calc(c * 0.08) h);
-  --hover: oklch(from var(--tone) 24% calc(c * 0.13) h);
+  --hover: oklch(from var(--tone) 27% calc(c * 0.13) h);
   --subtle: oklch(from var(--tone) 69% calc(c * 0.1) h);
   --primary: oklch(from var(--tone) 83% calc(c * 0.7) h);
   --primary-hover: oklch(from var(--tone) 92% calc(c * 0.45) h);

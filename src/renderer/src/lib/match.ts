@@ -7,7 +7,8 @@ export function matchPlayer(match: Pick<MatchState, 'settings' | 'game'>, side: 
   return (side === 'w') !== swapped ? match.settings.a : match.settings.b
 }
 
+/** The engine, and its strength when that is limited. */
 export function playerLabel(engines: EngineProfile[], player: MatchPlayer): string {
   const name = engines.find((e) => e.id === player.engineId)?.name ?? 'Engine'
-  return `${name} (${player.elo === null ? 'Full' : player.elo})`
+  return player.elo === null ? name : `${name} (${player.elo})`
 }

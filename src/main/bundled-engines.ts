@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import type { EngineOption, EngineProfile } from '../shared/types'
 
 export const bundledEngines = [
-  { id: 'stockfish', name: 'Stockfish 19 Full', file: 'stockfish-19-single.js', hash: 32 },
+  { id: 'stockfish', name: 'Stockfish 19', file: 'stockfish-19-single.js', hash: 32 },
   { id: 'stockfish-lite', name: 'Stockfish 19 Lite', file: 'stockfish-19-lite-single.js', hash: 16 }
 ] as const
 
@@ -67,11 +67,10 @@ export function bundledEnginePath(fullPath: string, profile: EngineProfile): str
 
 export function engineDisplayName(profile: EngineProfile, identity: string): string {
   if (isRegicide(profile)) return REGICIDE_NAME
-  return (
-    (profile.bundled
-      ? bundledEngines.find((engine) => engine.id === profile.id)?.name
-      : undefined) ?? identity
-  )
+  if (profile.bundled)
+    return bundledEngines.find((engine) => engine.id === profile.id)?.name ?? identity
+  // Someone's own copy of a Stockfish that also comes with Plyhouse.
+  return bundledEngines.some((engine) => engine.name === identity) ? `Your ${identity}` : identity
 }
 
 export function nativeReviewBackend(

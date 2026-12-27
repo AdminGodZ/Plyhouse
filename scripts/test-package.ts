@@ -173,7 +173,7 @@ async function main(): Promise<void> {
   await window.waitFor({ state: 'hidden' })
 
   console.log('Chess')
-  await study(page, CHESS, 'Go to 3 white Qh5', '3… ', /Stockfish 19 Full/)
+  await study(page, CHESS, 'Go to 3 white Qh5', '3… ', /Stockfish 19/)
   await page.screenshot({ path: join(screenshots, 'chess.png') })
   await page.getByRole('button', { name: 'Plyhouse home' }).click()
 

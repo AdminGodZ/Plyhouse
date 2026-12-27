@@ -1099,7 +1099,7 @@ export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Eleme
   )
   const engineNote = report
     ? `${report.engineName}, depth ${report.depth}. Labels and accuracy are Plyhouse estimates${kind === 'chess' ? ", not Chess.com's scores" : ''}.`
-    : `${reviewEngine?.name ?? (kind === 'chess' ? 'Stockfish' : 'Regicide')}${reviewEngine?.reviewBackend === 'native-stockfish' ? ' (native)' : ''}, depth ${c.preferences.reviewDepth}.`
+    : `${reviewEngine?.name ?? (kind === 'chess' ? 'Stockfish' : 'Regicide')}, depth ${c.preferences.reviewDepth}.`
 
   if (c.reviewRunning)
     return (

@@ -130,7 +130,7 @@ test('engine options become set commands; the database folder is optional', () =
 
 test('checkers searches are validated with the checkers rules and the engine game', () => {
   const regicide = { name: 'Regicide', games: ['checkers' as const] }
-  const stockfish = { name: 'Stockfish 19 Full' }
+  const stockfish = { name: 'Stockfish 19' }
   const history = { initialFen: START_FEN, moves: ['11-15'] }
   assert.equal(
     validateSearch(checkers({ fen: afterFirstMove, history }), regicide).fen,
@@ -517,7 +517,7 @@ test('review searches and wrong-game engines are rejected for checkers', async (
   try {
     await assert.rejects(
       manager.search(checkers({ engineId: 'stockfish' }), () => {}),
-      /Stockfish 19 Full does not play checkers/
+      /Stockfish 19 does not play checkers/
     )
     await assert.rejects(
       manager.search(

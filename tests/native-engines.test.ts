@@ -102,7 +102,8 @@ test(
         () => {}
       )
       assert.equal(report.engineId, inspected.id)
-      assert.equal(report.engineName, 'Stockfish 19')
+      // Not the Stockfish 19 that comes with Plyhouse.
+      assert.equal(report.engineName, 'Your Stockfish 19')
       assert.equal(
         report.moves[0].before.nodes,
         264,

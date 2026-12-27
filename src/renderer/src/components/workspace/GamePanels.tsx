@@ -429,7 +429,6 @@ export function MatchPanel({ c }: { c: PlyhouseController }): React.JSX.Element 
   const nameB = playerLabel(c.engines, m.settings.b)
   const aSide: Side = matchPlayer(m, 'w') === m.settings.a ? 'w' : 'b'
   const turn = sideToMove(c)
-  const mover = playerLabel(c.engines, matchPlayer(m, turn))
   const finished = m.status === 'ended'
   const status = finished
     ? m.scoreA === m.scoreB
@@ -439,7 +438,7 @@ export function MatchPanel({ c }: { c: PlyhouseController }): React.JSX.Element 
       ? 'Paused'
       : m.status === 'between'
         ? 'Next game starting…'
-        : `${mover} is thinking…`
+        : `${sideName(turn)} is thinking…`
 
   return (
     <section className="ph-section gap-4">
@@ -467,10 +466,12 @@ export function MatchPanel({ c }: { c: PlyhouseController }): React.JSX.Element 
           {m.results.map((r, i) => {
             // Name the winner: a bare 2-0 or 0-1 is easy to misread next to the match score.
             const score = rulesFor(m.kind ?? 'chess').whiteScore(r)
+            const side = score === 1 ? 'w' : score === 0 ? 'b' : null
             const winner =
-              score === 1 || score === 0
-                ? playerLabel(c.engines, matchPlayer({ ...m, game: i }, score === 1 ? 'w' : 'b'))
-                : null
+              side &&
+              (nameA === nameB
+                ? sideName(side)
+                : playerLabel(c.engines, matchPlayer({ ...m, game: i }, side)))
             return (
               <li
                 key={i}
