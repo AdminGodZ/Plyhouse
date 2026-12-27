@@ -420,6 +420,56 @@ test(
 )
 
 test(
+  'live analysis keeps the process and its memory from move to move; players get their own',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const { manager, fake, done } = await setup({
+      default: { lines: [info(1, 10, '11-15')], bestmove: '11-15' },
+      [afterFirstMove]: { lines: [info(1, -5, '23-19')], bestmove: '23-19' }
+    })
+    try {
+      const next = { fen: afterFirstMove, history: { initialFen: START_FEN, moves: ['11-15'] } }
+      const first = { history: { initialFen: START_FEN, moves: [] } }
+      await manager.search(checkers({ channel: 'live', ...first }), () => {})
+      await manager.search(checkers({ channel: 'live', ...next }), () => {})
+      assert.equal((await fake.pids()).length, 1)
+      const commands = await fake.commands()
+      assert.equal(commands.filter((line) => line === 'newgame').length, 1)
+      assert.ok(commands.includes('set book off'), 'a book move has no evaluation behind it')
+      await manager.search(checkers({ channel: 'play', ...first }), () => {})
+      await manager.search(checkers({ channel: 'play', ...next }), () => {})
+      assert.equal((await fake.pids()).length, 3)
+    } finally {
+      await done()
+    }
+  }
+)
+
+test(
+  'a live search that has not started yet does not hold up the next one',
+  { skip: process.platform === 'win32', timeout: 5000 },
+  async () => {
+    const { manager, done } = await setup({
+      default: { lines: [info(1, 10, '11-15')] }, // never ends
+      [afterFirstMove]: { lines: [info(1, -5, '23-19')], bestmove: '23-19' }
+    })
+    try {
+      const old = manager
+        .search(checkers({ id: 'old', channel: 'live' }), () => {})
+        .catch((error: Error) => error.message)
+      const newer = manager.search(
+        checkers({ id: 'new', channel: 'live', fen: afterFirstMove }),
+        () => {}
+      )
+      assert.equal((await newer).lines[0].cp, -5)
+      assert.match(String(await old), /Search cancelled/)
+    } finally {
+      await done()
+    }
+  }
+)
+
+test(
   'an ambiguous first capture is resolved by the bestmove; a position error fails the search',
   { skip: process.platform === 'win32' },
   async () => {

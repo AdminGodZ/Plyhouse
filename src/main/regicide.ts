@@ -7,8 +7,8 @@
  * - `position startpos | fen <FEN> [moves ...]`, `newgame`, `set threads|hash|egdb|book ...`,
  *   `go depth N | movetime MS | nodes N | infinite` (limits combine; the first reached ends it);
  * - `go` blocks the command loop until the search ends and there is no `stop`, so the only way to
- *   end a search early is to end the process. Every search gets its own process (as chess
- *   searches do) and cancelling one kills it at once;
+ *   end a search early is to end the process. Cancelling a search kills it at once; a process that
+ *   finished its search can take the next one and keeps its hash table;
  * - one line per search, no MultiPV and no searchmoves;
  * - `info depth D seldepth S score X nodes N nps N time T hashfull H tbhits T pv <moves>` after
  *   each completed iteration (and once with depth 0 for a book or database move), then
@@ -260,6 +260,8 @@ interface ActiveSearch {
 export class RegicideEngine {
   private child: ChildProcessWithoutNullStreams
   private active: ActiveSearch | null = null
+  /** Searches that have not ended, including those waiting for their turn. */
+  private searches = 0
   private closed = false
   private queue: Promise<unknown> = Promise.resolve()
   private configured: string[] = []
@@ -307,6 +309,9 @@ export class RegicideEngine {
   }
   isClosed(): boolean {
     return this.closed
+  }
+  isSearching(): boolean {
+    return this.searches > 0
   }
   private send(command: string): void {
     if (!this.closed) this.child.stdin.write(command + '\n')
@@ -411,8 +416,9 @@ export class RegicideEngine {
         request.channel === 'play' && request.elo !== undefined
           ? regicideStrength(request.elo)
           : null
-      // Review evaluates every position by search: a book move would come with no real score.
-      const book = request.channel === 'review' ? false : (strength?.book ?? true)
+      // Only players use the book. Analysis and review evaluate every position by search: a book
+      // move comes with a score of 0 and nothing behind it.
+      const book = request.channel === 'play' && (strength?.book ?? true)
       if (book !== this.book) {
         this.send(`set book ${book ? 'builtin' : 'off'}`)
         this.book = book
@@ -467,7 +473,8 @@ export class RegicideEngine {
         this.send(go)
       })
     })
-    this.queue = task.catch(() => {})
+    this.searches++
+    this.queue = task.catch(() => {}).then(() => void this.searches--)
     return task
   }
   /** Ends the search at once; Regicide cannot stop one any other way. */

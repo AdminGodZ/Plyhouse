@@ -160,22 +160,28 @@ export class EngineManager {
     if (game === 'checkers' && !isRegicide(profile))
       throw new Error(`${profile.name} cannot be run for checkers. Choose Regicide.`)
     // Compiling bundled Stockfish's WASM on each move costs more than many searches.
-    // Keep at most one worker per interactive channel. Custom engines and Regicide retain
-    // their process-per-search isolation. Reviews continue to own a separate process.
+    // Keep at most one worker per interactive channel. Custom engines retain their
+    // process-per-search isolation. Reviews continue to own a separate process.
+    // Live analysis follows one game, so its engine also keeps its hash table from move to move
+    // and carries on where it was instead of starting over. That includes Regicide.
+    const live = request.channel === 'live'
     const reusableId =
-      profile.bundled && isBundledChessEngineId(profile.id) ? profile.id : undefined
+      profile.bundled && (isBundledChessEngineId(profile.id) || (live && isRegicide(profile)))
+        ? profile.id
+        : undefined
     const previous = this.channels.get(request.channel)
     let engine: UciEngine | RegicideEngine
     if (
       reusableId &&
       previous?.reusableId === reusableId &&
-      previous.engine instanceof UciEngine &&
-      !previous.engine.isClosed()
+      !previous.engine.isClosed() &&
+      // Only the end of its process ends a Regicide search early.
+      (previous.engine instanceof UciEngine || !previous.engine.isSearching())
     ) {
       clearTimeout(previous.idle)
       engine = previous.engine
       // UciEngine serializes searches until the old bestmove acknowledges stop.
-      void engine.stop()
+      if (engine instanceof UciEngine) void engine.stop()
     } else {
       this.cancel(request.channel)
       engine =
@@ -192,7 +198,7 @@ export class EngineManager {
       }
       const result =
         engine instanceof UciEngine
-          ? await engine.search(request, profile, update, { current, newGame: true })
+          ? await engine.search(request, profile, update, { current, newGame: !live })
           : await engine.search(request, profile, update)
       if (!current()) throw new Error('Search cancelled')
       if (reusableId) {

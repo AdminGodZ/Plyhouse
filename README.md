@@ -129,10 +129,10 @@ It reads chess, not checkers, and needs a flat board seen straight from above. A
 
 ## Analysis engines
 
-| Game     | Live analysis                                                             | Game review                                                  |
-| -------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Chess    | **Stockfish 19** by default, Lite or a local UCI engine                   | Selected Stockfish profile or **Stockfish 19** as a fallback |
-| Checkers | **[Regicide](https://github.com/AdminGodZ/Regicide)**, one line at a time | **Regicide** with the opening book and avoid list off        |
+| Game     | Live analysis                                                                  | Game review                                                  |
+| -------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| Chess    | **Stockfish 19** by default, Lite or a local UCI engine                        | Selected Stockfish profile or **Stockfish 19** as a fallback |
+| Checkers | **[Regicide](https://github.com/AdminGodZ/Regicide)** without its opening book | **Regicide** with the opening book and avoid list off        |
 
 In **Analyze**, the engine name and depth appear above the moves. Open **Analysis settings** next to the live analysis switch to change them.
 
