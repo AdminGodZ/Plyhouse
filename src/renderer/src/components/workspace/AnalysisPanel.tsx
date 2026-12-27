@@ -10,6 +10,7 @@ import {
   VERDICTS,
   changeText,
   couldBeBetter,
+  givenAwayText,
   provisionalText
 } from '@/lib/quality'
 import { segmentedProps } from '@/lib/segmented'
@@ -154,7 +155,7 @@ function Graph({
               key={move.nodeId}
               data-c={move.classification}
               data-current={i === index}
-              style={{ left: `${x(i)}%`, top: `${height(move)}%` }}
+              style={{ left: `${x(i)}%`, '--y': `${height(move)}%` } as React.CSSProperties}
             />
           ) : null
         )}
@@ -249,6 +250,7 @@ function ReviewedMove({
               )
             ) : (
               <>
+                {givenAwayText(game, move)}{' '}
                 {parent && couldBeBetter(game, move) && (
                   <>
                     <button
@@ -265,7 +267,8 @@ function ReviewedMove({
                   </>
                 )}
                 {/* The opening book knows better than this short search. */}
-                {move.classification !== 'book' && changeText(move.before, move.after)}
+                {move.classification !== 'book' &&
+                  changeText(move.before, move.after, rulesFor(game).kind)}
                 {provisional && <span title={provisional}> This grade may still change.</span>}
               </>
             )}

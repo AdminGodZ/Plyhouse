@@ -213,6 +213,7 @@ Up to six copies of the engine share the game, depending on your computer's proc
 
 - A single verification pass can revisit an unstable result, a close grading decision or a tactical sequence. Plyhouse checks material recoveries and whether a sacrifice can be accepted. An exchange it cannot finish evaluating within budget stays unresolved.
 - A provisional notice marks uncertain evidence. A separate check can run one more search for a reported mate. Its findings appear alongside the original grade without changing the score.
+- In a lost game, winning chances hardly change anymore. So a move by the side that isn't ahead is at least a **Mistake** when it costs a pawn or lets the opponent mate by force. Chess.com's reviews usually do the same.
 - A forced move gets **Best** and full move accuracy. Opening recognition uses [Lichess opening and game data](THIRD_PARTY_NOTICES.md) to restore eligible **Book** labels after grading, leaving the search and accuracy unchanged.
 
 Plyhouse uses its own model. Its labels and accuracy can differ from Chess.com's Game Review, whose full scoring rules are unpublished.
@@ -243,7 +244,9 @@ Four more grades say what is special about a move:
 - **Miss** passes up a man, a proven win or an opponent's mistake. A move that gives something away itself stays a **Blunder**.
 - **Book** follows Regicide's opening book. The first three moves count together, because checkers openings are often drawn. Book moves cost nothing.
 
-A slower proven win or faster proven loss earns **Excellent** when the search establishes the distance. Database distances measure time to the next conversion, so Plyhouse leaves them out of this comparison. Checkers uses the same accuracy formulas as chess.
+In a lost game, winning chances hardly change anymore. So a move by the side that isn't ahead is at least a **Mistake** when it costs a man or lets the opponent win by force. When the loss was certain before the move, it is one if it gives a piece away and loses sooner. The review says how many pieces a bad move gives away.
+
+Any other slower proven win or faster proven loss earns **Excellent** when the search establishes the distance. Database distances measure time to the next conversion, so Plyhouse leaves them out of this comparison. Checkers uses the same accuracy formulas as chess.
 
 The scale has yet to be calibrated against human checkers games. The search after a move sees one ply farther into the game. Small opening evaluations can shift enough with depth to change a label.
 
