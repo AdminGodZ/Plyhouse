@@ -1,62 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Bug, Check, Copy, GitBranch, Globe, Scale, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog'
-import { PlyhouseMark } from './PlyhouseMark'
-import { UpdateOffer } from './UpdateMessage'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { VersionCheck } from './VersionCheck'
 import type { AboutInfo, UpdateNotice } from '../../../../shared/types'
 
 const REPOSITORY = 'https://github.com/AdminGodZ/Plyhouse'
-
-/** Null when there is something to install or download: the notice about that is on its way. */
-async function askForUpdates(): Promise<string | null> {
-  try {
-    const result = await window.api?.checkForUpdates?.()
-    if (result?.state === 'current') return 'You have the newest version.'
-    if (result?.state === 'downloading')
-      return `Plyhouse ${result.version} is downloading. It installs when you quit.`
-    return null
-  } catch {
-    return 'Couldn’t reach GitHub. Check your internet connection.'
-  }
-}
-
-/** Looks for a newer version as soon as it shows. */
-function UpdateStatus(): React.JSX.Element {
-  const [answer, setAnswer] = useState<string | null>(null)
-  const [round, setRound] = useState(0)
-  useEffect(() => {
-    let stale = false
-    void askForUpdates().then((text) => {
-      if (!stale) setAnswer(text)
-    })
-    return () => {
-      stale = true
-    }
-  }, [round])
-  return (
-    <>
-      <p>{answer ?? 'Checking for updates…'}</p>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={!answer}
-        onClick={() => {
-          setAnswer(null)
-          setRound(round + 1)
-        }}
-      >
-        Check again
-      </Button>
-    </>
-  )
-}
 
 /** The version, what it runs with, and where to find more. */
 export function AboutDialog({
@@ -86,18 +35,7 @@ export function AboutDialog({
       }}
     >
       <DialogContent className="max-h-[92dvh] overflow-y-auto">
-        <DialogHeader className="flex-row items-center gap-4">
-          <PlyhouseMark className="size-12 text-primary-ink" />
-          <div className="grid gap-2.5">
-            <DialogTitle className="text-xl font-semibold tracking-tight">Plyhouse</DialogTitle>
-            <DialogDescription className="text-base leading-none text-foreground">
-              {info ? `Version ${info.version}` : 'Version'}
-            </DialogDescription>
-          </div>
-        </DialogHeader>
-        <div className="ph-about-update" role="status">
-          {update ? <UpdateOffer notice={update} /> : <UpdateStatus />}
-        </div>
+        <VersionCheck version={info?.version} notice={update} />
         {info && (
           <>
             <dl className="ph-about-facts">

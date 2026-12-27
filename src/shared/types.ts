@@ -264,4 +264,6 @@ export interface PlyhouseAPI {
   /** Restarts into the downloaded update, or opens the download in the browser. */
   getUpdate?(): Promise<void>
   onUpdateNotice?(callback: (notice: UpdateNotice) => void): () => void
+  /** How far the update's download is, in percent. */
+  onUpdateProgress?(callback: (percent: number) => void): () => void
 }

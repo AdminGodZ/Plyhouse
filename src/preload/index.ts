@@ -75,6 +75,13 @@ const api: PlyhouseAPI = {
     return () => {
       ipcRenderer.removeListener('plyhouse:update-notice', listener)
     }
+  },
+  onUpdateProgress: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, percent: number): void => callback(percent)
+    ipcRenderer.on('plyhouse:update-progress', listener)
+    return () => {
+      ipcRenderer.removeListener('plyhouse:update-progress', listener)
+    }
   }
 }
 contextBridge.exposeInMainWorld('api', api)

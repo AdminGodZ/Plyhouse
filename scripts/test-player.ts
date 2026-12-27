@@ -3,11 +3,15 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron, type Locator, type Page } from 'playwright-core'
+import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
+import type { UpdateCheck } from '../src/shared/types'
 
 const GAME = '1. e4 e5 2. Nf3 d6 3. d4 Bg4'
 
-async function withApp(library: string, run: (page: Page) => Promise<void>): Promise<void> {
+async function withApp(
+  library: string,
+  run: (page: Page, app: ElectronApplication) => Promise<void>
+): Promise<void> {
   const env = { ...process.env } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
   const app = await _electron.launch({ args: ['.'], env: { ...env, PLYHOUSE_USER_DATA: library } })
@@ -20,7 +24,7 @@ async function withApp(library: string, run: (page: Page) => Promise<void>): Pro
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setContentSize(1000, 700)
     )
-    await run(page)
+    await run(page, app)
     assert.deepEqual(errors, [])
   } finally {
     await app.close()
@@ -144,6 +148,45 @@ async function checkEngines(page: Page): Promise<void> {
   assert.equal(await choice.count(), 0)
 }
 
+/** About Plyhouse looks for a newer version. Here, the answers don't come from GitHub. */
+async function checkVersion(page: Page, app: ElectronApplication): Promise<void> {
+  const answer = (value: UpdateCheck | null): Promise<void> =>
+    app.evaluate(({ ipcMain }, found) => {
+      ipcMain.removeHandler('plyhouse:check-for-updates')
+      ipcMain.handle('plyhouse:check-for-updates', () => found ?? Promise.reject(new Error('Off')))
+    }, value)
+  const send = (channel: string, value: unknown): Promise<void> =>
+    app.evaluate(
+      ({ BrowserWindow }, [name, sent]) =>
+        BrowserWindow.getAllWindows()[0].webContents.send(name as string, sent),
+      [channel, value]
+    )
+  const about = page.getByRole('dialog', { name: 'Plyhouse', exact: true })
+  const button = (name: string): Locator => about.getByRole('button', { name, exact: true })
+  const says = (text: string): Promise<void> =>
+    about.getByRole('status').getByText(text, { exact: true }).waitFor()
+
+  await answer(null)
+  await page.getByRole('button', { name: 'About Plyhouse' }).click()
+  await says('Checking for updates…')
+  await says('Couldn’t reach GitHub. Are you online?')
+  await answer({ state: 'current' })
+  await button('Check again').click()
+  await says('Checking for updates…')
+  await says('You have the newest version.')
+  await answer({ state: 'downloading', version: '99.0.0' })
+  await button('Check again').click()
+  await says('Downloading 99.0.0…')
+  await send('plyhouse:update-progress', 41.7)
+  await says('Downloading 99.0.0, 41%')
+  await send('plyhouse:update-notice', { version: '99.0.0', action: 'restart' })
+  await says('99.0.0 is ready. It installs when you quit.')
+  await button('Restart now').waitFor()
+  await send('plyhouse:update-notice', { version: '99.0.0', action: 'download' })
+  await says('Version 99.0.0 is available.')
+  await button('Download').waitFor()
+}
+
 async function play(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
     page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -261,6 +304,7 @@ async function main(): Promise<void> {
     await withApp(pictures, readScreenshots)
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
+    await withApp(sounds, checkVersion)
     await withApp(library, play)
     await withApp(library, async (page) => {
       await page.getByRole('button', { name: 'Enable game sounds' }).click()
@@ -284,7 +328,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, sounds, engine names, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, sounds, version check, engine names, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

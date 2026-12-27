@@ -67,7 +67,7 @@ Both engines are included. Once installed, Plyhouse works offline without an acc
 
 When you're online, Plyhouse asks GitHub for a newer version, shortly after it opens and twice a day. It sends nothing about you or your games.
 
-- **Windows and the Linux AppImage** download it in the background and install it when you quit. **Restart now** on Home does it right away.
+- **Windows and the Linux AppImage** download it in the background and install it when you quit. **About Plyhouse** shows how far the download is. **Restart now** on Home does it right away.
 - **macOS and the Debian package** show a message on Home with the download. macOS only lets apps with a paid certificate update themselves. After an update, allow the app once more as on the first start.
 
 The info button at the top right of Home opens **About Plyhouse**, which shows your version and looks for a newer one right away. Your games and settings stay.
