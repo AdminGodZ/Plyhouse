@@ -6,8 +6,7 @@ import type { Side, Arrow, Classification } from '../../../../shared/types'
 import { BOARD_ARROW_COLORS } from '../../../../shared/game'
 import { BoardArrow } from '@/components/board/BoardArrow'
 import { BEST_MOVE_ARROW, chessArrowPoints } from '@/components/board/arrow-geometry'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
+import { X } from 'lucide-react'
 
 export interface ChessBoardProps {
   fen: string
@@ -110,6 +109,67 @@ function PieceImage({
         isolation: 'isolate'
       }}
     />
+  )
+}
+
+/**
+ * The pieces a pawn can become, in a column from the square it reaches towards the middle of the
+ * board. It counts as a dialog: until it closes, the keys for the moves of the game rest.
+ */
+function Promotion({
+  color,
+  col,
+  row,
+  onPick,
+  onCancel
+}: {
+  color: Side
+  col: number
+  row: number
+  onPick: (type: PieceType) => void
+  onCancel: () => void
+}): React.JSX.Element {
+  return (
+    <div
+      className="ph-promotion"
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget) onCancel()
+      }}
+    >
+      <div
+        role="dialog"
+        aria-label="Promote to"
+        data-from={row === 0 ? 'top' : 'bottom'}
+        style={{ left: `${col * 12.5}%` }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) onCancel()
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onCancel()
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+          event.preventDefault()
+          const down = (event.key === 'ArrowDown') === (row === 0)
+          const from = document.activeElement
+          const to = down ? from?.nextElementSibling : from?.previousElementSibling
+          if (to instanceof HTMLElement) to.focus()
+        }}
+      >
+        {(['q', 'n', 'r', 'b'] as const).map((type) => (
+          <button
+            key={type}
+            type="button"
+            autoFocus={type === 'q'}
+            aria-label={`Promote to ${NAMES[type]}`}
+            onClick={() => onPick(type)}
+          >
+            <PieceImage type={type} color={color} />
+          </button>
+        ))}
+        <button type="button" aria-label="Cancel" onClick={onCancel}>
+          <X />
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -560,37 +620,17 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
           </g>
         )}
       </svg>
-      <Dialog
-        open={!!pending}
-        onOpenChange={(o) => {
-          if (!o) setPending(null)
-        }}
-      >
-        <DialogContent className="max-w-xs">
-          <DialogHeader>
-            <DialogTitle>Promote to</DialogTitle>
-          </DialogHeader>
-          <div className="grid grid-cols-4 gap-2">
-            {(['q', 'r', 'b', 'n'] as const).map((t) => (
-              <Button
-                key={t}
-                type="button"
-                variant="outline"
-                aria-label={`Promote to ${NAMES[t]}`}
-                className="h-16 border-foreground/10 bg-transparent p-1 hover:bg-(--glass-hover) dark:border-foreground/10 dark:bg-transparent dark:hover:bg-(--glass-hover)"
-                onClick={() => {
-                  if (pending) onMove(pending.from, pending.to, t)
-                  setPending(null)
-                }}
-              >
-                <span className={`size-full ${turn === 'b' ? 'ph-black-piece' : ''}`}>
-                  <PieceImage type={t} color={turn} size="100%" />
-                </span>
-              </Button>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
+      {pending && (
+        <Promotion
+          color={turn}
+          {...pos(pending.to)}
+          onPick={(type) => {
+            setPending(null)
+            onMove(pending.from, pending.to, type)
+          }}
+          onCancel={() => setPending(null)}
+        />
+      )}
     </div>
   )
 })

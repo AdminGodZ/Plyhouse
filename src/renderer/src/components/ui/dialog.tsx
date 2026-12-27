@@ -37,6 +37,37 @@ function DialogOverlay({
   )
 }
 
+/** The space kept above and below a dialog, as a share of the window: see max-h-[92dvh]. */
+const EDGE = 0.04
+
+/**
+ * Opens a dialog in the middle of the window and then holds its top edge, so that nothing slides
+ * away under the pointer when a choice makes it taller or shorter. It only moves up to fit.
+ */
+function holdTopEdge(content: HTMLDivElement | null): (() => void) | undefined {
+  if (!content) return undefined
+  let top = Infinity
+  const place = (): void => {
+    const room = window.innerHeight - content.offsetHeight
+    const middle = room / 2
+    top =
+      top === Infinity ? middle : Math.min(top, Math.max(middle, room - window.innerHeight * EDGE))
+    content.style.top = `${Math.round(top)}px`
+  }
+  const center = (): void => {
+    top = Infinity
+    place()
+  }
+  const observer = new ResizeObserver(place)
+  place()
+  observer.observe(content)
+  window.addEventListener('resize', center)
+  return () => {
+    observer.disconnect()
+    window.removeEventListener('resize', center)
+  }
+}
+
 function DialogContent({
   className,
   children,
@@ -49,9 +80,10 @@ function DialogContent({
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
+        ref={holdTopEdge}
         data-slot="dialog-content"
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 grid w-full grid-cols-[minmax(0,1fr)] max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 rounded-2xl p-6 text-sm text-popover-foreground duration-100 outline-none sm:max-w-[480px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+          'fixed left-1/2 z-50 grid w-full grid-cols-[minmax(0,1fr)] max-w-[calc(100%-2rem)] -translate-x-1/2 gap-6 rounded-2xl p-6 text-sm text-popover-foreground duration-100 outline-none sm:max-w-[480px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
           className
         )}
         {...props}

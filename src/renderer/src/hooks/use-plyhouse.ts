@@ -994,23 +994,11 @@ export function usePlyhouse(): PlyhouseController {
     [transition, replaceGame]
   )
 
-  const importFile = useCallback(
-    async (onError: (message: string) => void) => {
-      if (!api) {
-        onError('File import requires the desktop app. Paste the game or position instead.')
-        return false
-      }
-      try {
-        const file = await api.importFile()
-        if (file instanceof Uint8Array) return new Blob([file])
-        return file ? await importText(file, onError) : false
-      } catch (e) {
-        onError(messageOf(e))
-        return false
-      }
-    },
-    [api, importText]
-  )
+  const chooseFile = useCallback(async () => {
+    if (!api) throw new Error('Files need the desktop app. Paste the game or position instead.')
+    const file = await api.importFile()
+    return file instanceof Uint8Array ? new Blob([file]) : file
+  }, [api])
 
   const exportFile = useCallback(async () => {
     try {
@@ -1390,7 +1378,7 @@ export function usePlyhouse(): PlyhouseController {
       const profile = await api.addEngine()
       if (!profile) return
       upsertEngine(profile)
-      if (!prefsRef.current.engineId) setPreferences({ engineId: profile.id })
+      setPreferences({ engineId: profile.id })
     } catch (e) {
       reportError(e)
     }
@@ -1473,7 +1461,7 @@ export function usePlyhouse(): PlyhouseController {
     deleteStudy,
     renameStudy,
     importText,
-    importFile,
+    chooseFile,
     exportFile,
     updateComment,
     updateArrows,

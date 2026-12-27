@@ -89,8 +89,8 @@ export interface PlyhouseController {
   deleteStudy(id: string): Promise<void>
   renameStudy(title: string): void
   importText(text: string, onError?: (message: string) => void): Promise<boolean>
-  /** Whether a chosen game was opened. A chosen picture comes back, for `useScreenshot` to read. */
-  importFile(onError: (message: string) => void): Promise<boolean | Blob>
+  /** The text of a chosen file, or the picture for `useScreenshot` to read. Null when cancelled. */
+  chooseFile(): Promise<string | Blob | null>
   exportFile(): Promise<void>
   updateComment(comment: string): void
   updateArrows(arrows: Arrow[]): void

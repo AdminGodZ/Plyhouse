@@ -620,11 +620,6 @@
   border-radius: var(--r-sm);
   box-shadow: 0 12px 28px -10px rgb(0 0 0 / 20%);
 }
-.ph-preview-board > div > span {
-  width: 100% !important;
-  height: auto !important;
-  aspect-ratio: 1;
-}
 .ph-preview-board button {
   z-index: 5;
 }
@@ -847,6 +842,30 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+/* The pieces a side has taken, each type fanned out. The ones that are as dark as the page get a
+   thin light edge. */
+.ph-captured {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin-left: 3px;
+}
+.ph-captured > span {
+  display: flex;
+}
+.ph-captured img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.ph-captured img + img {
+  margin-left: -10px;
+}
+.dark .ph-captured[data-side='b'] img {
+  --edge: 0 #cfcfcf;
+  filter: drop-shadow(0.6px 0 var(--edge)) drop-shadow(-0.6px 0 var(--edge))
+    drop-shadow(0 0.6px var(--edge)) drop-shadow(0 -0.6px var(--edge));
+}
 .ph-turn {
   --shimmer: var(--muted-foreground);
   flex: none;
@@ -868,6 +887,62 @@
 .ph-clock-active {
   background: var(--selection);
   color: var(--foreground);
+}
+/* Promotion: the choice stands on the board, the rest of the board steps back. */
+.ph-promotion {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgb(0 0 0 / 0.4);
+  animation: ph-appear 0.12s ease-out;
+}
+.ph-promotion > [role='dialog'] {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  width: 12.5%;
+  background: #fafafa;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.55);
+  overflow: hidden;
+  animation: ph-unfold 0.16s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.ph-promotion > [data-from='top'] {
+  top: 0;
+  border-radius: 0 0 12px 12px;
+}
+.ph-promotion > [data-from='bottom'] {
+  --unfold: inset(100% 0 0);
+  bottom: 0;
+  flex-direction: column-reverse;
+  border-radius: 12px 12px 0 0;
+}
+.ph-promotion button {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 6%;
+  color: #555555;
+}
+.ph-promotion button:is(:hover, :focus-visible) {
+  background: #d4d4d4;
+  outline: none;
+}
+.ph-promotion button:last-child {
+  aspect-ratio: 2;
+}
+.ph-promotion button:last-child > svg {
+  width: 18px;
+  height: 18px;
+}
+@keyframes ph-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ph-unfold {
+  from {
+    clip-path: var(--unfold, inset(0 0 100%));
+  }
 }
 /* Side panel */
 .ph-side {
@@ -1010,6 +1085,19 @@
   width: 14px;
   height: 14px;
 }
+/* On a round spot in the color of the grade. */
+.ph-badge {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--q-color, var(--subtle));
+  color: #ffffff;
+  font-size: 11px;
+}
+.ph-badge svg {
+  width: 12px;
+  height: 12px;
+}
 .ph-move-current {
   background: var(--selection);
   color: var(--foreground);
@@ -1144,114 +1232,252 @@
   field-sizing: content;
   max-height: 120px;
 }
-.ph-review {
+/* Review: how well both sides played, the course of the game, the grades, the current move. */
+.ph-side-tabs {
   flex: none;
   padding: 14px var(--inset);
+}
+.ph-side-tabs + .ph-engine {
   border-top: 1px solid var(--border);
+}
+.ph-review {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
+  padding: 2px var(--inset) 16px;
 }
-.ph-scores {
+.ph-review > * {
+  flex: none;
+}
+.ph-review-start {
+  flex: none;
+  display: grid;
+  gap: 9px;
+  padding: 14px var(--inset);
+  border-top: 1px solid var(--border);
+}
+.ph-review-start > p {
+  color: var(--muted-foreground);
+}
+.ph-accuracy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  position: relative;
+}
+.ph-accuracy > div {
+  min-width: 0;
+}
+.ph-accuracy > div > span {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-width: 0;
+  gap: 7px;
+  font-weight: 500;
 }
-.ph-score {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+.ph-accuracy > div:nth-child(2) {
+  text-align: right;
 }
-.ph-score-value {
-  font-family: var(--font-mono);
-  font-size: 18px;
+.ph-accuracy > div:nth-child(2) > span {
+  flex-direction: row-reverse;
+}
+.ph-accuracy b {
+  display: block;
+  font-size: 46px;
   font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
 }
-.ph-score-name {
-  max-width: 110px;
-  font-size: 11px;
+.ph-accuracy > p {
+  position: absolute;
+  right: 0;
+  bottom: 7px;
+  left: 0;
+  text-align: center;
   color: var(--muted-foreground);
-  white-space: nowrap;
+}
+.ph-graph {
+  position: relative;
+  height: 120px;
+  padding: 0 14px;
+  border-radius: 12px;
+  /* Seen while a review runs, where no move has a grade yet. */
+  background: var(--secondary);
+  box-shadow: inset 0 0 0 1px var(--border);
   overflow: hidden;
-  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.ph-graph > div {
+  position: relative;
+  height: 100%;
+}
+.ph-graph svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ph-graph rect {
+  fill: var(--eval-black);
+}
+.ph-graph polygon {
+  fill: var(--eval-white);
+}
+.ph-graph line {
+  stroke: rgb(128 128 128 / 0.7);
+  vector-effect: non-scaling-stroke;
+}
+.ph-graph u {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgb(128 128 128 / 0.7);
+}
+.ph-graph i {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px;
+  border-radius: 50%;
+  background: var(--q-color);
+  box-shadow: 0 0 0 2px #0a0a0a;
+}
+.ph-graph i[data-current='true'] {
+  width: 17px;
+  height: 17px;
+  margin: -8.5px;
+}
+.ph-review > .ph-counts {
+  flex: 0 1 auto;
+  display: grid;
+  grid-auto-rows: minmax(24px, 32px);
+  min-height: 72px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-counts > li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 112px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.ph-counts > li > span:not(.ph-count-bar) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.ph-counts b {
+  font-weight: 600;
+}
+.ph-counts b:first-child {
+  text-align: right;
+}
+.ph-counts b[data-none='true'] {
+  font-weight: 400;
+  color: var(--subtle);
+  opacity: 0.6;
+}
+.ph-count-bar {
+  display: flex;
+}
+.ph-count-bar[data-mirrored='true'] {
+  justify-content: flex-end;
+}
+.ph-count-bar > i {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--q-color);
+}
+.ph-review-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: -8px;
+  color: var(--muted-foreground);
+}
+.ph-review-note > button {
+  margin-right: -10px;
+}
+.ph-reviewed-move {
+  display: grid;
+  gap: 14px;
+  margin-top: auto;
+  padding: 15px;
+  border-radius: var(--r-xl);
+  background: var(--secondary);
+}
+.ph-reviewed-move h3 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.ph-reviewed-move p {
+  color: var(--muted-foreground);
+}
+/* Two lines, so the buttons keep their place from move to move. */
+.ph-reviewed-move h3 + p {
+  min-height: 40px;
+}
+.ph-reviewed-move p > button {
+  font-weight: 550;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--subtle);
+  text-underline-offset: 3px;
+}
+.ph-reviewed-move p > button:hover {
+  text-decoration-color: currentColor;
+}
+.ph-reviewed-move [data-slot='button'] {
+  height: 36px;
+}
+.ph-reviewed-move .ph-badge {
+  width: 34px;
+  height: 34px;
+  font-size: 17px;
+}
+.ph-reviewed-move .ph-badge > svg {
+  width: 18px;
+  height: 18px;
 }
 
-/* Review */
-.ph-graph {
-  height: 56px;
-  width: 100%;
-  border-radius: var(--r-xl);
-  overflow: hidden;
-  background: var(--eval-black);
-  border: 1px solid var(--border);
-}
-.ph-counts {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 4px 12px;
-  font-size: 13px;
-}
-.ph-counts > * {
-  font-variant-numeric: tabular-nums;
-}
 .ph-quality[data-c] {
   color: var(--q-color);
 }
-.ph-quality[data-c='brilliant'],
-.ph-board-badge[data-c='brilliant'],
-.ph-pill[data-c='brilliant'] {
+[data-c='brilliant'] {
   --q-color: var(--q-brilliant);
 }
-.ph-quality[data-c='great'],
-.ph-board-badge[data-c='great'],
-.ph-pill[data-c='great'] {
+[data-c='great'] {
   --q-color: var(--q-great);
 }
-.ph-quality[data-c='best'],
-.ph-board-badge[data-c='best'],
-.ph-pill[data-c='best'] {
+[data-c='best'] {
   --q-color: var(--q-best);
 }
-.ph-quality[data-c='excellent'],
-.ph-board-badge[data-c='excellent'],
-.ph-pill[data-c='excellent'] {
+[data-c='excellent'] {
   --q-color: var(--q-excellent);
 }
-.ph-quality[data-c='good'],
-.ph-board-badge[data-c='good'],
-.ph-pill[data-c='good'] {
+[data-c='good'] {
   --q-color: var(--q-good);
 }
-.ph-quality[data-c='book'],
-.ph-board-badge[data-c='book'],
-.ph-pill[data-c='book'] {
+[data-c='book'] {
   --q-color: var(--q-book);
 }
-.ph-quality[data-c='inaccuracy'],
-.ph-board-badge[data-c='inaccuracy'],
-.ph-pill[data-c='inaccuracy'] {
+[data-c='inaccuracy'] {
   --q-color: var(--q-inaccuracy);
 }
-.ph-quality[data-c='mistake'],
-.ph-board-badge[data-c='mistake'],
-.ph-pill[data-c='mistake'] {
+[data-c='mistake'] {
   --q-color: var(--q-mistake);
 }
-.ph-quality[data-c='miss'],
-.ph-board-badge[data-c='miss'],
-.ph-pill[data-c='miss'] {
+[data-c='miss'] {
   --q-color: var(--q-miss);
 }
-.ph-quality[data-c='blunder'],
-.ph-board-badge[data-c='blunder'],
-.ph-pill[data-c='blunder'] {
+[data-c='blunder'] {
   --q-color: var(--q-blunder);
 }
-.ph-quality[data-c='forced'],
-.ph-board-badge[data-c='forced'],
-.ph-pill[data-c='forced'] {
+[data-c='forced'] {
   --q-color: var(--q-forced);
 }
 
@@ -1299,6 +1525,9 @@
   overflow-wrap: anywhere;
   border: 1px solid rgb(208 69 58 / 0.35);
 }
+[data-panel='appearance'] {
+  max-width: min(940px, calc(100vw - 32px));
+}
 [data-panel='position'] {
   max-width: min(850px, calc(100vw - 32px));
 }
@@ -1306,80 +1535,705 @@
 [data-panel='library'] {
   max-width: min(580px, calc(100vw - 32px));
 }
-.ph-position-editor {
+[data-slot='dialog-content'] h3 {
+  font-size: 14px;
+  font-weight: 550;
+}
+/* A dialog's last line: a quiet remark or choice, and the button that finishes it. */
+.ph-quiet-footer {
+  align-items: center;
+  justify-content: space-between;
+  min-height: 57px;
+}
+.ph-quiet-footer > p {
+  color: var(--muted-foreground);
+}
+.ph-quiet-choice[data-slot] {
+  margin-left: -11px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted-foreground);
+}
+.ph-quiet-choice[data-slot]:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+/* A number between its two buttons. */
+.ph-stepper {
+  display: inline-grid;
+  grid-template-columns: 32px 52px 32px;
+  flex: none;
+  height: 34px;
+  padding: 2px;
+  border-radius: var(--r-lg);
+  background: var(--secondary);
+}
+.ph-stepper > input {
+  min-width: 0;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  text-align: center;
+  font-size: 14px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.ph-stepper > input:focus-visible {
+  outline-offset: 0;
+}
+.ph-stepper > button {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 12px 26px;
+  place-items: center;
+  border-radius: var(--r-md);
+  color: var(--muted-foreground);
 }
-.ph-position-editor > * {
-  grid-column: 2;
+.ph-stepper > button:enabled:hover {
+  background: var(--accent);
+  color: var(--foreground);
 }
-.ph-position-editor > .ph-position-board {
-  grid-column: 1;
-  grid-row: 1 / 9;
+.ph-stepper > button:disabled {
+  opacity: 0.4;
+}
+.ph-stepper svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Engine settings: the engine in use, then its options. */
+.ph-engines {
+  display: grid;
+  gap: 1px;
+  border-radius: var(--r-xl);
+  background: var(--border);
+  overflow: hidden;
+}
+.ph-engine-choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 10px 16px;
+  background: var(--secondary);
+  text-align: left;
+  font-size: 14px;
+  cursor: pointer;
+}
+.ph-engine-choice:hover {
+  background: color-mix(in oklch, var(--secondary), var(--accent) 60%);
+}
+.ph-engine-choice:has(> input:checked) {
+  background: var(--accent);
+}
+.ph-engine-choice:has(> input:disabled) {
+  color: var(--muted-foreground);
+  cursor: default;
+}
+.ph-engine-choice:has(> input:focus-visible),
+.ph-engine-choice:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  border-radius: var(--r-xl);
+}
+.ph-engine-choice b {
+  font-weight: 550;
+}
+.ph-engine-choice small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.ph-engine-choice > svg {
+  width: 18px;
+  height: 18px;
+  color: var(--muted-foreground);
+}
+.ph-engine-choice > input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  appearance: none;
+  outline: none;
+  border: 1.5px solid var(--subtle);
+  border-radius: 50%;
+  transition: border-width 0.16s;
+}
+.ph-engine-choice > input:checked {
+  border: 5.5px solid var(--primary);
+}
+.ph-options {
+  display: grid;
+  gap: 16px;
+}
+.ph-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 34px;
+}
+.ph-option p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.ph-option > :last-child:not(:first-child) {
+  flex: none;
+}
+.ph-segmented.ph-memory > button {
+  padding-inline: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.ph-expert {
+  border-top: 1px solid var(--border);
+}
+.ph-expert > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  margin-bottom: -20px;
+  border-radius: var(--r-md);
+  list-style: none;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.ph-expert[open] > summary {
+  margin-bottom: 0;
+}
+.ph-expert > summary > svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.18s;
+}
+.ph-expert[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.ph-expert > summary > b {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.ph-expert > summary > span {
+  margin-left: auto;
+}
+.ph-expert[open] > summary > span {
+  visibility: hidden;
+}
+.ph-expert > div {
+  display: grid;
+  gap: 8px;
+  padding: 2px 0 4px 24px;
+}
+.ph-expert h3 {
+  font-weight: 400;
+}
+
+/* Position setup: the trays hold every piece, the board takes them. */
+.ph-setup {
+  --board: min(384px, 92dvh - 224px);
+  display: grid;
+  grid-template-columns: var(--board) minmax(0, 1fr);
+  gap: 28px;
+}
+.ph-setup-board {
+  display: grid;
+  gap: 9px;
+  align-content: start;
+}
+.ph-tray {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: 50px;
+  padding: 3px;
+  border-radius: var(--r-lg);
+  /* Halfway between black and white, so both colors of pieces stand out. */
+  background: oklch(from var(--tone) 73% calc(c * 0.3) h);
+}
+.ph-tray > button {
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+}
+.ph-tray > button:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+.ph-tray > button[aria-pressed='true'] {
+  background: rgb(255 255 255 / 0.42);
+  box-shadow: inset 0 0 0 2px #000000;
+}
+.ph-tray > button > * {
+  width: 40px !important;
+  height: 40px !important;
+}
+.ph-setup[data-kind='checkers'] .ph-tray {
+  justify-content: center;
+  grid-auto-columns: 64px;
+}
+.ph-tray > button,
+.ph-setup-squares > button {
+  touch-action: none;
+}
+.ph-setup-squares {
+  display: grid;
+  grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr));
+  width: var(--board);
+  height: var(--board);
+  border-radius: var(--r-sm);
+  background-size: 100% 100%;
+  overflow: hidden;
+}
+.ph-setup-squares > * {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+.ph-setup-squares > button:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+.ph-setup-squares > button[data-held] {
+  background: var(--square-selected);
+}
+.ph-setup-squares > button[data-dragged] > :not(.ph-ck-number) {
+  opacity: 0.3;
+}
+.ph-setup-squares > button:focus-visible {
+  outline-offset: -3px;
+}
+.ph-setup-squares > button > svg,
+.ph-setup-drag > svg {
+  width: 80%;
+  height: 80%;
+}
+/* Above the dialog, and over what lies under the pointer without being in its way. */
+.ph-setup-drag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 8px rgb(0 0 0 / 0.35));
+}
+.ph-setup[data-dragging='true'],
+body:has(.ph-setup-drag) {
+  cursor: grabbing;
+}
+.ph-setup-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.ph-setup-side > section {
+  display: grid;
+  gap: 9px;
+}
+.ph-setup-side p:not(.ph-error) {
+  color: var(--muted-foreground);
+}
+.ph-castling {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.ph-castling > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-lg);
+  background: var(--secondary);
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.ph-castling > button:enabled:hover {
+  color: var(--foreground);
+}
+.ph-castling > button:disabled {
+  opacity: 0.45;
+}
+.ph-castling > button > svg {
+  width: 15px;
+  height: 15px;
+  margin-left: auto;
+  stroke-width: 2.5;
+  opacity: 0;
+}
+.ph-castling > button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.ph-castling > button[aria-pressed='true'] > svg {
+  opacity: 1;
+}
+.ph-setup-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.ph-setup-tools > button {
+  height: 36px;
+}
+.ph-setup-fen {
+  position: relative;
+  margin-bottom: -10px;
+}
+.ph-setup-fen > input {
+  height: 36px;
+  padding-right: 38px;
+  border-color: transparent;
+  background: var(--secondary);
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+.ph-setup-fen > input:focus {
+  color: var(--foreground);
+}
+.ph-setup-fen > button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.ph-wide {
+  height: 42px;
+  width: 100%;
+}
+
+/* A choice shown as tiles, such as the level, the color and the time of a new game. */
+.ph-choice {
+  display: grid;
+  gap: 9px;
+}
+.ph-choice > h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.ph-choice > h3 > span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.ph-tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 7px;
+}
+.ph-tiles > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  border-radius: 12px;
+  background: var(--secondary);
+  color: var(--muted-foreground);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 0.14s,
+    box-shadow 0.14s;
+}
+.ph-tiles > button:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.ph-tiles > button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.ph-tiles > .ph-level {
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 0 8px;
+}
+.ph-level > :first-child {
+  width: 42px !important;
+  height: 42px !important;
+  opacity: 0.72;
+  transition: opacity 0.14s;
+}
+.ph-level:is(:hover, [aria-pressed='true']) > :first-child {
+  opacity: 1;
+}
+.ph-pile {
+  position: relative;
+}
+.ph-pile > svg {
+  position: absolute;
+  bottom: 0;
+  left: 7px;
+  width: 28px;
+  height: 28px;
+}
+.ph-pile > svg:nth-child(2) {
+  bottom: 4px;
+}
+.ph-pile > svg:nth-child(3) {
+  bottom: 8px;
+}
+.ph-pile > svg:nth-child(4) {
+  bottom: 12px;
+}
+.ph-pile > svg:nth-child(5) {
+  bottom: 16px;
+}
+.ph-tiles > .ph-color {
+  justify-content: flex-start;
+  gap: 11px;
+  height: 56px;
+  padding-left: 9px;
+}
+.ph-side-piece {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.ph-side-piece > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.ph-side-piece > span > svg {
+  width: 30px;
+  height: 30px;
+}
+.ph-side-piece[data-split='true'] > [data-side='w'] {
+  clip-path: inset(0 50% 0 0);
+}
+.ph-side-piece[data-split='true'] > [data-side='b'] {
+  clip-path: inset(0 0 0 50%);
+}
+.ph-game-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.ph-custom-time {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding-top: 5px;
+}
+.ph-custom-time > :nth-child(3) {
+  padding-left: 14px;
+}
+
+/* A static board: in the library, on the start page and where a game is picked. */
+.ph-thumbnail {
+  position: relative;
+  display: block;
+  flex: none;
   width: 100%;
   aspect-ratio: 1;
+  border-radius: 4px;
+  background-size: 100% 100%;
+  overflow: hidden;
 }
-.ph-palette {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.ph-palette button {
-  width: 44px;
-  height: 40px;
-}
-.ph-chess-palette {
+.ph-thumbnail > * {
+  position: absolute;
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  place-items: center;
+  width: 12.5%;
+  height: 12.5%;
 }
-.ph-chess-palette > :last-child {
-  grid-column: 7;
+.ph-thumbnail > span > svg {
+  width: 88%;
+  height: 88%;
+}
+.ph-thumbnail i {
+  width: 72%;
+  height: 72%;
+  border-radius: 50%;
+  background: #efe8da;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.35);
+}
+.ph-thumbnail i[data-color='black'] {
+  background: #2b2b2b;
+}
+.ph-thumbnail i[data-king='true'] {
+  box-shadow: inset 0 0 0 1.5px rgb(0 0 0 / 0.45);
+}
+.ph-thumbnail i[data-color='black'][data-king='true'] {
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.55);
+}
+
+/* Studies as boards. */
+.ph-studies {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 14px;
+}
+.ph-studies > li {
+  position: relative;
+}
+.ph-study {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  text-align: left;
+}
+.ph-study > .ph-thumbnail {
+  border-radius: 10px;
+  transition: box-shadow 0.12s;
+}
+.ph-study:is(:hover, :focus-visible) > .ph-thumbnail,
+.ph-studies > li:hover .ph-thumbnail {
+  box-shadow:
+    0 0 0 2px var(--raised),
+    0 0 0 4px var(--primary);
+}
+.ph-study:focus-visible {
+  outline: none;
+}
+.ph-study > b {
+  display: block;
+  margin-top: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 18px;
+}
+.ph-study > small {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 17px;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.ph-study-delete {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-md);
+  background: rgb(0 0 0 / 0.78);
+  color: #ffffff;
+  opacity: 0;
+}
+.ph-studies > li:hover > .ph-study-delete,
+.ph-study-delete:focus-visible {
+  opacity: 1;
+}
+.ph-study-delete:hover {
+  background: #b63832;
+}
+.ph-study-delete > svg {
+  width: 15px;
+  height: 15px;
+}
+/* The space around the list leaves room for the ring of a chosen board. */
+.ph-studies-scroll {
+  height: min(var(--full) + 6px, 92dvh - 176px, 640px);
+  margin: -6px -14px -12px;
+  padding: 6px 14px 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+
+/* Analyze a game: where to paste, and what was found. */
+.ph-drop {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 26px 30px 20px;
+  border: 1.5px dashed var(--input);
+  border-radius: var(--r-xl);
+  background: var(--muted);
+  text-align: center;
+}
+.dark .ph-drop {
+  border-color: oklch(from var(--tone) 45% calc(c * 0.12) h);
+}
+.ph-drop[data-over='true'] {
+  border-color: var(--primary);
+  background: var(--accent);
+}
+[data-slot='dialog-content'] .ph-drop > h3 {
+  margin-top: 9px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.ph-drop > p {
+  max-width: 300px;
+  color: var(--muted-foreground);
+}
+.ph-drop > div {
+  margin-top: 12px;
+}
+.ph-drop kbd {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 2px 0 var(--input);
+  font: 500 15px var(--font-sans);
+}
+.dark .ph-drop kbd {
+  background: oklch(from var(--tone) 33% calc(c * 0.14) h);
+  box-shadow: 0 2px 0 oklch(from var(--tone) 12% calc(c * 0.1) h);
+}
+.ph-found {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  gap: 16px 20px;
+}
+.ph-found > .ph-thumbnail {
   grid-row: 1 / 3;
-  align-self: center;
+  border-radius: 10px;
 }
-.ph-palette button[aria-pressed='true'] {
-  border-color: var(--primary-ink);
-  background: var(--selection);
-}
-.ph-position-editor [data-slot='dialog-footer'] {
+.ph-found > :nth-child(2) {
   align-self: end;
 }
-.ph-position-editor textarea {
-  max-height: 112px;
+.ph-found > :nth-child(3) {
+  align-self: start;
 }
-.ph-dialog-grid {
-  display: grid;
-  grid-template-columns: 116px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px 16px;
+[data-slot='dialog-content'] .ph-found h3 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
-/* Selects fill their column like the inputs, instead of changing width with their value. */
-.ph-dialog-grid > [data-slot='select-trigger'] {
-  width: 100%;
+.ph-found p {
+  margin-top: 4px;
+  color: var(--muted-foreground);
 }
-/* Black pieces off the board (captured pieces, the setup palette, the promotion picker) sit on
-   the dark page: a light outline keeps them readable. */
-.dark .ph-black-piece {
-  filter: drop-shadow(0 0 0.5px rgb(255 255 255 / 0.9))
-    drop-shadow(0 0 0.5px rgb(255 255 255 / 0.9));
+.ph-found > .ph-error {
+  grid-column: 1 / -1;
 }
-.ph-library-row {
-  height: 54px;
-}
-.ph-library-row:hover {
-  background: var(--hover);
-}
-.ph-fen,
 textarea.ph-fen {
   font-family: var(--font-mono);
   font-size: 12px;
   min-height: 124px;
   max-height: 24vh;
-}
-input.ph-fen {
-  min-height: 0;
 }
 
 @media (max-width: 1100px) {
@@ -1391,10 +2245,20 @@ input.ph-fen {
   }
 }
 @media (max-height: 760px) {
+  .ph-game-setup {
+    gap: 14px;
+  }
   .ph-engine,
   .ph-card,
-  .ph-review {
+  .ph-side-tabs,
+  .ph-review-start {
     padding-block: 9px;
+  }
+  .ph-review {
+    gap: 11px;
+  }
+  .ph-graph {
+    height: 68px;
   }
   .ph-note {
     max-height: 70px;
@@ -1410,12 +2274,6 @@ input.ph-fen {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-.ph-counts .ph-quality {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 /* Popovers hold controls over busy content, so they are opaque. */

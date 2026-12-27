@@ -10,35 +10,30 @@ import {
   VolumeX,
   ArrowDownToLine,
   ArrowLeftRight,
-  ArrowRight,
   ArrowUpFromLine,
-  Check,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
   ChevronRight,
-  CircleHelp,
   FilePlus2,
   FolderOpen,
   Info,
   Palette,
-  RotateCw,
   Settings2,
   SquarePen,
-  Star,
   Swords,
-  Trash2,
-  X
+  Trash2
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SegmentedThumb } from '@/components/ui/segmented'
+import { KEY_MOVES, couldBeBetter, provisionalText } from '@/lib/quality'
 import { segmentedProps } from '@/lib/segmented'
+import { capitalize } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
-import { Progress } from '@/components/ui/progress'
 import {
   Select,
   SelectContent,
@@ -48,8 +43,6 @@ import {
 } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { BookMoveIcon } from '@/components/chess/BookMoveIcon'
-import { ExcellentMoveIcon } from '@/components/chess/ExcellentMoveIcon'
 import { pieceImage, useBoardAppearance } from '@/components/chess/piece-theme'
 import type { PlyhouseController } from '@/lib/controller-types'
 import { mainline, pathTo } from '../../../../shared/game'
@@ -65,44 +58,13 @@ import {
   variationLabels
 } from '../../../../shared/games'
 import { parseFen } from '../../../../shared/games/checkers'
-import type { Classification, EngineLine, GameKind, GameNode, Side } from '../../../../shared/types'
-import { CHECKERS_LABELS } from '../../../../shared/checkers-review'
-import type { ReviewMateEvidence } from '../../../../shared/mate-evidence'
+import type { EngineLine, GameKind, GameNode, Side } from '../../../../shared/types'
 import { MAX_COMMENT_LENGTH } from '../../../../shared/validation'
 import type { DialogKey } from './Dialogs'
+import { QualityMark } from './MoveQuality'
 import { PlyhouseMark } from './PlyhouseMark'
 
-const qualitySymbols: Record<Classification, React.ReactNode> = {
-  brilliant: '!!',
-  great: '!',
-  best: <Star fill="currentColor" strokeWidth={0} />,
-  excellent: <ExcellentMoveIcon className="" />,
-  good: <Check strokeWidth={3} />,
-  book: <BookMoveIcon className="" />,
-  inaccuracy: '?!',
-  mistake: '?',
-  miss: <X strokeWidth={3} />,
-  blunder: '??',
-  forced: <ArrowRight strokeWidth={3} />
-}
-/** The labels each game's review gives, in the order the move counts list them. */
-const REVIEW_LABELS: Record<GameKind, readonly Classification[]> = {
-  chess: [
-    'brilliant',
-    'great',
-    'best',
-    'excellent',
-    'good',
-    'book',
-    'inaccuracy',
-    'mistake',
-    'miss',
-    'blunder'
-  ],
-  checkers: CHECKERS_LABELS
-}
 const MODES = ['play', 'analyze', 'match'] as const
-const qualityName = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
 function IconButton({
   label,
   children,
@@ -378,7 +340,7 @@ export function WorkspaceHeader({
             ) : (
               <ChartLine size={15} />
             )}
-            {qualityName(mode)}
+            {capitalize(mode)}
           </button>
         ))}
       </div>
@@ -466,17 +428,17 @@ const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 } as const
 const START_COUNTS = { p: 8, n: 2, b: 2, r: 2, q: 1 } as const
 type Capturable = keyof typeof PIECE_VALUES
 
-/** Pieces `side` has captured, and its material lead, read from the board in the FEN. */
-function captures(fen: string, side: Side): { pieces: Capturable[]; lead: number } {
+/** Pieces `side` has captured, by type, and its material lead, read from the board in the FEN. */
+function captures(fen: string, side: Side): { pieces: Capturable[][]; lead: number } {
   const board = fen.split(' ')[0]
   const count = (ch: string): number => board.split(ch).length - 1
   const theirs = (t: Capturable): string => (side === 'w' ? t : t.toUpperCase())
   const ours = (t: Capturable): string => (side === 'w' ? t.toUpperCase() : t)
-  const pieces: Capturable[] = []
+  const pieces: Capturable[][] = []
   let lead = 0
   for (const type of Object.keys(PIECE_VALUES) as Capturable[]) {
     const missing = Math.max(0, START_COUNTS[type] - count(theirs(type)))
-    for (let i = 0; i < missing; i++) pieces.push(type)
+    if (missing) pieces.push(Array<Capturable>(missing).fill(type))
     lead += PIECE_VALUES[type] * (count(ours(type)) - count(theirs(type)))
   }
   return { pieces, lead }
@@ -519,21 +481,25 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
         <span className="ph-disc" data-side={side} aria-label={side === 'w' ? 'White' : 'Black'} />
         <span className="truncate">
           {c.game.headers[side === 'w' ? 'White' : 'Black'] ||
-            qualityName(side === 'w' ? 'white' : 'black')}
+            capitalize(side === 'w' ? 'white' : 'black')}
         </span>
         {taken.pieces.length ? (
           <span
-            className="flex shrink-0 items-center"
-            aria-label={`Captured: ${taken.pieces.join(' ')}`}
+            className="ph-captured"
+            data-side={opponent}
+            aria-label={`Captured: ${taken.pieces.flat().join(' ')}`}
           >
-            {taken.pieces.map((type, i) => (
-              <img
-                key={i}
-                src={pieceImage(pieceStyle, opponent, type)}
-                alt=""
-                draggable={false}
-                className={`size-4 object-contain ${opponent === 'b' ? 'ph-black-piece' : ''} ${i && taken.pieces[i - 1] === type ? '-ml-2' : ''}`}
-              />
+            {taken.pieces.map((same) => (
+              <span key={same[0]}>
+                {same.map((type, i) => (
+                  <img
+                    key={i}
+                    src={pieceImage(pieceStyle, opponent, type)}
+                    alt=""
+                    draggable={false}
+                  />
+                ))}
+              </span>
             ))}
           </span>
         ) : null}
@@ -619,40 +585,8 @@ export function Navigation({ c }: { c: PlyhouseController }): React.JSX.Element 
     </div>
   )
 }
-function mateEvidenceNotice(evidence: ReviewMateEvidence): string {
-  if (evidence.status === 'supported') {
-    const mate = evidence.projectedChild?.mate
-    const claim =
-      mate !== null && mate !== undefined && Number.isInteger(mate) && mate !== 0
-        ? `mate in ${Math.abs(mate)} for ${mate > 0 ? 'White' : 'Black'}`
-        : 'a mating line'
-    return `An additional search reports ${claim}. The grade remains provisional because it is unclear whether this preserves the fastest mate.`
-  }
-  if (evidence.status === 'adverse')
-    return 'An additional search conflicts with the primary evaluation. The grade remains provisional.'
-  if (evidence.status === 'unconfirmed')
-    return 'Mate was reported before this move, but the additional search did not confirm it afterward. The grade remains provisional.'
-  if (evidence.status === 'timeout')
-    return 'The additional mate check reached its time limit. The grade remains provisional.'
-  if (evidence.status === 'unsupported')
-    return 'The additional mate check is unavailable for this review. The grade remains provisional.'
-  if (evidence.status === 'cancelled')
-    return 'The additional mate check was cancelled. The grade remains provisional.'
-  return 'The additional mate check could not finish. The grade remains provisional.'
-}
-
 /** The search-depth slider's last step, past depth 30: no depth limit. */
 const UNLIMITED_STEP = 31
-/** Grades worth flagging in the move list; the quiet ones only show on the selected move. */
-const FLAGGED = new Set<Classification>([
-  'brilliant',
-  'great',
-  'inaccuracy',
-  'mistake',
-  'miss',
-  'blunder'
-])
-
 function SettingRow({
   label,
   htmlFor,
@@ -941,29 +875,11 @@ export function MoveCard({ c }: { c: PlyhouseController }): React.JSX.Element {
   const node = c.game.nodes[c.game.currentId]
   const parent = node.parentId ? c.game.nodes[node.parentId] : undefined
   const review = c.reviewMoves.find((move) => move.nodeId === node.id)
-  const report = c.game.review
-  const evidence = report?.mateEvidence
-  const mateEvidence =
-    evidence &&
-    review &&
-    parent &&
-    evidence.binding.gameId === c.game.id &&
-    evidence.binding.engineId === report?.engineId &&
-    evidence.binding.nodeId === node.id &&
-    evidence.binding.move === node.uci &&
-    evidence.binding.afterFen === node.fen &&
-    evidence.binding.parentFen === parent.fen
-      ? evidence
-      : undefined
   const isBranch = pathTo(c.game).some(
     (step) => c.game.nodes[step.parentId!].children[0] !== step.id
   )
-  const showBest =
-    review &&
-    parent &&
-    review.bestMove &&
-    review.bestMove !== node.uci &&
-    !['best', 'brilliant', 'great', 'book', 'forced'].includes(review.classification)
+  const provisional = review && provisionalText(c.game, review)
+  const showBest = review && couldBeBetter(c.game, review)
   // The best move is named on its own; the line shows how it continues.
   const bestLine =
     showBest && parent
@@ -978,8 +894,8 @@ export function MoveCard({ c }: { c: PlyhouseController }): React.JSX.Element {
       <div className="ph-card-head">
         {review ? (
           <span className="ph-pill" data-c={review.classification}>
-            <span className="ph-glyph">{qualitySymbols[review.classification]}</span>
-            {qualityName(review.classification)}
+            <QualityMark quality={review.classification} />
+            {capitalize(review.classification)}
           </span>
         ) : null}
         <span className="ph-card-move truncate">
@@ -1010,13 +926,9 @@ export function MoveCard({ c }: { c: PlyhouseController }): React.JSX.Element {
           {bestLine.length ? <span className="truncate">{bestLine.join(' ')}</span> : null}
         </p>
       ) : null}
-      {review?.verification?.unresolved ? (
+      {provisional ? (
         <p role="status" className="text-xs text-muted-foreground">
-          {mateEvidence
-            ? mateEvidenceNotice(mateEvidence)
-            : review.verification.remainingReasons?.includes('mate')
-              ? 'A forced mate was reported before this move but has not been confirmed afterward. The grade is provisional.'
-              : 'Provisional evaluation: the engine has not settled on a consistent result. A deeper review may change this label.'}
+          {provisional}
         </p>
       ) : null}
       <Textarea
@@ -1051,204 +963,6 @@ export function MoveCard({ c }: { c: PlyhouseController }): React.JSX.Element {
   )
 }
 
-const EMPTY_MOVES: PlyhouseController['reviewMoves'] = []
-export function ReviewSection({ c }: { c: PlyhouseController }): React.JSX.Element {
-  const report = c.game.review
-  const moves = report?.moves ?? EMPTY_MOVES
-  const kind = gameKind(c.game)
-  const rules = rulesFor(kind)
-  const selectedEngine = c.engines.find((engine) => engine.id === engineIdFor(kind, c.preferences))
-  const reviewEngine =
-    kind === 'checkers' ||
-    (selectedEngine &&
-      (selectedEngine.id === 'stockfish' ||
-        selectedEngine.id === 'stockfish-lite' ||
-        selectedEngine.reviewBackend === 'native-stockfish'))
-      ? selectedEngine
-      : c.engines.find((engine) => engine.id === 'stockfish')
-  const counts = useMemo(() => {
-    const bySide = { w: new Map<Classification, number>(), b: new Map<Classification, number>() }
-    if (!report) return bySide
-    for (const move of report.moves) {
-      const parent = c.game.nodes[c.game.nodes[move.nodeId]?.parentId || '']
-      if (!parent) continue
-      const grades = bySide[rules.turn(parent.fen)]
-      grades.set(move.classification, (grades.get(move.classification) ?? 0) + 1)
-    }
-    return bySide
-  }, [report, c.game.nodes, rules])
-  const index = moves.findIndex((move) => move.nodeId === c.game.currentId)
-  const keyMove = (direction: 1 | -1): string | undefined => {
-    for (let i = index + direction; i >= 0 && i < moves.length; i += direction) {
-      if (['brilliant', 'great', 'blunder', 'mistake', 'miss'].includes(moves[i].classification))
-        return moves[i].nodeId
-    }
-    return undefined
-  }
-  const previous = keyMove(-1)
-  const next = keyMove(1)
-  const points = useMemo(
-    () =>
-      moves
-        .map(
-          (move, i) =>
-            `${moves.length === 1 ? 50 : (i / (moves.length - 1)) * 100},${30 - 28 * Math.tanh(move.after.cp / 400)}`
-        )
-        .join(' '),
-    [moves]
-  )
-  const engineNote = report
-    ? `${report.engineName}, depth ${report.depth}. Labels and accuracy are Plyhouse estimates${kind === 'chess' ? ", not Chess.com's scores" : ''}.`
-    : `${reviewEngine?.name ?? (kind === 'chess' ? 'Stockfish' : 'Regicide')}, depth ${c.preferences.reviewDepth}.`
-
-  if (c.reviewRunning)
-    return (
-      <section className="ph-review" aria-label="Game review">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">
-            {c.reviewCompleted
-              ? `Reviewing move ${Math.ceil(c.reviewCompleted / 2)} of ${Math.ceil(c.reviewTotal / 2)}`
-              : 'Starting review…'}
-          </span>
-          <Button size="sm" variant="outline" onClick={c.cancelReview}>
-            Cancel
-          </Button>
-        </div>
-        <Progress value={c.reviewTotal ? (c.reviewCompleted / c.reviewTotal) * 100 : 0} />
-      </section>
-    )
-
-  if (!report || !moves.length) {
-    const hasMoves = c.game.nodes[c.game.rootId].children.length > 0
-    return (
-      <section className="ph-review" aria-label="Game review">
-        <Button
-          className="w-full"
-          disabled={!c.desktop || !hasMoves || !reviewEngine || !!reviewEngine.unavailable}
-          onClick={() => void c.runReview()}
-        >
-          Review game
-        </Button>
-        <p className="text-xs text-muted-foreground">
-          {reviewEngine?.unavailable
-            ? `Review requires ${reviewEngine.name}.`
-            : hasMoves
-              ? `Grades every move and estimates accuracy. ${engineNote}`
-              : 'Play or import a game to review it.'}
-        </p>
-      </section>
-    )
-  }
-  const player = (side: Side): string =>
-    c.game.headers[side === 'w' ? 'White' : 'Black'] || (side === 'w' ? 'White' : 'Black')
-  return (
-    <section className="ph-review" aria-label="Game review">
-      <svg
-        className="ph-graph"
-        viewBox="0 0 100 60"
-        preserveAspectRatio="none"
-        role="button"
-        tabIndex={0}
-        aria-label="Evaluation over the game, select a move"
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          const i = Math.round(((event.clientX - rect.left) / rect.width) * (moves.length - 1))
-          c.navigate(moves[Math.max(0, Math.min(moves.length - 1, i))].nodeId)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-            event.preventDefault()
-            const i = Math.max(
-              0,
-              Math.min(moves.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1))
-            )
-            c.navigate(moves[i].nodeId)
-          }
-        }}
-      >
-        <polygon points={`0,60 ${points} 100,60`} fill="var(--eval-white)" />
-        <line x1="0" x2="100" y1="30" y2="30" stroke="var(--subtle)" strokeWidth="0.4" />
-        {index >= 0 ? (
-          <line
-            x1={moves.length === 1 ? 50 : (index / (moves.length - 1)) * 100}
-            x2={moves.length === 1 ? 50 : (index / (moves.length - 1)) * 100}
-            y1="0"
-            y2="60"
-            stroke="var(--primary)"
-            strokeWidth="1"
-            vectorEffect="non-scaling-stroke"
-          />
-        ) : null}
-      </svg>
-      <div className="ph-scores" aria-label="Accuracy">
-        {/* The side that moves first comes first: White in chess, Black in checkers. */}
-        {[rules.firstSide, rules.firstSide === 'w' ? ('b' as const) : ('w' as const)].map(
-          (side) => {
-            const accuracy = side === 'w' ? report.whiteAccuracy : report.blackAccuracy
-            return (
-              <div key={side} className="ph-score">
-                <span className="ph-score-value">
-                  {accuracy == null ? '—' : `${accuracy.toFixed(1)}%`}
-                </span>
-                <span className="ph-score-name" title={player(side)}>
-                  {player(side)}
-                </span>
-              </div>
-            )
-          }
-        )}
-        <span className="flex-1" />
-        <IconButton
-          label="Previous key move"
-          disabled={!previous}
-          onClick={() => previous && c.navigate(previous)}
-        >
-          <ChevronLeft size={16} />
-        </IconButton>
-        <IconButton label="Next key move" disabled={!next} onClick={() => next && c.navigate(next)}>
-          <ChevronRight size={16} />
-        </IconButton>
-        <IconButton label="Review again" disabled={!c.desktop} onClick={() => void c.runReview()}>
-          <RotateCw size={14} />
-        </IconButton>
-      </div>
-      <div className="flex items-center justify-between gap-2">
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
-              Move counts
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="start" side="top" className="w-64">
-            <div className="ph-counts">
-              <span />
-              <span className="text-xs text-muted-foreground">White</span>
-              <span className="text-xs text-muted-foreground">Black</span>
-              {REVIEW_LABELS[kind].map((quality) => (
-                <Fragment key={quality}>
-                  <span className="ph-quality" data-c={quality}>
-                    <span className="ph-glyph">{qualitySymbols[quality]}</span>
-                    {qualityName(quality)}
-                  </span>
-                  <span>{counts.w.get(quality) ?? 0}</span>
-                  <span>{counts.b.get(quality) ?? 0}</span>
-                </Fragment>
-              ))}
-            </div>
-          </PopoverContent>
-        </Popover>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="About this review">
-              <CircleHelp size={14} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent className="max-w-72">{engineNote}</TooltipContent>
-        </Tooltip>
-      </div>
-    </section>
-  )
-}
 type HistoryProps = Pick<PlyhouseController, 'game' | 'navigate'> & { disabled: boolean }
 
 function Variation({
@@ -1384,15 +1098,15 @@ const MoveList = memo(function MoveList({
                   onClick={() => navigate(node.id)}
                 >
                   <span>{node.san}</span>
-                  {quality && FLAGGED.has(quality) ? (
+                  {quality && KEY_MOVES.has(quality) ? (
                     <span
                       role="img"
-                      aria-label={qualityName(quality)}
-                      title={qualityName(quality)}
-                      className="ph-quality ph-glyph"
+                      aria-label={capitalize(quality)}
+                      title={capitalize(quality)}
+                      className="ph-quality"
                       data-c={quality}
                     >
-                      {qualitySymbols[quality]}
+                      <QualityMark quality={quality} />
                     </span>
                   ) : null}
                 </button>

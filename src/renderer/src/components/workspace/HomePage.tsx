@@ -10,6 +10,7 @@ import { mainline, pathTo } from '../../../../shared/game'
 import { GAMES, engineIdFor, enginePlays, gameKind, numberedMove } from '../../../../shared/games'
 import type { GameDocument, GameKind, LibraryEntry, UpdateNotice } from '../../../../shared/types'
 import type { PlaySettings, PlyhouseController } from '@/lib/controller-types'
+import { movesText, resultText } from '@/lib/study-text'
 import { formatDate } from '@/lib/utils'
 import type { DialogKey } from './Dialogs'
 import { AppearanceSelect, SoundButton } from './Panels'
@@ -162,7 +163,7 @@ function GamePreview({
           {game ? (
             <StaticBoard game={game} nodeId={node?.id} />
           ) : (
-            <BoardThumbnail kind={kind} fen={latest?.fen ?? rules.startFen} size={512} />
+            <BoardThumbnail kind={kind} fen={latest?.fen ?? rules.startFen} />
           )}
         </div>
         <button
@@ -426,9 +427,9 @@ export default function HomePage({
                             {entry.title}
                           </span>
                           <span className="block truncate text-xs text-muted-foreground">
-                            {Math.ceil(entry.moves / 2)}{' '}
-                            {entry.moves > 0 && entry.moves <= 2 ? 'move' : 'moves'}
-                            {entry.result !== '*' && ' · ' + entry.result}
+                            {[movesText(entry.moves), resultText(kind, entry.result)]
+                              .filter(Boolean)
+                              .join(', ')}
                           </span>
                         </span>
                         <span className="text-xs text-muted-foreground">
