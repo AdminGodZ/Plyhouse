@@ -108,9 +108,7 @@ async function study(
   console.log(`  analysis: ${(await analysis.innerText()).replace(/\s+/g, ' ').slice(0, 160)}`)
   const review = page.getByRole('region', { name: 'Game review' })
   await review.getByRole('button', { name: 'Review game' }).click()
-  await page
-    .getByRole('button', { name: 'Evaluation over the game, select a move' })
-    .waitFor({ timeout: 4 * MINUTE })
+  await review.getByRole('button', { name: 'Review again' }).waitFor({ timeout: 4 * MINUTE })
   console.log(`  review: ${(await review.innerText()).replace(/\s+/g, ' ').slice(0, 160)}`)
 }
 

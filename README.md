@@ -143,7 +143,7 @@ In **Analyze**, the engine name and depth appear above the moves. Open **Analysi
 <details>
 <summary><strong>Custom engines, playing strength and endgame databases</strong></summary>
 
-Stockfish 19 and Stockfish 19 Lite run as separate, single-threaded JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Choose **Manage → Add engine** in analysis settings to add a local UCI chess engine. Your own copy of Stockfish 19 shows up as **Your Stockfish 19**.
+Stockfish 19 and Stockfish 19 Lite run as separate, single-threaded JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Choose **Manage → Add your own engine** in analysis settings to add a local UCI chess engine. Your own copy of Stockfish 19 shows up as **Your Stockfish 19**.
 
 A native Stockfish 19 or newer can also review games if it passes inspection. Plyhouse checks the engine identity and its support for hash size, threads, at least three candidate lines (MultiPV) and win/draw/loss scores. For other custom engines, Plyhouse switches to the included Stockfish 19 for review. The review panel names the engine it will use.
 
@@ -155,7 +155,7 @@ Regicide is a native checkers engine. To use an optional endgame database, selec
 
 ## Game review
 
-Choose **Review game** after playing or importing a game. Click the graph to jump to a move, or use the arrows beside the accuracy scores to step through key moments. When you see **Best was**, click the suggested move to try it.
+Choose **Review game** after playing or importing a game. Click the graph to jump to a move, or choose **Next key move** to step through the moments that decided the game. When another move **was better**, click it to try it. **Moves and engine** shows the move list and the live analysis.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/triple-jump-dark.png">
