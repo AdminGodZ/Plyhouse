@@ -5,6 +5,7 @@ import { BOARD_ARROW_COLORS } from '../../../../shared/game'
 import { BoardArrow } from '@/components/board/BoardArrow'
 import { MoveBadge } from '@/components/board/MoveBadge'
 import { BEST_MOVE_ARROW, chessArrowPoints } from '@/components/board/arrow-geometry'
+import { slideId } from '@/lib/board-slide'
 import { X } from 'lucide-react'
 
 export interface ChessBoardProps {
@@ -35,8 +36,6 @@ type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k'
 type PieceMap = Record<string, { type: PieceType; color: Side }>
 
 const SLIDE_MS = 200
-/** Finds the slides among the animations on the page. */
-export const SLIDE_ID = 'ph-slide'
 const MAX_SLIDES = 4
 
 function squarePos(sq: string, orientation: Side): { col: number; row: number } {
@@ -270,7 +269,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
           { transform: `translate(${(a.col - b.col) * 100}%, ${(a.row - b.row) * 100}%)` },
           { transform: 'translate(0, 0)' }
         ],
-        { id: SLIDE_ID, duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+        { id: slideId(to), duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
       )
       const reset = (): void => {
         el.style.zIndex = ''

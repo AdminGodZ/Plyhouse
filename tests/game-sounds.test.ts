@@ -177,9 +177,12 @@ test('the wooden pieces are soft: quieter than the discs, without a sharp click'
     assert.ok(peakOf(change) < 0.25 * peakOf(clip), String(peakOf(change) / peakOf(clip)))
     assert.ok(peakOf(clip.slice(RATE * 0.1)) < 0.01 * peakOf(clip), 'It rings on.')
   }
-  const loud = (clips: Float32Array[]): number =>
-    clips.reduce((sum, clip) => sum + clip.reduce((e, v) => e + v * v, 0), 0) / clips.length
-  assert.ok(loud(wood.captures) > 1.3 * loud(wood.moves), 'A capture lands more firmly.')
+  // Every move is equally loud. A capture is 2 dB louder.
+  const level = (clip: Float32Array): number =>
+    10 * Math.log10(clip.reduce((sum, v) => sum + v * v, 0))
+  for (const clip of wood.moves) assert.ok(Math.abs(level(clip) - 8.8) < 0.3, `${level(clip)} dB`)
+  for (const clip of wood.captures)
+    assert.ok(Math.abs(level(clip) - 10.8) < 0.3, `${level(clip)} dB`)
 })
 
 test('wooden pieces touch the board once for each piece that lands', () => {

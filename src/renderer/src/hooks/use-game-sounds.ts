@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { PlyhouseController } from '@/lib/controller-types'
-import { SLIDE_ID } from '@/components/chess/ChessBoard'
+import { slideId } from '@/lib/board-slide'
 import { gameSoundCues, type SoundCue, type SoundPosition } from '@/lib/game-sounds'
 import { discSound, mixLayers, woodSound, type BoardSound } from '@/lib/board-impact'
 import type { GameKind, Preferences } from '../../../shared/types'
@@ -12,7 +12,10 @@ const LATEST_MS = 500
 /** How long a sliding piece takes until it looks like it has arrived. It slows down at the end. */
 const LANDING_MS = 75
 
-/** `delay`: how many milliseconds from now the piece lands. */
+/**
+ * `delay`: how many milliseconds from now the piece lands. Whatever has not sounded by then belongs
+ * to a position that is gone, so it stays silent. Without cues, that is all this does.
+ */
 type PlaySound = (cues: SoundCue[], delay?: number) => void
 type Material = 'wood' | 'disc'
 const files = import.meta.glob<string>('../assets/sounds/*.wav', {
@@ -40,11 +43,20 @@ async function loadSound(context: AudioContext, material: Material): Promise<Boa
 
 function boardPlayer(context: AudioContext, sound: BoardSound, destination: AudioNode): PlaySound {
   const buffers = new Map<string, AudioBuffer>()
-  const voices = new Set<AudioBufferSourceNode>()
+  /** What plays or is about to, and when it starts. */
+  const voices = new Map<AudioBufferSourceNode, number>()
+  const silence = (source: AudioBufferSourceNode): void => {
+    source.stop()
+    voices.delete(source)
+  }
   let finish = 0
   const count = sound.moves.length
   let variation = Math.floor(Math.random() * count)
   return (cues, delay = 0) => {
+    // A result follows the move that led to it. Anything else replaces what is still to come.
+    if (cues[0] !== 'end')
+      for (const [source, start] of voices) if (start > context.currentTime) silence(source)
+    if (!cues.length) return
     // Rotate actual takes instead of repeatedly pitching a single sample.
     variation = (variation + 1 + Math.floor(Math.random() * (count - 1))) % count
     const key = cues.join(',') + variation
@@ -59,14 +71,10 @@ function boardPlayer(context: AudioContext, sound: BoardSound, destination: Audi
     source.buffer = buffer
     source.connect(destination)
     const now = context.currentTime + Math.max(0, delay) / 1000
-    const start = cues[0] === 'end' ? Math.max(now, finish - 0.06) : now
+    const start = cues[0] === 'end' ? Math.max(now, finish + sound.pause / 1000) : now
     finish = start + buffer.duration
-    if (voices.size >= 2) {
-      const oldest = voices.values().next().value!
-      oldest.stop()
-      voices.delete(oldest)
-    }
-    voices.add(source)
+    if (voices.size >= 2) silence(voices.keys().next().value!)
+    voices.set(source, start)
     source.onended = () => {
       source.disconnect()
       voices.delete(source)
@@ -127,8 +135,16 @@ export function useBoardAudio(
     window.addEventListener('pointerdown', resume, true)
     window.addEventListener('keydown', resume, true)
     playerRef.current = (cues, delay = 0) => {
-      // Only the latest move can wait for decoding or a suspended device.
-      pending = { cues, lands: performance.now() + delay }
+      // Only the latest move can wait for decoding or a suspended device, together with the result.
+      if (!cues.length) {
+        pending = null
+        play?.([])
+        return
+      }
+      pending =
+        pending && cues[0] === 'end'
+          ? { ...pending, cues: [...pending.cues, ...cues] }
+          : { cues, lands: performance.now() + delay }
       resume()
       flush()
     }
@@ -174,6 +190,7 @@ export function useGameSounds(c: PlyhouseController): void {
     const before = previousRef.current
     previousRef.current = { game, status }
     if (before?.game.currentId !== game.currentId) {
+      play([])
       const last = steppedRef.current
       steppedRef.current = performance.now()
       const played = !before?.game.nodes[game.currentId]
@@ -183,7 +200,8 @@ export function useGameSounds(c: PlyhouseController): void {
     const cues = gameSoundCues(before, previousRef.current)
     if (!cues.length) return
     // The board has already started to slide the piece, unless it was dragged there.
-    const slides = document.getAnimations().some(({ id }) => id === SLIDE_ID)
+    const slide = slideId(game.nodes[game.currentId].uci.slice(2, 4))
+    const slides = document.getAnimations().some(({ id }) => id === slide)
     play(cues, slides ? LANDING_MS : 0)
   }, [game, status, play, c.preferences.gameSounds])
 }

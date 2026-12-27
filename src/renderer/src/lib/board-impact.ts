@@ -6,6 +6,8 @@ export interface BoardSound {
   captures: Float32Array[]
   /** The layers of a move, start or result. `variation` picks the takes. */
   layers: (cues: SoundCue[], variation: number) => Layer[]
+  /** Milliseconds between the end of the last move and the sound of the result. */
+  pause: number
 }
 
 interface Layer {
@@ -23,6 +25,7 @@ export function woodSound(moves: Float32Array[], captures: Float32Array[]): Boar
   return {
     moves,
     captures,
+    pause: 100,
     layers: (cues, variation) => {
       const layers: Layer[] = []
       let time = 0
@@ -78,6 +81,7 @@ export function discSound(
   return {
     moves,
     captures: [capture],
+    pause: -60,
     layers: (cues, variation) => {
       const layers: Layer[] = []
       let time = 0
