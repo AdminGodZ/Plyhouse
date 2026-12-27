@@ -1184,8 +1184,7 @@ export function usePlyhouse(): PlyhouseController {
       await transition(async () => {
         cancelPendingReview()
         cancelPlaySearch()
-        const engineName = engines.find((e) => e.id === engineId)?.name ?? 'Engine'
-        const bot = `${engineName} (${settings.elo === null ? 'Native' : settings.elo})`
+        const bot = playerLabel(engines, { engineId, elo: settings.elo })
         const white =
           settings.opponent === 'human' ? 'White' : settings.humanSide === 'w' ? 'You' : bot
         const black =

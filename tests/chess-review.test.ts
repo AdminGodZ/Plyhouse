@@ -19,7 +19,7 @@ import type { EngineProfile, MoveReview, ReviewReport } from '../src/shared/type
 const GB = 1024 ** 3
 const profile: EngineProfile = {
   id: 'stockfish',
-  name: 'Stockfish 19 Full',
+  name: 'Stockfish 19',
   bundled: true,
   options: { Hash: 32, Threads: 1 }
 }

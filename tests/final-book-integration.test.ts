@@ -51,7 +51,7 @@ test('actual EngineManager final pass cannot feed labels back into in-memory pri
     nodes = mainline(game)
   const profile: EngineProfile = {
     id: 'stockfish',
-    name: 'Stockfish 19 Full',
+    name: 'Stockfish 19',
     bundled: true,
     options: { Hash: 32, Threads: 1 }
   }

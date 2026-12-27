@@ -115,6 +115,39 @@ async function hearAnalysis(page: Page): Promise<void> {
   assert.equal(await heard(), 0)
 }
 
+/** Each game offers its own engines, and an engine match says who thinks in few words. */
+async function checkEngines(page: Page): Promise<void> {
+  const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Engine settings' })
+  const choice = dialog.getByRole('combobox', { name: 'Engine to configure' })
+  const openSettings = async (): Promise<void> => {
+    await button('Settings').click()
+    await button('Engine settings').click()
+  }
+  await button('New board').click()
+  await openSettings()
+  await choice.click()
+  assert.deepEqual(await page.getByRole('option').allInnerTexts(), [
+    'Stockfish 19',
+    'Stockfish 19 Lite'
+  ])
+  await page.keyboard.press('Escape')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await button('Match').click()
+  await button('Start match').click()
+  await page.getByText('White is thinking…').waitFor()
+  assert.equal(await page.getByText('Stockfish 19', { exact: true }).count(), 2)
+  await button('Stop match').click()
+  await button('Plyhouse home').click()
+  await button('Checkers').click()
+  await button('New board').click()
+  await openSettings()
+  await dialog.getByText('Configure Regicide, the checkers engine.').waitFor()
+  await dialog.getByText('Endgame database').waitFor()
+  assert.equal(await choice.count(), 0)
+}
+
 /** About Plyhouse looks for a newer version. Here, the answers don't come from GitHub. */
 async function checkVersion(page: Page, app: ElectronApplication): Promise<void> {
   const answer = (value: UpdateCheck | null): Promise<void> =>
@@ -270,6 +303,7 @@ async function main(): Promise<void> {
   try {
     await withApp(pictures, readScreenshots)
     await withApp(sounds, hearAnalysis)
+    await withApp(sounds, checkEngines)
     await withApp(sounds, checkVersion)
     await withApp(library, play)
     await withApp(library, async (page) => {
@@ -294,7 +328,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, sounds, version check, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, sounds, version check, engine names, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

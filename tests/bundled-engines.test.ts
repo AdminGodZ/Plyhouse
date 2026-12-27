@@ -18,7 +18,7 @@ test('Full and Lite have stable names, separate options and persistent selection
     await storage.initialize()
     assert.deepEqual(
       storage.engines().map((engine) => engine.name),
-      ['Stockfish 19 Full', 'Stockfish 19 Lite', 'Regicide']
+      ['Stockfish 19', 'Stockfish 19 Lite', 'Regicide']
     )
     await storage.updateEngine({ ...storage.engine('stockfish'), options: { Hash: 64 } })
     await storage.updateEngine({ ...storage.engine('stockfish-lite'), options: { Hash: 24 } })
@@ -58,7 +58,7 @@ test('older single-engine settings retain Full options and gain a fresh Lite pro
     const storage = new Storage(directory)
     await storage.initialize()
     assert.equal(storage.engines().length, 3)
-    assert.equal(storage.engine('stockfish').name, 'Stockfish 19 Full')
+    assert.equal(storage.engine('stockfish').name, 'Stockfish 19')
     assert.equal(storage.engine('stockfish').options.Hash, 96)
     assert.equal(storage.engine('stockfish-lite').options.Hash, 16)
     assert.equal(storage.engine('stockfish-lite').bundled, true)
@@ -78,7 +78,7 @@ test(
     try {
       const full = await manager.inspect(storage.engine('stockfish'))
       const lite = await manager.inspect(storage.engine('stockfish-lite'))
-      assert.equal(full.name, 'Stockfish 19 Full')
+      assert.equal(full.name, 'Stockfish 19')
       assert.equal(lite.name, 'Stockfish 19 Lite')
       const fullNet = full.availableOptions?.find((option) => option.name === 'EvalFile')?.default
       const liteNet = lite.availableOptions?.find((option) => option.name === 'EvalFile')?.default

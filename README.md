@@ -129,10 +129,10 @@ It reads chess, not checkers, and needs a flat board seen straight from above. A
 
 ## Analysis engines
 
-| Game     | Live analysis                                                             | Game review                                                       |
-| -------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Chess    | **Stockfish 19 Full** by default, Lite or a local UCI engine              | Selected Stockfish profile or **Stockfish 19 Full** as a fallback |
-| Checkers | **[Regicide](https://github.com/AdminGodZ/Regicide)**, one line at a time | **Regicide** with the opening book and avoid list off             |
+| Game     | Live analysis                                                             | Game review                                                  |
+| -------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Chess    | **Stockfish 19** by default, Lite or a local UCI engine                   | Selected Stockfish profile or **Stockfish 19** as a fallback |
+| Checkers | **[Regicide](https://github.com/AdminGodZ/Regicide)**, one line at a time | **Regicide** with the opening book and avoid list off        |
 
 In **Analyze**, the engine name and depth appear above the moves. Open **Analysis settings** next to the live analysis switch to change them.
 
@@ -143,13 +143,13 @@ In **Analyze**, the engine name and depth appear above the moves. Open **Analysi
 <details>
 <summary><strong>Custom engines, playing strength and endgame databases</strong></summary>
 
-Stockfish 19 Full and Stockfish 19 Lite run as separate, single-threaded JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Choose **Manage → Add engine** in analysis settings to add a local UCI chess engine.
+Stockfish 19 and Stockfish 19 Lite run as separate, single-threaded JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Choose **Manage → Add engine** in analysis settings to add a local UCI chess engine. Your own copy of Stockfish 19 shows up as **Your Stockfish 19**.
 
-A native Stockfish 19 or newer can also review games if it passes inspection. Plyhouse checks the engine identity and its support for hash size, threads, at least three candidate lines (MultiPV) and win/draw/loss scores. For other custom engines, Plyhouse switches to Stockfish 19 Full for review. The review panel names the engine it will use.
+A native Stockfish 19 or newer can also review games if it passes inspection. Plyhouse checks the engine identity and its support for hash size, threads, at least three candidate lines (MultiPV) and win/draw/loss scores. For other custom engines, Plyhouse switches to the included Stockfish 19 for review. The review panel names the engine it will use.
 
 **Full strength** removes the playing handicap. For Stockfish this disables the Elo limit and restores the maximum skill level. Regicide approximates lower strengths by limiting depth and nodes. Its strength labels are estimates.
 
-Regicide is a native checkers engine. To use an optional endgame database, select its folder in **Engine settings**. Regicide's `egdb_gen` builds these databases.
+Regicide is a native checkers engine. To use an optional endgame database, select its folder in **Engine settings**, which you open from a checkers board. Regicide's `egdb_gen` builds these databases.
 
 </details>
 
@@ -332,7 +332,7 @@ To measure a change to the chess review, compare its grades with a reference you
 npm run review:benchmark -- reference.json report.json
 ```
 
-Add `--depth N` to change the depth, `--native-engine /absolute/stockfish` to use a local Stockfish instead of the bundled Full engine, or `--replay snapshot.json` to grade saved evaluations again without a new search.
+Add `--depth N` to change the depth, `--native-engine /absolute/stockfish` to use a local Stockfish instead of the bundled one, or `--replay snapshot.json` to grade saved evaluations again without a new search.
 
 ## License and credits
 

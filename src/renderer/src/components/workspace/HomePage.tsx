@@ -151,9 +151,11 @@ function GamePreview({
               : `Starting position · ${rules.firstSide === 'w' ? 'White' : 'Black'} moves first`}
           </p>
         </div>
-        <Button variant="outline" onClick={open}>
-          {action} <ArrowUpRight />
-        </Button>
+        {latest && (
+          <Button variant="outline" onClick={open}>
+            {action} <ArrowUpRight />
+          </Button>
+        )}
       </div>
       <div className="ph-preview-board">
         <div inert aria-hidden="true">
@@ -392,15 +394,17 @@ export default function HomePage({
             <section aria-labelledby="recent-heading">
               <div className="flex items-center justify-between gap-2">
                 <h2 id="recent-heading">Recent studies</h2>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-primary-ink"
-                  onClick={() => onDialogChange('library')}
-                >
-                  {studies.length} {rules.name.toLowerCase()}{' '}
-                  {studies.length === 1 ? 'study' : 'studies'} <ChevronRight />
-                </Button>
+                {studies.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-primary-ink"
+                    onClick={() => onDialogChange('library')}
+                  >
+                    {studies.length} {rules.name.toLowerCase()}{' '}
+                    {studies.length === 1 ? 'study' : 'studies'} <ChevronRight />
+                  </Button>
+                )}
               </div>
               {!studies.length ? (
                 <p className="flex items-center gap-3 text-muted-foreground">

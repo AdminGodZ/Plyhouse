@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Chess, DEFAULT_POSITION, type PieceSymbol } from 'chess.js'
 import { Bot, Play, UsersRound, Download, Eraser, Plus, Search, X } from 'lucide-react'
+import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -568,7 +569,13 @@ export function WorkspaceDialogs({
                 ? names[dialog][0]
                 : ''}
           </DialogTitle>
-          <DialogDescription>{dialog ? names[dialog][1] : ''}</DialogDescription>
+          <DialogDescription>
+            {dialog === 'engines' && kind === 'checkers'
+              ? 'Configure Regicide, the checkers engine.'
+              : dialog
+                ? names[dialog][1]
+                : ''}
+          </DialogDescription>
         </DialogHeader>
         {dialog === 'appearance' ? (
           <BoardAppearanceSettings c={c} kind={kind} onClose={close} />
@@ -764,30 +771,33 @@ export function WorkspaceDialogs({
         ) : null}
         {dialog === 'engines' ? (
           <div className="flex flex-col gap-4">
-            <div className="ph-tool-row">
-              <div className="min-w-0 flex-1">
-                <Choice
-                  label="Engine to configure"
-                  value={engineId}
-                  onChange={selectEngine}
-                  items={c.engines.map((engine) => ({
-                    value: engine.id,
-                    label: enginePlays(engine, 'checkers')
-                      ? `${engine.name} (checkers)`
-                      : engine.name
-                  }))}
-                />
+            {/* Checkers has one engine. Your own engines play chess. */}
+            {kind === 'chess' && (
+              <div className="ph-tool-row">
+                <div className="min-w-0 flex-1">
+                  <Choice
+                    label="Engine to configure"
+                    value={engineId}
+                    onChange={selectEngine}
+                    items={c.engines
+                      .filter((engine) => enginePlays(engine, kind))
+                      .map((engine) => ({ value: engine.id, label: engine.name }))}
+                  />
+                </div>
+                <Button size="sm" variant="outline" onClick={() => void c.addEngine()}>
+                  <Plus size={14} />
+                  Add engine
+                </Button>
               </div>
-              <Button size="sm" variant="outline" onClick={() => void c.addEngine()}>
-                <Plus size={14} />
-                Add engine
-              </Button>
-            </div>
+            )}
             {inspecting ? (
               // Holds roughly the options' height so nothing jumps when they arrive.
-              <div className="flex min-h-[440px] flex-col gap-3" aria-busy="true">
+              <div
+                className={cn('flex flex-col gap-3', kind === 'chess' && 'min-h-[440px]')}
+                aria-busy="true"
+              >
                 <p className="text-xs text-muted-foreground">Reading engine options…</p>
-                {Array.from({ length: 6 }, (_, i) => (
+                {Array.from({ length: kind === 'chess' ? 6 : 3 }, (_, i) => (
                   <div key={i} className="flex items-center justify-between gap-6">
                     <span className="h-3 w-24 animate-pulse rounded bg-muted" />
                     <span className="h-9 w-56 animate-pulse rounded-lg bg-muted" />
@@ -801,7 +811,12 @@ export function WorkspaceDialogs({
                   {profile.bundled ? 'Included with Plyhouse' : profile.path}
                 </p>
                 {/* As tall as the placeholder, so switching engines does not resize the dialog. */}
-                <div className="ph-dialog-grid min-h-[360px] content-start">
+                <div
+                  className={cn(
+                    'ph-dialog-grid content-start',
+                    kind === 'chess' && 'min-h-[360px]'
+                  )}
+                >
                   {profile.availableOptions
                     ?.filter(
                       (option) =>
