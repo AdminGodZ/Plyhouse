@@ -2,9 +2,10 @@ import { memo, useMemo, useState } from 'react'
 import { GAMES, type PlayableMove } from '../../../../shared/games'
 import { parseFen, pieceAt } from '../../../../shared/games/checkers'
 import { CheckersPieceArt } from './CheckersPieceArt'
-import type { Side } from '../../../../shared/types'
+import type { Classification, Side } from '../../../../shared/types'
 import { boardImage, useBoardAppearance } from '@/components/chess/piece-theme'
 import { BoardArrow } from '@/components/board/BoardArrow'
+import { MoveBadge } from '@/components/board/MoveBadge'
 import { BEST_MOVE_ARROW, type BoardPoint } from '@/components/board/arrow-geometry'
 
 export interface CheckersBoardProps {
@@ -15,6 +16,8 @@ export interface CheckersBoardProps {
   lastMove?: string
   /** The engine's best move, drawn through every landing square. */
   bestMove?: string
+  /** The review's grade of the last move. */
+  classification?: Classification
   /** 'w' shows White at the bottom (the standard diagram, Black on 1–12 at the top). */
   orientation: Side
   disabled?: boolean
@@ -37,7 +40,8 @@ const pathOf = (move?: string): number[] =>
 export const CheckersBoard = memo(function CheckersBoard(
   props: CheckersBoardProps
 ): React.JSX.Element {
-  const { fen, previousFen, lastMove, bestMove, orientation, disabled, onMove } = props
+  const { fen, previousFen, lastMove, bestMove, classification, orientation, disabled, onMove } =
+    props
   const { boardStyle, appColor } = useBoardAppearance()
   const position = useMemo(() => parseFen(fen), [fen])
   const previous = useMemo(() => (previousFen ? parseFen(previousFen) : null), [previousFen])
@@ -119,12 +123,15 @@ export const CheckersBoard = memo(function CheckersBoard(
       if (middle) captured.add(middle)
     }
   }
-  const point = (square: number): BoardPoint => {
+  const pos = (square: number): { col: number; row: number } => {
     const [row, col] = cellOf(square)
-    const r = flip ? 7 - row : row
-    const c = flip ? 7 - col : col
-    return [c + 0.5, r + 0.5]
+    return flip ? { col: 7 - col, row: 7 - row } : { col, row }
   }
+  const point = (square: number): BoardPoint => {
+    const { col, row } = pos(square)
+    return [col + 0.5, row + 0.5]
+  }
+  const landed = lastPath.at(-1)
   const best = pathOf(bestMove)
 
   const cells: React.JSX.Element[] = []
@@ -206,6 +213,7 @@ export const CheckersBoard = memo(function CheckersBoard(
           />
         </svg>
       ) : null}
+      {classification && landed ? <MoveBadge quality={classification} {...pos(landed)} /> : null}
       {shownHint ? (
         <p role="status" className="ph-ck-hint">
           {shownHint}

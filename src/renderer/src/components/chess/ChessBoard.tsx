@@ -1,10 +1,9 @@
-import { BookMoveIcon } from './BookMoveIcon'
-import { ExcellentMoveIcon } from './ExcellentMoveIcon'
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import type { Side, Arrow, Classification } from '../../../../shared/types'
 import { BOARD_ARROW_COLORS } from '../../../../shared/game'
 import { BoardArrow } from '@/components/board/BoardArrow'
+import { MoveBadge } from '@/components/board/MoveBadge'
 import { BEST_MOVE_ARROW, chessArrowPoints } from '@/components/board/arrow-geometry'
 import { X } from 'lucide-react'
 
@@ -30,20 +29,6 @@ const NAMES: Record<string, string> = {
   r: 'rook',
   q: 'queen',
   k: 'king'
-}
-const BADGES: Record<Classification, string> = {
-  brilliant: '!!',
-  great: '!',
-  best: '★',
-  excellent: 'Excellent',
-  good: '✓',
-  book: 'Bk',
-  inaccuracy: '?!',
-  mistake: '?',
-  miss: '×',
-  blunder: '??',
-  // Checkers only; chess grades a sole legal move Best.
-  forced: '→'
 }
 
 type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k'
@@ -351,9 +336,6 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
     )
   }
 
-  const badge = classification && lmTo ? BADGES[classification] : null
-  const badgePos = lmTo ? pos(lmTo) : null
-
   return (
     <div
       className="relative select-none"
@@ -586,47 +568,8 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
         {arrows.map((a, i) =>
           drawArrow(a.from, a.to, a.color ?? ARROW_DEFAULT, `${a.from}${a.to}${i}`)
         )}
-        {badge && badgePos && (
-          <g
-            className="ph-board-badge"
-            data-c={classification}
-            transform={`translate(${Math.min(badgePos.col + 0.86, 7.8)} ${Math.max(badgePos.row + 0.14, 0.2)})`}
-          >
-            <circle r={0.2} style={{ fill: 'var(--q-color)' }} stroke="#000" strokeWidth={0.025} />
-            {classification === 'book' ? (
-              <BookMoveIcon
-                className=""
-                x={-0.13}
-                y={-0.13}
-                width={0.26}
-                height={0.26}
-                color="#fff"
-                strokeWidth={2}
-              />
-            ) : classification === 'excellent' ? (
-              <ExcellentMoveIcon
-                className=""
-                x={-0.15}
-                y={-0.15}
-                width={0.3}
-                height={0.3}
-                color="#fff"
-              />
-            ) : (
-              <text
-                textAnchor="middle"
-                dominantBaseline="central"
-                fontSize={badge.length > 1 ? 0.17 : 0.22}
-                fontWeight={700}
-                fill="#fff"
-                fontFamily="system-ui, sans-serif"
-              >
-                {badge}
-              </text>
-            )}
-          </g>
-        )}
       </svg>
+      {classification && lmTo && <MoveBadge quality={classification} {...pos(lmTo)} />}
       {pending && (
         <Promotion
           color={turn}

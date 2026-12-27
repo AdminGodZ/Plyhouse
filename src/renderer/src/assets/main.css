@@ -1115,6 +1115,26 @@
   width: 12px;
   height: 12px;
 }
+/* On the board, sized with it. */
+.ph-board-badge {
+  position: absolute;
+  z-index: 4;
+  width: 5.2%;
+  aspect-ratio: 1;
+  container-type: inline-size;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.ph-board-badge > .ph-badge {
+  width: 100%;
+  height: 100%;
+  box-shadow: 0 0 0 5cqw #000000;
+  font-size: 54cqw;
+}
+.ph-board-badge svg {
+  width: 62cqw;
+  height: 62cqw;
+}
 .ph-move-current {
   background: var(--selection);
   color: var(--foreground);
