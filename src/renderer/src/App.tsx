@@ -272,6 +272,7 @@ export default function App(): React.JSX.Element {
                                   }
                                   lastMove={node.uci}
                                   bestMove={bestMove}
+                                  classification={analyzing ? review?.classification : undefined}
                                   orientation={orientation}
                                   disabled={disabled}
                                   onMove={c.playMoveById}

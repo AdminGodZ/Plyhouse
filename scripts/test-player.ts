@@ -88,6 +88,8 @@ async function readScreenshots(page: Page): Promise<void> {
 
 /** A popup that closes fades out first, instead of vanishing at once. */
 async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<void> {
+  // It may still be opening.
+  await popup.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)))
   const animation = popup.evaluate(
     (el) =>
       new Promise((resolve) => {
@@ -138,6 +140,40 @@ async function hearAnalysis(page: Page): Promise<void> {
   await button('Previous move').click()
   await button('Next move').click()
   assert.equal(await heard(), 0)
+}
+
+/** A reviewed move wears its grade on the board, whichever game it is and however the board is turned. */
+async function markMoves(page: Page): Promise<void> {
+  const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
+  const mark = page.locator('.ph-board-badge')
+  for (const [game, from, to] of [
+    ['Chess', 'e2', 'e4'],
+    ['Checkers', '11', '15']
+  ]) {
+    await button(game).click()
+    await button('New board').first().click()
+    const square = page.locator(`[data-square="${to}"]`)
+    const onSquare = async (): Promise<void> => {
+      const [badge, box] = [(await mark.boundingBox())!, (await square.boundingBox())!]
+      const [x, y] = [badge.x + badge.width / 2 - box.x, badge.y + badge.height / 2 - box.y]
+      assert.ok(x > box.width / 2 && x < box.width && y > 0 && y < box.height / 2, `${game} mark`)
+    }
+    await page.locator(`[data-square="${from}"]`).click()
+    await square.click()
+    assert.equal(await mark.count(), 0)
+    await button('Review game').click()
+    await mark.waitFor()
+    await onSquare()
+    await button('Flip board').click()
+    await onSquare()
+    assert.equal(
+      await mark.locator('.ph-badge').getAttribute('data-c'),
+      await page.locator('.ph-reviewed-move').getAttribute('data-c')
+    )
+    await button('Previous move').click()
+    await mark.waitFor({ state: 'detached' })
+    await button('Plyhouse home').click()
+  }
 }
 
 /** Each game offers its own engines, and an engine match says who thinks in few words. */
@@ -436,6 +472,7 @@ async function main(): Promise<void> {
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
     await withApp(sounds, checkVersion)
+    await withApp(sounds, markMoves)
     await withApp(library, play)
     await withApp(library, async (page) => {
       await page.getByRole('button', { name: 'Enable game sounds' }).click()
@@ -459,7 +496,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, sounds, version check, engine names, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, sounds, move grades, version check, engine names, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
