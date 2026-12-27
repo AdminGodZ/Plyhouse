@@ -131,7 +131,7 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
         },
         { name: 'Chess (PGN, FEN)', extensions: ['pgn', 'fen'] },
         { name: 'Checkers (PDN)', extensions: ['pdn'] },
-        { name: 'Screenshots of a chessboard', extensions: PICTURES }
+        { name: 'Screenshots of a board', extensions: PICTURES }
       ]
     })
     if (result.canceled) return null

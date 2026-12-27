@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { inflateSync } from 'node:zlib'
-import { readScreenshot, type Picture } from '../src/shared/screenshot'
-import { findBoards } from '../src/shared/screenshot/find-board'
+import { UnsupportedBoard, readScreenshot, type Picture } from '../src/shared/screenshot'
+import { boardSize, findBoards } from '../src/shared/screenshot/find-board'
 import { scaleArea } from '../src/shared/screenshot/image'
 
 /** Opens an 8-bit color PNG without transparency, which is what `tests/screenshots` holds. */
@@ -136,6 +136,97 @@ test('a missing king leaves a position to correct, not one from a shifted board'
   assert.match(position?.fen ?? '', /pp2qppp\/2p2n2\/4p1B1\/2B1P3\/1QN5\/PPP2PPP\/R3K2R/)
 })
 
+const CHECKERS_STREAM = 'B:WK4,6,8,12,20,21,24,25:B3,13,14,K26'
+
+test('reads a checkers position from a stream, with its kings and the side to move', async () => {
+  assert.deepEqual(await readScreenshot(openPng('checkers-stream.png')), {
+    kind: 'checkers',
+    fen: CHECKERS_STREAM,
+    sideKnown: true,
+    bottom: 'w',
+    unsure: []
+  })
+})
+
+test('reads a checkers board from Black’s side, by the numbers on its squares', async () => {
+  const position = await readScreenshot(openPng('checkers-black-side.png'))
+  assert.match(position?.fen ?? '', /:WK3,14,17,19,20,24,29,31:B1,2,6,11,12,K?28,K32$/)
+  assert.equal(position?.bottom, 'b')
+  assert.equal(position?.sideKnown, false)
+  assert.equal(position?.otherWay, undefined)
+  // The crowns are a few pale pixels, so 28 may pass for a man, but not without a word.
+  assert.deepEqual(position?.unsure, ['3', '28', '32'])
+})
+
+test('reads a mirrored checkers board, with a dark square at the top left', async () => {
+  const { width, height, data } = openPng('checkers-stream.png')
+  const mirrored = data.slice()
+  for (let pixel = 0; pixel < width * height; pixel++) {
+    const from = pixel - (pixel % width) + width - 1 - (pixel % width)
+    mirrored.set(data.subarray(from * 4, from * 4 + 4), pixel * 4)
+  }
+  const position = await readScreenshot({ width, height, data: mirrored })
+  assert.equal(position?.fen, CHECKERS_STREAM)
+  assert.equal(position?.mirrored, true)
+})
+
+test('a checkers piece behind something solid is named as hard to read', async () => {
+  const picture = openPng('checkers-stream.png')
+  // The white man on 24, at the seventh square of the sixth row.
+  cover(picture, [230, 160, 60], (x, y) => Math.hypot(x - 352, y - 324) < 22)
+  const position = await readScreenshot(picture)
+  assert.ok(position?.unsure.includes('24'), `${position?.fen} ${position?.unsure}`)
+})
+
+test('a checkers piece in somebody’s hand does not vanish without a word', async () => {
+  const picture = openPng('checkers-stream.png')
+  const [{ left, top, width }] = findBoards(picture)
+  const square = width / 8
+  // The white man on 24, on its way to 20: from the seventh square of the sixth row up to the right.
+  const [x, y] = [left + 6.5 * square, top + 5.5 * square]
+  const empty = picture.data.slice()
+  const at = (column: number, row: number): number =>
+    (Math.round(row) * picture.width + Math.round(column)) * 4
+  const reach = Math.floor(square * 0.45)
+  for (const step of [0.3, 0.5]) {
+    const moving = { ...picture, data: empty.slice() }
+    for (let down = -reach; down <= reach; down++)
+      for (let across = -reach; across <= reach; across++) {
+        // The square above on the same file of dark squares, 15, is empty.
+        const from = at(x + across - 2 * square, y + down - 2 * square)
+        moving.data.set(empty.subarray(from, from + 4), at(x + across, y + down))
+      }
+    for (let down = -reach; down <= reach; down++)
+      for (let across = -reach; across <= reach; across++) {
+        if (Math.hypot(down, across) > square * 0.41) continue
+        const from = at(x + across, y + down)
+        const to = at(x + across + step * square, y + down - step * square)
+        moving.data.set(empty.subarray(from, from + 4), to)
+      }
+    const position = await readScreenshot(moving)
+    const named = position?.held || position?.unsure.some((name) => ['24', '20'].includes(name))
+    assert.ok(named, `${step}: ${position?.fen} ${position?.unsure}`)
+  }
+})
+
+test('says that a 10 × 10 draughts board is not supported', async () => {
+  const square = 40
+  const board = paint(10 * square + 60, 10 * square + 40, (x, y) => {
+    const column = Math.floor((x - 30) / square)
+    const row = Math.floor((y - 20) / square)
+    if (column < 0 || row < 0 || column > 9 || row > 9) return 70
+    if ((column + row) % 2 === 0) return 225
+    const far = Math.hypot(x - 30 - (column + 0.5) * square, y - 20 - (row + 0.5) * square)
+    if (far > square * 0.4 || row === 4 || row === 5) return 135
+    return row < 4 ? 25 : 250
+  })
+  await assert.rejects(readScreenshot(board), (error) => {
+    assert.ok(error instanceof UnsupportedBoard)
+    assert.match(error.message, /10 × 10 squares, which is not supported/)
+    return true
+  })
+})
+
 test('finds no position where there is none', async () => {
   const checkered = (x: number, y: number): number => (((x >> 5) + (y >> 5)) % 2 ? 110 : 215)
   for (const [name, picture] of Object.entries({
@@ -146,6 +237,21 @@ test('finds no position where there is none', async () => {
     'a tiny picture': paint(20, 20, checkered)
   }))
     assert.equal(await readScreenshot(picture), null, name)
+})
+
+test('counts the squares of larger boards', () => {
+  for (const [columns, rows] of [
+    [8, 8],
+    [10, 10],
+    [12, 12]
+  ]) {
+    const picture = paint(columns * 40 + 90, rows * 40 + 70, (x, y) => {
+      const [column, row] = [Math.floor((x - 45) / 40), Math.floor((y - 35) / 40)]
+      if (column < 0 || row < 0 || column >= columns || row >= rows) return 90
+      return (column + row) % 2 ? 110 : 215
+    })
+    assert.deepEqual(boardSize(picture, findBoards(picture)[0]), { columns, rows })
+  }
 })
 
 test('scaling keeps colors, and repeats the edge beyond the picture', () => {
