@@ -1,4 +1,4 @@
-"""Trains the network on boards that are drawn while it learns. See README.md."""
+"""Trains a network, for chess or for checkers, on boards that are drawn while it learns. See README.md."""
 
 import argparse
 import threading
@@ -9,26 +9,43 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from boards import Boards, load_labels, load_sets
+from checkers import CheckersBoards, load_checkers_sets, load_emblems
 from network import Network
 
 CHUNK = 64
+# How many of the boards for the checkers network show chess, so that it learns to tell the two apart.
+CHESS_SHARE = 0.2
+
+
+def chess_boards(folder):
+    positions = np.load(folder / "positions.npy", mmap_mode="r")
+    return Boards(load_sets(folder / "pieces"), positions, load_labels())
+
+
+def checkers_boards(folder, **options):
+    positions = np.load(folder / "checkers-positions.npy", mmap_mode="r")
+    return CheckersBoards(positions, load_labels(), load_emblems(folder / "pieces"), **options)
 
 
 class Drawn(torch.utils.data.IterableDataset):
     """New boards without end, in chunks."""
 
-    def __init__(self, folder, seed):
-        self.folder, self.seed = Path(folder), seed
+    def __init__(self, game, folder, seed):
+        self.game, self.folder, self.seed = game, Path(folder), seed
 
     def __iter__(self):
         worker = torch.utils.data.get_worker_info().id
         torch.set_num_threads(1)
         random = np.random.default_rng([self.seed, worker])
-        positions = np.load(self.folder / "positions.npy", mmap_mode="r")
-        boards = Boards(load_sets(self.folder / "pieces"), positions, load_labels())
+        chess = chess_boards(self.folder)
+        checkers = checkers_boards(self.folder) if self.game == "checkers" else None
         while True:
-            samples = zip(*[boards.sample(random) for _ in range(CHUNK)])
-            yield [torch.from_numpy(np.stack(part)) for part in samples]
+            samples = []
+            for _ in range(CHUNK):
+                is_checkers = checkers is not None and random.random() > CHESS_SHARE
+                board = (checkers if is_checkers else chess).sample(random)
+                samples.append((*board, np.uint8(is_checkers)))
+            yield [torch.from_numpy(np.stack(part)) for part in zip(*samples)]
 
 
 class Pool:
@@ -89,48 +106,73 @@ def vary(x):
     return x * (1 + 0.3 * spread(1, 1, 1)) + 0.5 * spread(1, 1, 1) + 0.2 * spread(3, 1, 1)
 
 
-def loss_of(outputs, squares, moved, hidden, black_below, labelled):
-    pieces, move, hide, side = [output.float() for output in outputs]
+def loss_of(outputs, squares, moved, hidden, black_below, labelled, is_checkers):
+    pieces, move, hide, whole = [output.float() for output in outputs]
     # Without coordinates nothing shows which side is below, and the network should say so.
     below = torch.where(labelled > 0, black_below.float(), 0.5)
+    loss = 0.2 * F.binary_cross_entropy_with_logits(whole[:, 0], below)
+    if whole.shape[1] > 1:
+        # What stands on a chess board is not for the checkers network to say.
+        loss = loss + 0.5 * F.binary_cross_entropy_with_logits(whole[:, 1], is_checkers.float())
+        keep = is_checkers > 0
+        pieces, move, hide, squares, moved, hidden = [
+            part[keep] for part in (pieces, move, hide, squares, moved, hidden)
+        ]
     return (
-        F.cross_entropy(pieces.transpose(1, 2), squares.long(), label_smoothing=0.02)
+        loss
+        + F.cross_entropy(pieces.transpose(1, 2), squares.long(), label_smoothing=0.02)
         + 0.5 * F.binary_cross_entropy_with_logits(move, moved.float())
         + 0.5 * F.binary_cross_entropy_with_logits(hide, hidden.float())
-        + 0.2 * F.binary_cross_entropy_with_logits(side, below)
     )
 
 
-def draw_test(folder, positions, count=480):
-    """Boards with sets that the network never trains on, drawn as their sites draw them."""
-    boards = Boards(load_sets(folder), positions, load_labels(), augment=False)
+def draw_test(game, folder, data, count=480):
+    """Boards with sets that the network never trains on, drawn as their sites draw them. For
+    checkers, every second one has something solid on top."""
     random = np.random.default_rng(7)
-    samples = zip(*[boards.sample(random) for _ in range(count)])
+    if game == "chess":
+        positions = np.load(data / "positions.npy", mmap_mode="r")
+        kinds = [Boards(load_sets(folder), positions, load_labels(), augment=False)]
+    else:
+        sets = load_checkers_sets(folder)
+        kinds = [checkers_boards(data, sets=sets, covers=covers) for covers in (0, 1)]
+    samples = zip(*[kinds[i % len(kinds)].sample(random) for i in range(count)])
     return [torch.from_numpy(np.stack(part)) for part in samples]
 
 
 @torch.no_grad()
 def report(network, test, device):
     network.eval()
-    right, boards, moves, sides = [], [], [], []
+    parts = []
     for start in range(0, len(test[0]), CHUNK):
-        chunk = [part[start : start + CHUNK].to(device) for part in test]
-        images, squares, moved, _, black_below, labelled = chunk
-        pieces, move, _, side = network(prepare(images))
-        correct = pieces.argmax(2) == squares
-        right.append(correct.float().mean(1))
-        boards.append(correct.all(1).float())
-        moves.append(((move > 0) == (moved > 0)).all(1).float())
-        sides.append(((side > 0) == (black_below > 0))[labelled > 0].float())
+        images = test[0][start : start + CHUNK].to(device)
+        parts.append([part.float().cpu() for part in network(prepare(images))])
     network.train()
-    parts = [torch.cat(part).mean().item() * 100 for part in (right, boards, moves, sides)]
-    text = "squares {:.2f}%, whole boards {:.1f}%, last moves {:.1f}%, coordinates {:.1f}%"
-    return text.format(*parts)
+    pieces, move, hide, whole = [torch.cat(part) for part in zip(*parts)]
+    _, squares, moved, hidden, black_below, labelled = test
+    shown, open_board = hidden == 0, (hidden == 0).all(1)
+    correct = pieces.argmax(2) == squares
+    results = {
+        "squares": correct[shown],
+        "whole boards": correct[open_board].all(1),
+        "last moves": ((move > 0) == (moved > 0))[open_board].all(1),
+        "coordinates": ((whole[:, 0] > 0) == (black_below > 0))[labelled > 0],
+    }
+    if whole.shape[1] > 1:
+        kings = (squares == 2) | (squares == 4)
+        results["men"] = correct[shown & (squares > 0) & ~kings]
+        results["kings"] = correct[shown & kings]
+        results["empty"] = correct[shown & (squares == 0)]
+        covered = (hidden > 0) & (squares > 0)
+        results["covered pieces named or right"] = ((hide > -2) | correct)[covered]
+        results["checkers told"] = whole[:, 1] > 0
+    return ", ".join(f"{name} {part.float().mean() * 100:.2f}%" for name, part in results.items())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", help="holds pieces/ and positions.npy")
+    parser.add_argument("game", choices=["chess", "checkers"])
+    parser.add_argument("folder", help="holds pieces/, positions.npy and checkers-positions.npy")
     parser.add_argument("output", help="where to save the network, for example net.pt")
     parser.add_argument("--minutes", type=float, default=30)
     parser.add_argument("--test", help="a folder with piece sets to measure on, never to train on")
@@ -144,7 +186,7 @@ def main():
 
     cuda = torch.cuda.is_available()
     device = "cuda" if cuda else "mps" if torch.backends.mps.is_available() else "cpu"
-    network, average = Network().to(device), Network().to(device)
+    network, average = Network(options.game).to(device), Network(options.game).to(device)
     if options.start:
         own = network.state_dict()
         for name, value in torch.load(options.start, map_location=device).items():
@@ -152,10 +194,9 @@ def main():
             part = own[name][: len(value)] if value.dim() else own[name]
             part.copy_(value)
     average.load_state_dict(network.state_dict())
-    positions = np.load(Path(options.folder) / "positions.npy", mmap_mode="r")
-    test = draw_test(options.test, positions) if options.test else None
+    test = draw_test(options.game, options.test, Path(options.folder)) if options.test else None
     loader = torch.utils.data.DataLoader(
-        Drawn(options.folder, time.time_ns()),
+        Drawn(options.game, options.folder, time.time_ns()),
         batch_size=None,
         num_workers=options.workers,
         prefetch_factor=4,

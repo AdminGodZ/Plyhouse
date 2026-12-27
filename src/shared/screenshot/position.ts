@@ -1,26 +1,34 @@
 import { Chess, DEFAULT_POSITION, type Square } from 'chess.js'
 import { setupPosition } from '../game'
-import type { Side } from '../types'
+import type { GameKind, Side } from '../types'
 import { PIECES, type Reading } from './network'
 
 export interface ScreenshotPosition {
-  /** A full FEN. When `problem` is set, chess rules don't allow it and someone has to correct it. */
+  /** Missing for chess, as in a study. */
+  kind?: GameKind
+  /** A full FEN. When `problem` is set, the rules don't allow it and someone has to correct it. */
   fen: string
   problem?: string
-  /** Whether the picture shows whose move it is. Otherwise White is assumed. */
+  /** Whether the picture shows whose move it is. Otherwise it is a guess, in chess always White. */
   sideKnown: boolean
   /** The side at the bottom of the picture. */
   bottom: Side
-  /** Squares that were hard to read, the hardest first. */
-  unsure: Square[]
+  /** The same picture with the other side at the bottom. Only when `bottom` is a guess. */
+  otherWay?: ScreenshotPosition
+  /** The picture shows left and right swapped, as some checkers sites draw their board. */
+  mirrored?: true
+  /** Somebody held a checkers piece between the squares, so the position goes without it. */
+  held?: true
+  /** Squares that were hard to read. */
+  unsure: string[]
 }
 
 /** A piece's score has to beat an empty or different square's by this much to count as sure. */
-const SURE = 3
+export const SURE = 3
 /** From this score on, something on top of the board may hide what stands on a square. */
-const HIDDEN = -2
-/** With more unsure squares than this, the picture isn't a chess position Plyhouse can read. */
-const MAX_UNSURE = 16
+export const HIDDEN = -2
+/** With more unsure squares than this, the picture isn't a position that Plyhouse can read. */
+export const MAX_UNSURE = 16
 /** From these scores on, a square may belong, or does belong, to the last move. */
 const FAINTLY_MOVED = -3
 const MOVED = -0.5

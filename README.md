@@ -76,7 +76,7 @@ The info button at the top right of Home opens **About Plyhouse**, which shows y
 
 - **Play** against an engine or a friend at the same computer, with or without a clock. Engine hints stay hidden during play.
 - **Analyze a game** by opening a file or pasting it on Home. Use PGN for chess, PDN for checkers or FEN for a position. You can also set up either board by hand.
-- **Analyze a screenshot** of a chessboard, for example from a live stream. Paste it anywhere in Plyhouse, and the position opens with the engine running. [More about screenshots](#screenshots)
+- **Analyze a screenshot** of a chess or checkers board, for example from a live stream. Paste it anywhere in Plyhouse, and the position opens with the engine running. [More about screenshots](#screenshots)
 - **Explore a variation** by playing a different move or clicking a move in an engine line. Plyhouse keeps the original line alongside yours.
 - **Run an engine match** from any position. Set a time per move, choose each side's strength and swap colors between games.
 
@@ -123,9 +123,11 @@ Take a screenshot of the whole screen or just the board, then press `Ctrl` + `V`
 | macOS   | `Control` + `Shift` + `⌘` + `4`                            |
 | Linux   | Your desktop's screenshot tool, with **Copy to clipboard** |
 
-Plyhouse finds the board, reads the pieces and turns the board the way you saw it. The colored squares of the last move tell it whose turn it is. When a screenshot doesn't show that, Plyhouse assumes White and asks. It also names squares that were hard to read, for example because an emote or the streamer's camera covers them. **Correct the pieces** opens the position editor to fix them.
+Plyhouse finds the board, sees whether it shows chess or checkers, reads the pieces and turns the board the way you saw it. The colored squares of the last move tell it whose turn it is. When a screenshot doesn't show that, Plyhouse makes a guess and asks. It also names squares that were hard to read, for example because an emote or the streamer's camera covers them. **Correct the pieces** opens the position editor to fix them.
 
-It reads chess, not checkers, and needs a flat board seen straight from above. A picture can't show whether a king or rook has moved before, so castling stays allowed while both stand on their first squares. The picture never leaves your computer.
+In checkers, the darker pieces are Black, who moves first. With only a few pieces left, a picture may not show which way the men move. Plyhouse then asks which side is at the bottom. It reads American checkers: Russian, Brazilian and pool checkers look the same on 8 × 8 squares, but Plyhouse analyzes them by American rules. Larger boards, such as 10 × 10, are not supported, and Plyhouse says so.
+
+The board has to be flat and seen straight from above. A picture can't show whether a chess king or rook has moved before, so castling stays allowed while both stand on their first squares. The picture never leaves your computer.
 
 ## Analysis engines
 

@@ -193,11 +193,8 @@ export function ImportGame({
                 <kbd key={key}>{key}</kbd>
               ))}
             </span>
-            <h3>{chess ? 'Paste a game or a screenshot' : 'Paste a game or a position'}</h3>
-            <p>
-              {fileFormat}
-              {chess ? ', FEN or a picture of a board.' : ' or FEN.'} You can also drop a file here.
-            </p>
+            <h3>Paste a game or a screenshot</h3>
+            <p>{fileFormat}, FEN or a picture of a board. You can also drop a file here.</p>
             <div className="flex gap-1">
               <Button variant="outline" onClick={() => void readFile(c.chooseFile())}>
                 <FolderOpen /> Choose file

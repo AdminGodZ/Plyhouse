@@ -1,8 +1,8 @@
-"""Packs a trained network for the app: python export.py net.pt ../../src/shared/screenshot/weights.ts
+"""Packs a trained network for the app: python export.py <chess or checkers> <net.pt> <weights.ts>
 
 Weights become signed bytes with one scale for each output, and the normalisation is folded into
-them. `src/shared/screenshot/network.ts` reads them in the same order. A third argument saves one
-random board together with PyTorch's answer for it, to compare the app's arithmetic with.
+them. `src/shared/screenshot/network.ts` reads them in the same order. A fourth argument saves
+one random board together with PyTorch's answer for it, to compare the app's arithmetic with.
 """
 
 import base64
@@ -34,8 +34,9 @@ def layer(convolution, norm=None):
     packed.extend(whole.numpy().astype(np.int8).tobytes())
 
 
-network = Network()
-network.load_state_dict(torch.load(sys.argv[1], map_location="cpu"))
+game, trained, target, *probe = sys.argv[1:]
+network = Network(game)
+network.load_state_dict(torch.load(trained, map_location="cpu"))
 network.eval()
 layer(network.stem, network.stem_norm)
 for block in network.blocks:
@@ -55,13 +56,13 @@ layer(network.edge)
 floats(network.side.weight)
 floats(network.side.bias)
 text = base64.b64encode(packed).decode()
-with open(sys.argv[2], "w", encoding="utf-8") as file:
+with open(target, "w", encoding="utf-8") as file:
     file.write("/** Trained by scripts/board-reader; see its README. */\n")
     file.write(f"export const WEIGHTS =\n  '{text}'\n")
 print(len(packed), "bytes,", len(text), "as text")
 
-if len(sys.argv) > 3:
+if probe:
     board = torch.rand(1, 3, 256, 256)
     with torch.no_grad():
         answer = [board, *network((board - 0.5) * 4)]
-    np.concatenate([part.numpy().reshape(-1) for part in answer]).astype("<f4").tofile(sys.argv[3])
+    np.concatenate([part.numpy().reshape(-1) for part in answer]).astype("<f4").tofile(probe[0])

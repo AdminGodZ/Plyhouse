@@ -57,7 +57,8 @@ def load_sets(root):
 
 
 def load_labels():
-    """The coordinates 1–8 and a–h in fonts that come with the system."""
+    """Digits for coordinates and square numbers, a to h and the letters that mark a king, in fonts
+    that come with the system."""
     paths = [f"{folder}/{name}" for name in LABEL_FONTS for folder in FONT_FOLDERS]
     files = [path for path in paths if os.path.isfile(path)]
     if not files:
@@ -66,7 +67,7 @@ def load_labels():
     for file in files:
         font = ImageFont.truetype(file, 48)
         labels = {}
-        for character in "12345678abcdefgh":
+        for character in "0123456789abcdefghKDQ":
             image = Image.new("L", (56, 64), 0)
             ImageDraw.Draw(image).text((28, 48), character, font=font, fill=255, anchor="ms")
             labels[character] = np.asarray(image, np.float32) / 255

@@ -58,9 +58,17 @@ async function paste(page: Page, text: string): Promise<void> {
   }, text)
 }
 
-/** Pastes a picture of a stream, where the board fills a part of the screen. */
-async function pasteScreenshot(page: Page): Promise<void> {
-  const picture = readFileSync(resolve('tests/screenshots/stream.png')).toString('base64')
+/**
+ * Pastes a picture of a stream, where the board fills a part of the screen. `line` is how the
+ * engine's line starts, so an earlier position's analysis doesn't count.
+ */
+async function pasteScreenshot(
+  page: Page,
+  name: string,
+  pieces: [square: string, piece: RegExp][],
+  line: string
+): Promise<void> {
+  const picture = readFileSync(resolve('tests/screenshots', name)).toString('base64')
   const started = Date.now()
   await page.evaluate((base64) => {
     const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
@@ -71,18 +79,14 @@ async function pasteScreenshot(page: Page): Promise<void> {
   await page.getByText('Position from your screenshot.').waitFor({ timeout: MINUTE })
   console.log(`  read in ${((Date.now() - started) / 1000).toFixed(1)} s`)
   await page.getByText('Black to move', { exact: true }).first().waitFor()
-  for (const [square, piece] of [
-    ['g5', /white bishop/i],
-    ['c3', /white knight/i],
-    ['e7', /black queen/i]
-  ] as const)
+  for (const [square, piece] of pieces)
     assert.match(
       (await page.locator(`[data-square="${square}"]`).getAttribute('aria-label')) ?? '',
       piece
     )
   const analysis = page.getByRole('region', { name: 'Engine analysis' })
   await analysis
-    .filter({ hasText: '1… ' })
+    .filter({ hasText: line })
     .getByText(/depth (1[4-9]|[2-9]\d)/)
     .waitFor({ timeout: 2 * MINUTE })
 }
@@ -186,8 +190,30 @@ async function main(): Promise<void> {
   await page.getByRole('main', { name: 'Home' }).waitFor()
 
   console.log('Screenshot')
-  await pasteScreenshot(page)
+  await pasteScreenshot(
+    page,
+    'stream.png',
+    [
+      ['g5', /white bishop/i],
+      ['c3', /white knight/i],
+      ['e7', /black queen/i]
+    ],
+    '1… '
+  )
   await page.screenshot({ path: join(screenshots, 'screenshot.png') })
+  await page.getByRole('button', { name: 'Plyhouse home' }).click()
+  await page.getByRole('main', { name: 'Home' }).waitFor()
+  await pasteScreenshot(
+    page,
+    'checkers-stream.png',
+    [
+      ['26', /black king/],
+      ['4', /white king/],
+      ['12', /white man/]
+    ],
+    '1. '
+  )
+  await page.screenshot({ path: join(screenshots, 'checkers-screenshot.png') })
   await page.getByRole('button', { name: 'Plyhouse home' }).click()
   await page.getByRole('main', { name: 'Home' }).waitFor()
   assert.deepEqual(errors, [])
@@ -197,7 +223,7 @@ async function main(): Promise<void> {
   ;({ app, page, errors } = await open())
   for (const [game, saved] of [
     ['Chess', '2 chess studies'],
-    ['Checkers', '1 checkers study']
+    ['Checkers', '2 checkers studies']
   ]) {
     await page.getByRole('group', { name: 'Game' }).getByRole('button', { name: game }).click()
     await page.getByText(saved).waitFor({ timeout: MINUTE })
