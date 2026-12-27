@@ -154,9 +154,9 @@ function SoundSettings({ c, kind }: { c: PlyhouseController; kind: GameKind }): 
         </div>
         <p className="text-xs text-muted-foreground">
           {soundStyle === 'auto'
-            ? 'Wood for chess, lighter discs for checkers.'
+            ? 'Soft wood for chess, discs for checkers.'
             : soundStyle === 'wood'
-              ? 'A warm wooden knock for both games.'
+              ? 'Soft wooden pieces for both games.'
               : 'A lighter, crisper tap for both games.'}
         </p>
       </div>

@@ -5,6 +5,7 @@ import { BOARD_ARROW_COLORS } from '../../../../shared/game'
 import { BoardArrow } from '@/components/board/BoardArrow'
 import { MoveBadge } from '@/components/board/MoveBadge'
 import { BEST_MOVE_ARROW, chessArrowPoints } from '@/components/board/arrow-geometry'
+import { slideId } from '@/lib/board-slide'
 import { X } from 'lucide-react'
 
 export interface ChessBoardProps {
@@ -268,7 +269,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
           { transform: `translate(${(a.col - b.col) * 100}%, ${(a.row - b.row) * 100}%)` },
           { transform: 'translate(0, 0)' }
         ],
-        { duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+        { id: slideId(to), duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
       )
       const reset = (): void => {
         el.style.zIndex = ''

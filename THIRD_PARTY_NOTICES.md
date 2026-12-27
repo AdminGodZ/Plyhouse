@@ -26,6 +26,8 @@ The chess piece sets are unmodified SVG files, taken from the [lichess-org/lila]
 - RhosGFX by [RhosGFX](https://rhosgfx.itch.io/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 - Shapes by [flugsio](https://github.com/flugsio/chess_shapes), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
+The sounds of the wooden pieces come from [Chess Pieces Move (Far)](https://freesound.org/s/733932/) by JJTaynos, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). `scripts/board-sounds/make.py` cuts and softens them.
+
 The boards, the checkers pieces and the move-quality icons are drawn in Plyhouse's own code. The Book icon is Lucide's `book-open`, ISC.
 
 ## Screenshot reader

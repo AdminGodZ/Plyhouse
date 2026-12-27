@@ -104,22 +104,30 @@ async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<voi
   await popup.waitFor({ state: 'hidden' })
 }
 
-/** Counts what the app sends to the speakers. */
-async function listen(page: Page): Promise<() => Promise<number>> {
+/** What comes out of the speakers: how many milliseconds ahead each sound was started. */
+async function listen(page: Page): Promise<() => Promise<number[]>> {
   await page.evaluate(() => {
-    const start = AudioBufferSourceNode.prototype.start
-    Object.assign(window, { heard: 0 })
-    AudioBufferSourceNode.prototype.start = function (when) {
-      if (this.context.state === 'running') (window as unknown as { heard: number }).heard++
+    const { start, stop } = AudioBufferSourceNode.prototype
+    const heard = new Map<AudioBufferSourceNode, { when: number; ahead: number }>()
+    AudioBufferSourceNode.prototype.start = function (when = 0) {
+      const now = this.context.currentTime
+      if (this.context.state === 'running') heard.set(this, { when, ahead: 1000 * (when - now) })
       start.call(this, when)
     }
+    // Stopped before it began, a sound is never heard.
+    AudioBufferSourceNode.prototype.stop = function () {
+      if ((heard.get(this)?.when ?? 0) > this.context.currentTime) heard.delete(this)
+      stop.call(this)
+    }
+    Object.assign(window, { heard })
   })
   return async () => {
     await page.waitForTimeout(250)
     return page.evaluate(() => {
-      const heard = (window as unknown as { heard: number }).heard
-      Object.assign(window, { heard: 0 })
-      return heard
+      const { heard } = window as unknown as { heard: Map<unknown, { ahead: number }> }
+      const sounds = [...heard.values()].map(({ ahead }) => ahead)
+      heard.clear()
+      return sounds
     })
   }
 }
@@ -127,19 +135,67 @@ async function listen(page: Page): Promise<() => Promise<number>> {
 /** Moves on a new board, which nobody plays against, still sound. */
 async function hearAnalysis(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
+  const square = (name: string): Locator => page.locator(`[data-square="${name}"]`)
   const heard = await listen(page)
+  /** One sound, `lands` ms from now. */
+  const hears = async (lands: number): Promise<void> => {
+    const sounds = await heard()
+    assert.equal(sounds.length, 1)
+    assert.ok(Math.abs(sounds[0] - lands) < 15, `${sounds[0]} instead of ${lands} ms`)
+  }
   await button('New board').first().click()
-  await page.locator('[data-square="e2"]').click()
-  await page.locator('[data-square="e4"]').click()
-  assert.equal(await heard(), 1)
+  await square('e2').click()
+  await square('e4').click()
+  // A piece that slides is heard when it lands, a dragged one at once.
+  await hears(75)
+  await square('d7').dragTo(square('d5'))
+  await hears(0)
   await button('Previous move').click()
-  assert.equal(await heard(), 0)
+  assert.deepEqual(await heard(), [])
   await button('Next move').click()
-  assert.equal(await heard(), 1)
+  await hears(75)
+  await button('Previous move').click()
+  assert.deepEqual(await heard(), [])
+  // Taken back before the piece has landed.
+  await page.evaluate(
+    async (names) => {
+      for (const name of names) {
+        document.querySelector<HTMLElement>(`[aria-label="${name}"]`)!.click()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+    },
+    ['Next move', 'Previous move']
+  )
+  assert.deepEqual(await heard(), [])
+  await button('Next move').click()
+  await hears(75)
+  // A piece dropped while the one before still slides does not wait for it.
+  await page.evaluate(async () => {
+    const dataTransfer = new DataTransfer()
+    for (const [type, name] of [
+      ['click', 'g1'],
+      ['click', 'f3'],
+      ['dragstart', 'b8'],
+      ['dragover', 'c6'],
+      ['drop', 'c6'],
+      ['dragend', 'b8']
+    ]) {
+      const init = { bubbles: true, cancelable: true }
+      document
+        .querySelector(`[data-square="${name}"]`)!
+        .dispatchEvent(
+          type === 'click'
+            ? new MouseEvent(type, init)
+            : new DragEvent(type, { ...init, dataTransfer })
+        )
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+  })
+  assert.ok((await heard()).at(-1)! < 15)
   await button('Mute game sounds').click()
   await button('Previous move').click()
   await button('Next move').click()
-  assert.equal(await heard(), 0)
+  assert.deepEqual(await heard(), [])
 }
 
 /** A reviewed move wears its grade on the board, whichever game it is and however the board is turned. */

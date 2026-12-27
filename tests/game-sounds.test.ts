@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { boardSound, type BoardSamples } from '../src/renderer/src/lib/board-impact'
+import {
+  discSound,
+  mixLayers,
+  woodSound,
+  type BoardSound
+} from '../src/renderer/src/lib/board-impact'
 import {
   gameSoundCues,
   type SoundCue,
@@ -137,20 +142,23 @@ function readClip(name: string): Float32Array {
   return pcm
 }
 
-function loadSamples(material: string): BoardSamples {
-  const clip = (suffix: string): Float32Array => readClip(`${material}-${suffix}`)
-  return {
-    moves: [clip('1'), clip('2'), clip('3')],
-    capture: clip('capture'),
-    start: readClip('start'),
-    end: readClip('end')
-  }
-}
+const takes = (name: string, count: number): Float32Array[] =>
+  Array.from({ length: count }, (_, i) => readClip(`${name}-${i + 1}`))
+const wood = woodSound(takes('wood', 6), takes('wood-capture', 3))
+const discs = discSound(
+  takes('disc', 3),
+  readClip('disc-capture'),
+  readClip('start'),
+  readClip('end')
+)
+const peakOf = (clip: Float32Array): number =>
+  clip.reduce((max, v) => Math.max(max, Math.abs(v)), 0)
+const play = (sound: BoardSound, cues: SoundCue[], variation = 0): Float32Array =>
+  mixLayers(sound.layers(cues, variation), RATE)
 
-test('both sets have three distinct landings and a separate capture', () => {
-  const wood = loadSamples('wood'),
-    disc = loadSamples('disc')
-  const all = [...wood.moves, ...disc.moves, wood.capture, disc.capture]
+test('every take is a different landing that starts at once and fades away', () => {
+  const all = [wood, discs].flatMap(({ moves, captures }) => [...moves, ...captures])
+  assert.equal(all.length, 13)
   for (const [i, sample] of all.entries()) {
     for (const other of all.slice(i + 1)) assert.notDeepEqual(sample, other)
     const onset = sample.findIndex((v) => Math.abs(v) > 0.05)
@@ -160,31 +168,66 @@ test('both sets have three distinct landings and a separate capture', () => {
   }
 })
 
+test('the wooden pieces are soft: quieter than the discs, without a sharp click', () => {
+  const quietest = Math.min(...discs.moves.map(peakOf))
+  for (const clip of [...wood.moves, ...wood.captures]) {
+    assert.ok(peakOf(clip) < 0.75 * quietest)
+    // How much changes from one sample to the next: a click has far more of it than a soft touch.
+    const change = clip.map((v, i) => v - (clip[i - 1] ?? 0))
+    assert.ok(peakOf(change) < 0.25 * peakOf(clip), String(peakOf(change) / peakOf(clip)))
+    assert.ok(peakOf(clip.slice(RATE * 0.1)) < 0.01 * peakOf(clip), 'It rings on.')
+  }
+  // Every move is equally loud. A capture is 2 dB louder.
+  const level = (clip: Float32Array): number =>
+    10 * Math.log10(clip.reduce((sum, v) => sum + v * v, 0))
+  for (const clip of wood.moves) assert.ok(Math.abs(level(clip) - 8.8) < 0.3, `${level(clip)} dB`)
+  for (const clip of wood.captures)
+    assert.ok(Math.abs(level(clip) - 10.8) < 0.3, `${level(clip)} dB`)
+})
+
+test('wooden pieces touch the board once for each piece that lands', () => {
+  const touches = (cues: SoundCue[]): [string, number][] =>
+    wood.layers(cues, 5).map(({ clip, at }) => [wood.captures.includes(clip) ? 'firm' : 'soft', at])
+  assert.deepEqual(touches(['move']), [['soft', 0]])
+  for (const cues of [['capture'], ['en-passant'], ['move', 'check'], ['capture', 'check']])
+    assert.deepEqual(touches(cues as SoundCue[]), [['firm', 0]])
+  for (const cues of [['castle'], ['castle', 'check']])
+    assert.deepEqual(touches(cues as SoundCue[]), [
+      ['soft', 0],
+      ['soft', 140]
+    ])
+  assert.deepEqual(touches(['capture', 'promote', 'check']), [
+    ['firm', 0],
+    ['soft', 150]
+  ])
+  assert.deepEqual(touches(['move', 'end']), [
+    ['soft', 0],
+    ['firm', 260],
+    ['soft', 470]
+  ])
+})
+
 test('special moves vary consecutive landings and long jumps stay separated', () => {
-  // At 1 kHz a sample is a millisecond. Give each take a different polarity or
-  // amplitude so we can recognize it after the mixer applies its gain.
-  const samples: BoardSamples = {
-    moves: [Float32Array.of(1), Float32Array.of(-1), Float32Array.of(0.1)],
-    capture: Float32Array.of(1),
-    start: Float32Array.of(1),
-    end: Float32Array.of(1)
-  }
-  const moves: SoundCue[][] = [['move', 'check'], ['move', 'promote'], ['en-passant']]
-  for (const cues of moves) {
-    for (const variation of [0, 1, 2]) {
-      const hits = boardSound(samples, cues, variation, 1000).filter(Boolean)
-      const take = (x: number): number => (x < 0 ? 1 : x < 0.2 ? 2 : 0)
-      assert.equal(hits.length, 2)
-      assert.notEqual(take(hits[0]), take(hits[1]))
+  const moves: SoundCue[][] = [
+    ['move', 'check'],
+    ['move', 'promote'],
+    ['en-passant'],
+    ['castle'],
+    ['start'],
+    ['capture', 'jump']
+  ]
+  for (const sound of [wood, discs])
+    for (const cues of moves)
+      for (const [variation] of sound.moves.entries()) {
+        const clips = sound.layers(cues, variation).map(({ clip }) => clip)
+        assert.equal(new Set(clips).size, clips.length)
+      }
+  for (const sound of [wood, discs])
+    for (const count of [1, 2, 3, 8, 11]) {
+      const hits = sound.layers(['capture', ...Array<SoundCue>(count).fill('jump')], 0)
+      assert.equal(hits.length, 1 + Math.min(count, 3))
+      for (let i = 1; i < hits.length; i++) assert.ok(hits[i].at - hits[i - 1].at >= 70)
     }
-  }
-  for (const count of [1, 2, 3, 8, 11]) {
-    const cues: SoundCue[] = ['capture', ...Array<SoundCue>(count).fill('jump')]
-    const mix = boardSound(samples, cues, 0, 1000)
-    const hits = Array.from(mix.keys()).filter((i) => mix[i] !== 0)
-    assert.equal(hits.length, 1 + Math.min(count, 3))
-    for (let i = 1; i < hits.length; i++) assert.ok(hits[i] - hits[i - 1] >= 70)
-  }
 })
 
 test('layered moves retain the initial impact and stay below clipping', () => {
@@ -203,18 +246,16 @@ test('layered moves retain the initial impact and stay below clipping', () => {
     ['capture', ...Array<SoundCue>(11).fill('jump'), 'promote', 'end'],
     ['end']
   ]
-  for (const material of ['wood', 'disc']) {
-    const samples = loadSamples(material)
-    for (const variation of [0, 1, 2]) {
-      assert.equal(boardSound(samples, ['move'], variation, RATE), samples.moves[variation])
+  for (const sound of [wood, discs])
+    for (const [variation, take] of sound.moves.entries()) {
+      assert.deepEqual(play(sound, ['move'], variation), take)
       for (const cue of cues) {
-        const sound = boardSound(samples, cue, variation, RATE)
-        const peak = sound.reduce((max, value) => Math.max(max, Math.abs(value)), 0)
+        const mix = play(sound, cue, variation)
+        const peak = peakOf(mix)
         assert.ok(peak > 0.1 && peak < 0.68, String(peak))
-        assert.ok(sound.length < RATE)
-        assert.equal(Math.abs(sound[0]), 0)
-        assert.equal(Math.abs(sound.at(-1)!), 0)
+        assert.ok(mix.length < 1.2 * RATE)
+        assert.equal(Math.abs(mix[0]), 0)
+        assert.equal(Math.abs(mix.at(-1)!), 0)
       }
     }
-  }
 })
