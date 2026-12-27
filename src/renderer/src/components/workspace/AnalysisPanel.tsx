@@ -17,7 +17,7 @@ import { capitalize } from '@/lib/utils'
 import { mainline, pathTo } from '../../../../shared/game'
 import { engineIdFor, gameKind, numberedMove, rulesFor } from '../../../../shared/games'
 import type { Classification, EngineProfile, MoveReview, Side } from '../../../../shared/types'
-import { QualityMark } from './MoveQuality'
+import { IconSpot, QualityMark } from './MoveQuality'
 import { EngineSection, MoveCard, MoveHistory } from './Panels'
 
 const TABS = [
@@ -231,7 +231,7 @@ function ReviewedMove({
         {move ? (
           <QualityMark quality={move.classification} badge />
         ) : (
-          <span className="ph-glyph ph-badge">{parent ? <GitBranch /> : <Flag />}</span>
+          <IconSpot shape={parent ? GitBranch : Flag} />
         )}
         <div className="min-w-0 flex-1">
           <h3>
