@@ -43,7 +43,9 @@ const FIRST_UPDATE_CHECK_MS = 5000
 const UPDATE_CHECK_MS = 12 * 60 * 60 * 1000
 const updates = new Updates({
   current: app.getVersion(),
-  installer: updateInstaller(packageKind()),
+  installer: updateInstaller(packageKind(), (percent) =>
+    mainWindow?.webContents.send('plyhouse:update-progress', percent)
+  ),
   latest: latestVersion,
   announce: (notice) => mainWindow?.webContents.send('plyhouse:update-notice', notice)
 })

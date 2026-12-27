@@ -35,7 +35,11 @@ export function packageKind(): PackageKind | null {
  * Windows and the AppImage can replace themselves. macOS only lets apps with a paid certificate do
  * that, and a Debian package needs the administrator's password.
  */
-export function updateInstaller(kind: PackageKind | null): UpdateInstaller | null {
+export function updateInstaller(
+  kind: PackageKind | null,
+  /** About once a second during the download, in percent. */
+  onProgress: (percent: number) => void
+): UpdateInstaller | null {
   if (kind !== 'windows' && kind !== 'appimage') return null
   if (kind === 'appimage') {
     try {
@@ -52,6 +56,7 @@ export function updateInstaller(kind: PackageKind | null): UpdateInstaller | nul
         updater = kind === 'windows' ? new NsisUpdater() : new AppImageUpdater()
         // The library would send GitHub a random number that stays the same for this computer.
         updater.requestHeaders = { 'x-user-staging-id': '' }
+        updater.on('download-progress', ({ percent }) => onProgress(percent))
       }
       const result = await updater.checkForUpdates()
       if (!result?.isUpdateAvailable || !result.downloadPromise) return null
