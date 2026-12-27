@@ -21,9 +21,8 @@ const ABOUT: Record<string, string> = {
 }
 /** Set elsewhere: the number of lines in the analysis settings, the strength when a game starts. */
 const SET_ELSEWHERE = ['MultiPV', 'UCI_LimitStrength', 'UCI_Elo', 'Skill Level']
-/** Megabytes, with the default of every bundled engine. One that takes more than 1 GB gets bigger steps. */
+/** Megabytes, with the default of every bundled engine. Plyhouse gives no engine more than 1 GB. */
 const MEMORY = [16, 32, 64, 256, 1024]
-const MORE_MEMORY = [16, 128, 1024, 4096, 16384]
 /** How long typing and quick clicks may go on before the engine restarts with the new options. */
 const SAVE_MS = 400
 
@@ -39,8 +38,7 @@ const memoryLabel = (megabytes: number): string =>
   megabytes < 1024 ? `${megabytes} MB` : `${megabytes / 1024} GB`
 
 function memorySizes(option: EngineOption, value: number): number[] {
-  const max = option.max ?? 1024
-  const sizes = (max > 1024 ? MORE_MEMORY : MEMORY).filter((size) => size <= max)
+  const sizes = MEMORY.filter((size) => size <= (option.max ?? 1024))
   return [...new Set([...sizes, value])].sort((a, b) => a - b)
 }
 
@@ -203,9 +201,13 @@ export function EngineSettings({
             />
             <span className="min-w-0 flex-1">
               <b>{engine.name}</b>
-              <small title={ABOUT[engine.id] ? undefined : engine.path}>
-                {engine.unavailable ?? ABOUT[engine.id] ?? engine.path}
-              </small>
+              {engine.unavailable || ABOUT[engine.id] ? (
+                <small>{engine.unavailable ?? ABOUT[engine.id]}</small>
+              ) : (
+                <small className="whitespace-nowrap" title={engine.path}>
+                  {engine.path}
+                </small>
+              )}
             </span>
             {!engine.bundled && (
               <Button
