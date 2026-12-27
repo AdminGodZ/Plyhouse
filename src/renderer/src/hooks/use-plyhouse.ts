@@ -795,6 +795,12 @@ export function usePlyhouse(): PlyhouseController {
     [api, transition, replaceGame]
   )
 
+  const readStudy = useCallback(
+    (id: string) =>
+      api ? api.loadGame(id) : Promise.reject(new Error('Studies need the desktop app.')),
+    [api]
+  )
+
   const deleteStudy = useCallback(
     async (id: string) => {
       if (!api) return
@@ -1310,6 +1316,7 @@ export function usePlyhouse(): PlyhouseController {
     newStudy,
     setStartPosition,
     loadStudy,
+    readStudy,
     deleteStudy,
     renameStudy,
     importText,

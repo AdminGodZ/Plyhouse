@@ -48,6 +48,8 @@ interface HomePageProps {
 }
 
 const STEP_MS = 1400
+/** How many recent studies fit here. The library has the others. */
+const RECENT = 3
 const noop = (): void => {}
 
 function CheckersIcon({ className }: { className?: string }): React.JSX.Element {
@@ -92,16 +94,61 @@ function StaticBoard({ game, nodeId }: { game: GameDocument; nodeId?: string }):
   )
 }
 
+const newestOf = (library: LibraryEntry[], kind: GameKind): LibraryEntry | undefined =>
+  library.find((entry) => (entry.kind ?? 'chess') === kind)
+
+/**
+ * The study each game shows here. The one that is open is at hand, and the other game's is read
+ * ahead, so that switching between the games shows both with all their parts.
+ */
+function useLatestStudies(
+  c: PlyhouseController
+): Record<GameKind, { entry?: LibraryEntry; game?: GameDocument; reading: boolean }> {
+  const { game: open, library, readStudy } = c
+  const [read, setRead] = React.useState<Record<string, GameDocument | null>>({})
+  const latest = (kind: GameKind): LibraryEntry | undefined =>
+    (gameKind(open) === kind && library.find((entry) => entry.id === open.id)) ||
+    newestOf(library, kind)
+  const entries = { chess: latest('chess'), checkers: latest('checkers') }
+  const closed = Object.values(entries).find(
+    (entry) => entry && entry.id !== open.id && read[entry.id] === undefined
+  )?.id
+  React.useEffect(() => {
+    if (!closed) return
+    let stale = false
+    const keep = (game: GameDocument | null): void => {
+      if (!stale) setRead((known) => ({ ...known, [closed]: game }))
+    }
+    readStudy(closed).then(keep, () => keep(null))
+    return () => {
+      stale = true
+    }
+  }, [closed, readStudy])
+  const study = (
+    entry?: LibraryEntry
+  ): { entry?: LibraryEntry; game?: GameDocument; reading: boolean } => {
+    const game = entry && (entry.id === open.id ? open : read[entry.id])
+    return { entry, game: game ?? undefined, reading: !!entry && game === undefined }
+  }
+  return { chess: study(entries.chess), checkers: study(entries.checkers) }
+}
+
 /** The preview is one target, not another 64 tab stops. Open the displayed position. */
 function GamePreview({
   kind,
-  featured: game,
+  game,
   latest,
+  reading,
+  replayRoom,
   c
 }: {
   kind: GameKind
-  featured?: GameDocument
+  game?: GameDocument
   latest?: LibraryEntry
+  /** The study is on its way, so its pieces are not shown yet. */
+  reading: boolean
+  /** Keeps the place of the replay for a game without moves, so that nothing moves between games. */
+  replayRoom: boolean
   c: PlyhouseController
 }): React.JSX.Element {
   const rules = GAMES[kind]
@@ -131,12 +178,15 @@ function GamePreview({
   }, [playing, ply, moves.length])
 
   const open = (): void => {
-    if (game) {
-      void c.loadStudy(game.id)
-      c.navigate(node?.id ?? game.rootId)
-    } else if (latest) void c.loadStudy(latest.id)
+    if (game)
+      void c.loadStudy(game.id).then(() => {
+        c.navigate(node?.id ?? game.rootId)
+      })
+    else if (latest) void c.loadStudy(latest.id)
     else void c.newStudy(undefined, kind)
   }
+  const start = React.useMemo(() => rules.createGame(), [rules])
+  const shown = game ?? (latest ? undefined : start)
   const title = game?.title ?? latest?.title ?? rules.name
   const action = latest ? 'Open study' : 'New board'
   return (
@@ -160,10 +210,10 @@ function GamePreview({
       </div>
       <div className="ph-preview-board">
         <div inert aria-hidden="true">
-          {game ? (
-            <StaticBoard game={game} nodeId={node?.id} />
+          {shown ? (
+            <StaticBoard game={shown} nodeId={node?.id} />
           ) : (
-            <BoardThumbnail kind={kind} fen={latest?.fen ?? rules.startFen} />
+            <BoardThumbnail kind={kind} fen={reading ? undefined : latest?.fen} />
           )}
         </div>
         <button
@@ -174,7 +224,7 @@ function GamePreview({
         />
       </div>
       {game && moves.length > 0 ? (
-        <div className="flex items-center gap-1" role="group" aria-label="Replay moves">
+        <div className="ph-replay" role="group" aria-label="Replay moves">
           <Button
             size="icon"
             variant="ghost"
@@ -218,6 +268,8 @@ function GamePreview({
             {node ? numberedMove(game, node.id) : 'Start'}
           </span>
         </div>
+      ) : replayRoom ? (
+        <div className="ph-replay" />
       ) : null}
     </section>
   )
@@ -254,9 +306,10 @@ export default function HomePage({
     () => library.filter((entry) => (entry.kind ?? 'chess') === kind),
     [kind, library]
   )
-  const featured =
-    gameKind(c.game) === kind ? studies.find((entry) => entry.id === c.game.id) : undefined
-  const latest = featured ?? studies[0]
+  const latest = useLatestStudies(c)
+  const { entry, game, reading } = latest[kind]
+  // Both games get the room that the longer list needs, so that nothing moves between them.
+  const rows = Math.min(RECENT, Math.max(studies.length, library.length - studies.length))
   const engines = c.engines.filter((engine) => enginePlays(engine, kind) && !engine.unavailable)
   const engine = engines.find((e) => e.id === engineIdFor(kind, c.preferences)) ?? engines[0]
 
@@ -319,11 +372,13 @@ export default function HomePage({
       <main className="ph-home" aria-label="Home">
         <div className="ph-home-layout">
           <GamePreview
-            key={latest?.id ?? kind}
+            key={`${entry?.id ?? kind} ${!!game}`}
             kind={kind}
             c={c}
-            latest={latest}
-            featured={featured ? c.game : undefined}
+            latest={entry}
+            game={game}
+            reading={reading}
+            replayRoom={Object.values(latest).some(({ entry }) => !!entry?.moves)}
           />
           <div className="ph-start">
             <section aria-labelledby="play-heading">
@@ -392,8 +447,12 @@ export default function HomePage({
                 )}
               </div>
             </section>
-            <section aria-labelledby="recent-heading">
-              <div className="flex items-center justify-between gap-2">
+            <section
+              className="ph-recent-section"
+              aria-labelledby="recent-heading"
+              style={{ '--rows': rows } as React.CSSProperties}
+            >
+              <div className="flex min-h-7 items-center justify-between gap-2">
                 <h2 id="recent-heading">Recent studies</h2>
                 {studies.length > 0 && (
                   <Button
@@ -408,13 +467,13 @@ export default function HomePage({
                 )}
               </div>
               {!studies.length ? (
-                <p className="flex items-center gap-3 text-muted-foreground">
+                <p className="flex items-start gap-3 text-muted-foreground">
                   <FolderOpen className="size-5 shrink-0" />
                   Your games and studies are saved here automatically.
                 </p>
               ) : (
                 <ul className="ph-recents">
-                  {studies.slice(0, 3).map((entry) => (
+                  {studies.slice(0, RECENT).map((entry) => (
                     <li key={entry.id}>
                       <button
                         type="button"

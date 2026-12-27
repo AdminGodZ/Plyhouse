@@ -80,6 +80,8 @@ export interface PlyhouseController {
   /** Corrects the position the open study starts from, as long as it has no moves. */
   setStartPosition(fen: string): void
   loadStudy(id: string): Promise<void>
+  /** Reads a study without opening it. */
+  readStudy(id: string): Promise<GameDocument>
   deleteStudy(id: string): Promise<void>
   renameStudy(title: string): void
   importText(text: string, onError?: (message: string) => void): Promise<boolean>

@@ -545,7 +545,25 @@ async function play(page: Page): Promise<void> {
   await click('Accept draw')
   await page.getByText('Draw', { exact: true }).waitFor()
   await click('Plyhouse home')
+  // Switching between the games moves nothing, though one has more studies and only it has moves.
+  const places = (): Promise<string[]> =>
+    page.evaluate(() =>
+      [
+        '.ph-preview-board',
+        '#play-heading',
+        '.ph-opponent',
+        '#study-heading',
+        '#recent-heading'
+      ].map((part) => {
+        const box = document.querySelector(part)!.getBoundingClientRect()
+        return `${part} ${Math.round(box.x)} ${Math.round(box.y)}`
+      })
+    )
+  const checkersPlaces = await places()
   await click('Chess')
+  // The chess study is not the open one, but it can be replayed as well.
+  await page.getByRole('group', { name: 'Replay moves' }).waitFor()
+  assert.deepEqual(await places(), checkersPlaces)
   await click(/^Play a friend/)
   await click('Custom')
   await dialog.getByRole('spinbutton', { name: 'Minutes for each side' }).fill('25')

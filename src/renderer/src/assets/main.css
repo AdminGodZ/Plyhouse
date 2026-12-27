@@ -623,6 +623,12 @@
 .ph-preview-board button {
   z-index: 5;
 }
+.ph-replay {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+}
 .ph-start {
   display: flex;
   flex-direction: column;
@@ -738,9 +744,16 @@
 .ph-study-actions > button > span + svg:last-child {
   margin-left: 0;
 }
+.ph-recent-section {
+  --list-height: min(calc(var(--rows) * 54px), clamp(54px, calc(100dvh - 662px), 162px));
+}
+/* The empty message, or a list that is shorter than the other game's. */
+.ph-recent-section > :last-child {
+  min-height: var(--list-height);
+}
 .ph-recents {
   margin: 0 -8px;
-  max-height: clamp(54px, calc(100dvh - 662px), 162px);
+  max-height: var(--list-height);
   overflow: auto;
   scroll-snap-type: y proximity;
 }
