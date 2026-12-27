@@ -257,6 +257,18 @@ test('your own checkers engine says its name, its options and how it scores', { 
   })
 )
 
+test(
+  'a program that is no checkers engine is refused',
+  { skip: skip || process.platform === 'win32' },
+  () =>
+    withEngine(async (manager, profile) => {
+      await assert.rejects(
+        manager.inspect({ ...profile, path: '/bin/ls' }),
+        /ls is neither an engine for CheckerBoard nor a Regicide/
+      )
+    })
+)
+
 test('your own checkers engine analyzes and plays', { skip }, () =>
   withEngine(async (manager) => {
     const updates: EngineLine[] = []

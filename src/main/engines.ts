@@ -1,5 +1,5 @@
 import { existsSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { UciEngine } from './uci'
 import { CheckerBoardEngine } from './checkerboard'
 import { checkEngineFile } from './engine-file'
@@ -52,6 +52,8 @@ type Engine = UciEngine | RegicideEngine | CheckerBoardEngine
 const IDLE_MS = 15_000
 /** An engine whose opponent is another one waits longer: that one may think for a while. */
 const PARKED_MS = 60_000
+/** How long a program may take to say that it is a Regicide. Any program can be chosen. */
+const OWN_START_MS = 15_000
 
 interface EngineChannel {
   engine: Engine
@@ -143,7 +145,15 @@ export class EngineManager {
     if (profile.games?.includes('checkers')) {
       const engine = this.checkers({ ...profile, options: {} })
       try {
-        const { name, options, ...found } = await engine.inspect()
+        const { name, options, ...found } = await (profile.bundled ||
+        engine instanceof CheckerBoardEngine
+          ? engine.inspect()
+          : engine.inspect(OWN_START_MS).catch((error) => {
+              throw new Error(
+                `${basename(profile.path!)} is neither an engine for CheckerBoard nor a Regicide.`,
+                { cause: error }
+              )
+            }))
         return {
           ...profile,
           ...found,
