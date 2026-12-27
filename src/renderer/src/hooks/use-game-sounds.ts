@@ -4,6 +4,11 @@ import { gameSoundCues, type SoundCue, type SoundPosition } from '@/lib/game-sou
 import { boardSound, type BoardSamples } from '@/lib/board-impact'
 import type { GameKind, Preferences } from '../../../shared/types'
 
+/** An open sound device keeps the computer from going to sleep, even when nothing plays. */
+const REST_MS = 30_000
+/** Wireless headphones can take a moment to wake up. A sound later than this would only confuse. */
+const LATEST_MS = 500
+
 type PlaySound = (cues: SoundCue[]) => void
 type Material = 'wood' | 'disc'
 const files = import.meta.glob<string>('../assets/sounds/*.wav', {
@@ -98,12 +103,16 @@ export function useBoardAudio(
     outputRef.current = output
     let play: PlaySound | undefined
     let pending: { cues: SoundCue[]; requested: number } | null = null
+    let rest: ReturnType<typeof setTimeout> | undefined
     const resume = (): void => {
+      clearTimeout(rest)
+      rest = setTimeout(() => void context.suspend().catch(() => {}), REST_MS)
       if (context.state === 'suspended') void context.resume().catch(() => {})
     }
+    resume()
     const flush = (): void => {
       if (!play || context.state !== 'running' || !pending) return
-      if (performance.now() - pending.requested < 200) play(pending.cues)
+      if (performance.now() - pending.requested < LATEST_MS) play(pending.cues)
       pending = null
     }
     context.onstatechange = flush
@@ -128,6 +137,7 @@ export function useBoardAudio(
       playerRef.current = null
       outputRef.current = null
       context.onstatechange = null
+      clearTimeout(rest)
       window.removeEventListener('pointerdown', resume, true)
       window.removeEventListener('keydown', resume, true)
       void context.close().catch(() => {})
@@ -145,19 +155,31 @@ export function useBoardAudio(
   return useCallback((cues: SoundCue[]) => playerRef.current?.(cues), [])
 }
 
+/** Holding an arrow key steps through the moves faster than this. They would only rattle. */
+const FAST_STEP_MS = 125
+
 export function useGameSounds(c: PlyhouseController): void {
   const { game, mode } = c
   const status =
-    !c.ready || c.page !== 'workspace' || mode === 'analyze'
-      ? 'idle'
-      : mode === 'match'
-        ? c.match.status
-        : c.play.status
+    !c.ready || c.page !== 'workspace'
+      ? 'away'
+      : mode === 'analyze'
+        ? 'idle'
+        : mode === 'match'
+          ? c.match.status
+          : c.play.status
   const previousRef = useRef<SoundPosition | null>(null)
-  const play = useBoardAudio(game.kind ?? 'chess', c.preferences, status !== 'idle')
+  const steppedRef = useRef(0)
+  const play = useBoardAudio(game.kind ?? 'chess', c.preferences, status !== 'away')
   useEffect(() => {
     const before = previousRef.current
     previousRef.current = { game, status }
+    if (before?.game.currentId !== game.currentId) {
+      const last = steppedRef.current
+      steppedRef.current = performance.now()
+      const played = !before?.game.nodes[game.currentId]
+      if (!played && steppedRef.current - last < FAST_STEP_MS) return
+    }
     if (!c.preferences.gameSounds) return
     const cues = gameSoundCues(before, previousRef.current)
     if (cues.length) play(cues)
