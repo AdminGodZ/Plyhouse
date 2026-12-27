@@ -98,7 +98,7 @@ export function importCheckers(text: string): GameDocument {
       uci: node.move,
       comment: node.comment,
       nags: [...node.nags],
-      arrows: []
+      arrows: node.arrows
     }
   const headers: Record<string, string> = {
     White: 'White',
@@ -132,7 +132,8 @@ export function exportCheckers(game: GameDocument): string {
       fen: node.fen,
       move: node.uci,
       comment: node.comment,
-      nags: [...node.nags]
+      nags: [...node.nags],
+      arrows: node.arrows
     }
   return exportPdn({
     headers: { ...game.headers },

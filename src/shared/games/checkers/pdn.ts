@@ -1,12 +1,14 @@
 /**
  * Checkers games as a tree of positions, with PDN import and export. The tree has the shape of
  * the chess GameDocument in src/shared/game.ts (nodes keyed by id, first child = main line,
- * later children = variations), with the move in Regicide's text instead of SAN/UCI and no arrows.
+ * later children = variations), with the move in Regicide's text instead of SAN/UCI.
  *
  * PDN results are written the English-checkers way, from Black's side first: `2-0` Black won,
  * `0-2` White won, `1-1` drawn, `*` unknown. Import also reads `1-0`, `0-1` and `1/2-1/2` (which
  * Regicide's match runner writes) and stores them in the first form.
  */
+import { CHECKERS_SQUARES, readDrawings, writeDrawings } from '../../drawings'
+import type { Arrow } from '../../types'
 import { START_FEN, parseFen, toFen, type CheckersPosition } from './board'
 import { applyMove, findMove, type CheckersMove } from './moves'
 
@@ -20,6 +22,7 @@ export interface CheckersGameNode {
   move: string
   comment: string
   nags: number[]
+  arrows: Arrow[]
 }
 
 export interface CheckersGame {
@@ -62,7 +65,8 @@ export function createCheckersGame(fen = START_FEN): CheckersGame {
         fen: toFen(parseFen(fen)),
         move: '',
         comment: '',
-        nags: []
+        nags: [],
+        arrows: []
       }
     }
   }
@@ -103,7 +107,8 @@ function checkersChild(game: CheckersGame, move: CheckersMove | string): Checker
     fen: toFen(applyMove(position, legal)),
     move: legal.text,
     comment: '',
-    nags: []
+    nags: [],
+    arrows: []
   }
 }
 
@@ -153,9 +158,11 @@ export function importPdn(input: string): CheckersGame {
   /** Comments read after "(" but before the variation's first move. */
   let leading: string[] | null = null
   const annotate = (nodeId: string, token: string): void => {
-    const comment = (token.startsWith('{') ? token.slice(1, -1) : token.slice(1)).trim()
+    const comment = token.startsWith('{') ? token.slice(1, -1) : token.slice(1)
+    const { text, drawings } = readDrawings(comment, CHECKERS_SQUARES)
     const node = game.nodes[nodeId]
-    node.comment = [node.comment, comment].filter(Boolean).join(' ')
+    node.arrows.push(...drawings)
+    node.comment = [node.comment, text].filter(Boolean).join(' ')
   }
   for (const raw of tokens) {
     const token =
@@ -229,7 +236,10 @@ export function exportPdn(game: CheckersGame): string {
   const tags = Object.entries(headers)
     .map(([key, value]) => `[${key} "${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`)
     .join('\n')
-  const commentText = (node: CheckersGameNode): string => node.comment.replace(/[{}]/g, '').trim()
+  const commentText = (node: CheckersGameNode): string =>
+    [node.comment.replace(/[{}]/g, '').trim(), writeDrawings(node.arrows, CHECKERS_SQUARES)]
+      .filter(Boolean)
+      .join(' ')
   // `number` is the move number of the parent position, `black` whether Black is to move there.
   const render = (
     nodeId: string,

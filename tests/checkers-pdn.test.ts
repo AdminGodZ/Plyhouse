@@ -12,6 +12,8 @@ import {
   toFen,
   type CheckersGame
 } from '../src/shared/games/checkers'
+import { exportCheckers, importCheckers } from '../src/shared/games/checkers-document'
+import { DRAWING_COLORS } from '../src/shared/drawings'
 
 const mainline = (game: CheckersGame): string[] => {
   const moves: string[] = []
@@ -145,4 +147,18 @@ test('games are built immutably and give the history for the game outcome', () =
     kind: 'draw',
     reason: 'repetition'
   })
+})
+
+test('marked squares and arrows survive PDN export, with squares in two digits', () => {
+  const text = '{[%csl Y09,R32]} 1. 11-15 {Best [%csl G18][%cal Y0914,B2218]} 1... 22-18 *'
+  const game = importCheckers(text)
+  const root = game.nodes[game.rootId]
+  assert.deepEqual(root.arrows, [
+    { from: '9', to: '9', color: DRAWING_COLORS.yellow },
+    { from: '32', to: '32', color: DRAWING_COLORS.red }
+  ])
+  const first = game.nodes[root.children[0]]
+  assert.equal(first.comment, 'Best')
+  assert.deepEqual(first.arrows.at(-1), { from: '22', to: '18', color: DRAWING_COLORS.blue })
+  assert.ok(exportCheckers(game).endsWith(text))
 })

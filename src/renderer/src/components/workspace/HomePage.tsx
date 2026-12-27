@@ -89,15 +89,7 @@ function StaticBoard({ game, nodeId }: { game: GameDocument; nodeId?: string }):
       onMove={noop}
     />
   ) : (
-    <ChessBoard
-      fen={node.fen}
-      orientation="w"
-      lastMove={node.uci}
-      arrows={[]}
-      disabled
-      onMove={noop}
-      onArrowsChange={noop}
-    />
+    <ChessBoard fen={node.fen} orientation="w" lastMove={node.uci} disabled onMove={noop} />
   )
 }
 
