@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { Chess, DEFAULT_POSITION } from 'chess.js'
 import {
   addMove,
-  BOARD_ARROW_COLORS,
   chessAt,
   createGame,
   exportPgn,
@@ -15,6 +14,7 @@ import {
   removeNode,
   setupPosition
 } from '../src/shared/game'
+import { DRAWING_COLORS } from '../src/shared/drawings'
 import { playSearchDepth, validateGame, validateSearch } from '../src/shared/validation'
 import type { SearchRequest } from '../src/shared/types'
 
@@ -172,9 +172,9 @@ test('arrows drawn on the board keep their colour in PGN export', () => {
       [node.id]: {
         ...node,
         arrows: [
-          { from: 'e2', to: 'e4', color: BOARD_ARROW_COLORS.yellow },
-          { from: 'd2', to: 'd4', color: BOARD_ARROW_COLORS.red },
-          { from: 'g1', to: 'f3', color: BOARD_ARROW_COLORS.green }
+          { from: 'e2', to: 'e4', color: DRAWING_COLORS.yellow },
+          { from: 'd2', to: 'd4', color: DRAWING_COLORS.red },
+          { from: 'g1', to: 'f3', color: DRAWING_COLORS.green }
         ]
       }
     }
@@ -261,4 +261,18 @@ test('an engine opponent can move while analysis depth is unlimited', () => {
   assert.throws(() => validateSearch(request(0)), /Depth must be between 1 and 30/)
   assert.equal(validateSearch(request(playSearchDepth(0))).depth, 30)
   assert.equal(playSearchDepth(12), 12)
+})
+
+test('marked squares are saved next to the arrows, and older colors still count', () => {
+  const game = importPgn('1. e4 {Center [%csl Gd5,Re5][%cal Ye4d5]} *')
+  const [e4] = mainline(game)
+  assert.equal(e4.comment, 'Center')
+  assert.deepEqual(e4.arrows, [
+    { from: 'd5', to: 'd5', color: DRAWING_COLORS.green },
+    { from: 'e5', to: 'e5', color: DRAWING_COLORS.red },
+    { from: 'e4', to: 'd5', color: DRAWING_COLORS.yellow }
+  ])
+  assert.match(exportPgn(game), /\{Center \[%csl Gd5,Re5\]\[%cal Ye4d5\]\}/)
+  e4.arrows = [{ from: 'a1', to: 'a1', color: '#2563eb' }]
+  assert.match(exportPgn(game), /\{Center \[%csl Ba1\]\}/)
 })

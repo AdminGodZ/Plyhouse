@@ -17,6 +17,7 @@ export type Classification =
   | 'blunder'
   /** Checkers only: the sole legal move (captures are mandatory). Chess grades a sole move Best. */
   | 'forced'
+/** An arrow someone drew. From a square to itself, it is a mark on that square. */
 export interface Arrow {
   from: string
   to: string

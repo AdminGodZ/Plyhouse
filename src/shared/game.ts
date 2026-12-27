@@ -1,9 +1,8 @@
 import { Chess, DEFAULT_POSITION, type Color, type Square } from 'chess.js'
+import { CHESS_SQUARES, readDrawings, writeDrawings } from './drawings'
 import type { GameDocument, GameNode, LibraryEntry } from './types'
 
 const id = (): string => crypto.randomUUID()
-/** Colours the board draws arrows in: plain right-drag, Shift and Alt. */
-export const BOARD_ARROW_COLORS = { yellow: '#e3a83c', red: '#d4563a', green: '#4f9a6a' }
 /**
  * Checks a starting position beyond chess.js: it accepts a FEN whose side not to
  * move is in check (Stockfish crashes on it) and castling rights without the
@@ -199,24 +198,10 @@ export function importPgn(input: string): GameDocument {
   /** Comments read after "(" but before the variation's first move. */
   let leading: string[] | null = null
   const annotate = (node: GameNode, token: string): void => {
-    const rawComment = (token.startsWith('{') ? token.slice(1, -1) : token.slice(1)).trim()
-    const arrowColors: Record<string, string> = {
-      G: '#15803d',
-      R: '#dc2626',
-      B: '#2563eb',
-      Y: '#ca8a04'
-    }
-    const comment = rawComment
-      .replace(/\[%cal\s+([^\]]+)\]/g, (_, arrows: string) => {
-        for (const entry of arrows.split(',')) {
-          const match = entry.trim().match(/^([GRBY])([a-h][1-8])([a-h][1-8])$/)
-          if (match)
-            node.arrows.push({ from: match[2], to: match[3], color: arrowColors[match[1]] })
-        }
-        return ''
-      })
-      .trim()
-    node.comment = [node.comment, comment].filter(Boolean).join(' ')
+    const comment = token.startsWith('{') ? token.slice(1, -1) : token.slice(1)
+    const { text, drawings } = readDrawings(comment, CHESS_SQUARES)
+    node.arrows.push(...drawings)
+    node.comment = [node.comment, text].filter(Boolean).join(' ')
   }
   for (const raw of tokens) {
     const token =
@@ -286,30 +271,10 @@ export function exportPgn(game: GameDocument): string {
   const tags = Object.entries(headers)
     .map(([key, value]) => `[${key} "${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`)
     .join('\n')
-  const annotationText = (node: GameNode): string => {
-    const colors: Record<string, string> = {
-      '#15803d': 'G',
-      '#dc2626': 'R',
-      '#2563eb': 'B',
-      '#ca8a04': 'Y',
-      [BOARD_ARROW_COLORS.yellow]: 'Y',
-      [BOARD_ARROW_COLORS.red]: 'R',
-      [BOARD_ARROW_COLORS.green]: 'G',
-      green: 'G',
-      red: 'R',
-      blue: 'B',
-      yellow: 'Y'
-    }
-    const arrows = node.arrows
-      .filter((arrow) => /^[a-h][1-8]$/.test(arrow.from) && /^[a-h][1-8]$/.test(arrow.to))
-      .map(
-        (arrow) =>
-          `${colors[arrow.color || BOARD_ARROW_COLORS.yellow] || 'G'}${arrow.from}${arrow.to}`
-      )
-    return [node.comment.replace(/[{}]/g, ''), arrows.length ? `[%cal ${arrows.join(',')}]` : '']
+  const annotationText = (node: GameNode): string =>
+    [node.comment.replace(/[{}]/g, ''), writeDrawings(node.arrows, CHESS_SQUARES)]
       .filter(Boolean)
       .join(' ')
-  }
   const render = (nodeId: string, first: boolean, siblings: boolean): string => {
     const node = game.nodes[nodeId]
     const parent = game.nodes[node.parentId!]

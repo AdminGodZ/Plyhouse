@@ -2422,7 +2422,16 @@ textarea.ph-fen {
   border: 0.45rem solid rgb(16 40 58 / 0.45);
   pointer-events: none;
 }
-.ph-ck-overlay {
+.ph-square-mark {
+  position: absolute;
+  inset: 0;
+  opacity: 0.8;
+  pointer-events: none;
+}
+.ph-square-mark[data-leaving] {
+  opacity: 0.3;
+}
+.ph-board-overlay {
   position: absolute;
   inset: 0;
   width: 100%;
