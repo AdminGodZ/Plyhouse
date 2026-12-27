@@ -4,7 +4,8 @@
 // .dylib on macOS, a .so on Linux. It has the function getmove() and usually enginecommand(), see
 // "CB API reference" of CheckerBoard. This program loads one engine and passes on what Plyhouse
 // says over standard input and output. A crash of the engine then ends this program, not Plyhouse.
-// It knows no rules of the game: Plyhouse works out which move the engine made.
+// It knows no rules of the game: Plyhouse works out which move the engine made. Settings an engine
+// saves on Windows stay in this program, so that CheckerBoard and other copies don't get them.
 //
 //   checkerboard-host <engine>
 //
@@ -24,7 +25,9 @@
 // for a backslash.
 
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 // After windows.h:
@@ -49,6 +52,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifndef _WIN32
@@ -95,10 +99,24 @@ std::string escape(const char* text) {
     return escaped;
 }
 
+#ifdef _WIN32
+// The registry key that stands in for the user's settings, once there is one.
+HKEY settingsKey = nullptr;
+
+std::wstring settingsPath() { return L"Software\\Plyhouse\\Engine " + std::to_wstring(GetCurrentProcessId()); }
+#endif
+
 [[noreturn]] void leave(int code) {
     // Without waiting for the engine, which may still be thinking.
     std::fflush(output);
 #ifdef _WIN32
+    if (settingsKey) {
+        RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+        RegCloseKey(settingsKey);
+        RegDeleteTreeW(HKEY_CURRENT_USER, settingsPath().c_str());
+        // Unless another engine still has its key in there.
+        RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\Plyhouse");
+    }
     TerminateProcess(GetCurrentProcess(), UINT(code));
 #endif
     std::_Exit(code);
@@ -206,13 +224,42 @@ std::string native(const std::string& text) {
 #endif
 }
 
-void command(const std::string& line) {
-    const std::string text = native(line);
+bool ask(const std::string& text, std::string& answer) {
     std::vector<char> request(std::max<std::size_t>(text.size() + 1, 1024)), reply(TEXT);
     std::memcpy(request.data(), text.c_str(), text.size() + 1);
-    const int known = enginecommand ? enginecommand(request.data(), reply.data()) : 0;
+    const bool known = enginecommand && enginecommand(request.data(), reply.data()) != 0;
     reply.back() = 0;
-    say(std::string("reply ") + (known ? "1 " : "0 ") + escape(reply.data()));
+    answer = reply.data();
+    return known;
+}
+
+void command(const std::string& line) {
+    std::string answer;
+    const bool known = ask(native(line), answer);
+    say(std::string("reply ") + (known ? "1 " : "0 ") + escape(answer.c_str()));
+}
+
+// KingsRow, Cake and GuiNN save every setting they get in the registry, where CheckerBoard and all
+// other copies of the engine find it. So the engine first reads what the user has set there. From
+// then on this program sees an own, empty place instead, which Windows forgets by itself when the
+// user logs out. The engine gets its settings once more, to have them there too.
+void keepSettings() {
+#ifdef _WIN32
+    std::vector<std::pair<std::string, std::string>> settings;
+    for (const char* name : {"hashsize", "searchthreads", "dbpath", "dbmbytes", "max_dbpieces", "enable_wld", "mtcpath",
+                             "enable_mtc", "book", "bookfile", "allscores", "solve"}) {
+        std::string value;
+        if (ask(std::string("get ") + name, value) && !value.empty() && value != "?") settings.emplace_back(name, value);
+    }
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, settingsPath().c_str(), 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS,
+                        nullptr, &key, nullptr) != ERROR_SUCCESS)
+        return;
+    settingsKey = key;
+    if (RegOverridePredefKey(HKEY_CURRENT_USER, key) != ERROR_SUCCESS) return;
+    std::string answer;
+    for (const auto& [name, value] : settings) ask("set " + name + " " + value, answer);
+#endif
 }
 
 // What the engine says about its search. It writes while this reads, so read until it holds still.
@@ -332,12 +379,15 @@ void takeOutput() {
 
 int main(int argc, char** argv) {
     takeOutput();
-    const std::filesystem::path file = engineFile(argc, argv);
+    std::filesystem::path file = engineFile(argc, argv);
+    // Windows does not find an engine's own libraries for a path with slashes.
+    file.make_preferred();
     const std::string problem = file.is_absolute() ? load(file) : "Its path must be absolute.";
     if (!problem.empty()) {
         say("error " + escape(problem.c_str()));
         leave(1);
     }
+    keepSettings();
     say("ready");
     std::thread(readCommands).detach();
     for (;;) {

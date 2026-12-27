@@ -129,6 +129,7 @@ export function EngineSettings({
   /** The engine with the options it has, which it says once it runs, and with the latest changes. */
   const [found, setFound] = useState<EngineProfile | undefined>(() => inspectedEngine(engineId))
   const [error, setError] = useState('')
+  const [adding, setAdding] = useState(false)
   const { inspectEngine: inspect, saveEngine, clearError } = c
   // Read here, so not once more on the board.
   useEffect(() => clearError, [clearError])
@@ -189,6 +190,12 @@ export function EngineSettings({
     setError('')
     setFound(inspectedEngine(id))
     c.setPreferences(chosenEngine(kind, id))
+  }
+  // An engine with a big endgame database takes a few seconds to start.
+  const add = (): void => {
+    if (adding) return
+    setAdding(true)
+    void c.addEngine(kind).then(() => setAdding(false))
   }
   const remove = (engine: EngineProfile): void => {
     if (!window.confirm(`Remove ${engine.name}?`)) return
@@ -288,11 +295,11 @@ export function EngineSettings({
             )}
           </label>
         ))}
-        <button type="button" className="ph-engine-choice" onClick={() => void c.addEngine(kind)}>
+        <button type="button" className="ph-engine-choice" aria-disabled={adding} onClick={add}>
           <Plus />
           <span className="min-w-0 flex-1">
             <b>Add your own engine</b>
-            <small>{OWN[kind]}</small>
+            <small>{adding ? <span className="ph-shimmer">Adding…</span> : OWN[kind]}</small>
           </span>
         </button>
       </div>

@@ -11,6 +11,9 @@
  *   GuiNN     Eval: 393  Depth: 18/33 (0/7)  Move: 9-14   Time: 0.60s   Speed 2110 KN/s   Nodes: 1.26 Mn (db: 7 n) 9-14  22-17 ...
  *   Simple    best: 8-11 time 0.82, depth 11, value  378  nodes 7780778, gms 971505, ...
  *
+ * KingsRow and Cake also say things like `value>6` before they know the score of a depth. Those are
+ * left out.
+ *
  * Whether a score is good for the side to move or for one color is up to the engine. inspect()
  * finds that out with two positions and the engine's profile keeps it.
  */
@@ -45,6 +48,8 @@ const EXACT_TIME = 2
 const NO_LIMIT = 86_400
 /** How long an engine may go on after it was told to move. */
 const STOP_MS = 10_000
+/** How long the host may take to end. */
+const QUIT_MS = 2_000
 /** Scores beyond every material advantage mean that the engine sees the end of the game. */
 const WON = 1800
 
@@ -297,7 +302,9 @@ export class CheckerBoardEngine {
     this.closed = error
     for (const timer of this.active?.timers ?? []) clearTimeout(timer)
     this.active = null
-    this.child.kill('SIGKILL')
+    // The host ends at once and tidies up. If Plyhouse itself ends first, the host notices that too.
+    this.child.stdin.end('quit\n')
+    setTimeout(() => this.child.kill('SIGKILL'), QUIT_MS).unref()
     for (const notify of this.onClosed.splice(0)) notify(error)
   }
   /** Waits for an answer of the engine, or fails when the engine ends first. */
@@ -527,7 +534,6 @@ export class CheckerBoardEngine {
   }
   hardTerminate(): void {
     this.dispose()
-    this.child.kill('SIGKILL')
   }
 }
 

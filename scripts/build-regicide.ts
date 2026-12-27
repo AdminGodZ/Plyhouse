@@ -101,7 +101,7 @@ function smokeTest(binary: string): string {
 /** Lets the host run the small engine that is built with it. */
 function hostSmokeTest(binary: string, engine: string): void {
   const result = spawnSync(binary, [engine], {
-    input: `cmd name\ngo b 0 0 ${'b'.repeat(12)}${'.'.repeat(8)}${'w'.repeat(12)}\n`,
+    input: `cmd set hashsize 99\ngo b 0 0 ${'b'.repeat(12)}${'.'.repeat(8)}${'w'.repeat(12)}\n`,
     encoding: 'utf8',
     timeout: 60000
   })
@@ -110,6 +110,11 @@ function hostSmokeTest(binary: string, engine: string): void {
     throw new Error(
       `The built host did not run an engine.\n${result.stdout ?? ''}${result.stderr ?? ''}`
     )
+  // The engine saves its setting in the registry. Outside of the host nobody may see it.
+  if (platform !== 'win32') return
+  const key = ['query', 'HKCU\\Software\\PlyhouseTestEngine']
+  if (spawnSync('reg', key).status === 0)
+    throw new Error("The built host let an engine change the user's settings.")
 }
 
 const source = sourceDirectory()

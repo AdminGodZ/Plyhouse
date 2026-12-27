@@ -1,5 +1,6 @@
 // A tiny engine for CheckerBoard, to test Plyhouse's checkerboard-host. It moves the first man that
-// can step forward, knows no captures, and thinks until its time is up or it is told to move.
+// can step forward, knows no captures, and thinks until its time is up or it is told to move. On
+// Windows it saves its setting for all programs, as real engines do.
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -7,6 +8,10 @@
 #include <thread>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #define EXPORT extern "C" __declspec(dllexport)
 #else
 #define EXPORT extern "C" __attribute__((visibility("default")))
@@ -24,7 +29,12 @@ EXPORT int enginecommand(const char* command, char* reply) {
     if (text == "name") std::strcpy(reply, "Test Engine 1.0");
     else if (text == "get gametype") std::strcpy(reply, "21");
     else if (text == "get hashsize") std::snprintf(reply, 16, "%d", hash);
-    else if (text.rfind("set hashsize ", 0) == 0) std::sscanf(command, "set hashsize %d", &hash);
+    else if (text.rfind("set hashsize ", 0) == 0) {
+        std::sscanf(command, "set hashsize %d", &hash);
+#ifdef _WIN32
+        RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\PlyhouseTestEngine", L"hash", REG_DWORD, &hash, sizeof hash);
+#endif
+    }
     else {
         std::strcpy(reply, "?");
         return 0;
