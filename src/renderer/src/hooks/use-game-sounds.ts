@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { PlyhouseController } from '@/lib/controller-types'
+import { SLIDE_ID } from '@/components/chess/ChessBoard'
 import { gameSoundCues, type SoundCue, type SoundPosition } from '@/lib/game-sounds'
-import { boardSound, type BoardSamples } from '@/lib/board-impact'
+import { discSound, mixLayers, woodSound, type BoardSound } from '@/lib/board-impact'
 import type { GameKind, Preferences } from '../../../shared/types'
 
 /** An open sound device keeps the computer from going to sleep, even when nothing plays. */
 const REST_MS = 30_000
 /** Wireless headphones can take a moment to wake up. A sound later than this would only confuse. */
 const LATEST_MS = 500
+/** How long a sliding piece takes until it looks like it has arrived. It slows down at the end. */
+const LANDING_MS = 75
 
-type PlaySound = (cues: SoundCue[]) => void
+/** `delay`: how many milliseconds from now the piece lands. */
+type PlaySound = (cues: SoundCue[], delay?: number) => void
 type Material = 'wood' | 'disc'
 const files = import.meta.glob<string>('../assets/sounds/*.wav', {
   eager: true,
@@ -17,7 +21,7 @@ const files = import.meta.glob<string>('../assets/sounds/*.wav', {
   import: 'default'
 })
 
-async function loadSamples(context: AudioContext, material: Material): Promise<BoardSamples> {
+async function loadSound(context: AudioContext, material: Material): Promise<BoardSound> {
   const load = async (name: string): Promise<Float32Array> => {
     const url = files[`../assets/sounds/${name}.wav`]
     const response = await fetch(url)
@@ -25,34 +29,28 @@ async function loadSamples(context: AudioContext, material: Material): Promise<B
     const buffer = await context.decodeAudioData(await response.arrayBuffer())
     return buffer.getChannelData(0)
   }
-  const [a, b, c, capture, start, end] = await Promise.all([
-    load(`${material}-1`),
-    load(`${material}-2`),
-    load(`${material}-3`),
-    load(`${material}-capture`),
-    load('start'),
-    load('end')
-  ])
-  return { moves: [a, b, c], capture, start, end }
+  const takes = (name: string, count: number): Promise<Float32Array[]> =>
+    Promise.all(Array.from({ length: count }, (_, i) => load(`${name}-${i + 1}`)))
+  if (material === 'wood')
+    return woodSound(...(await Promise.all([takes('wood', 6), takes('wood-capture', 3)])))
+  return discSound(
+    ...(await Promise.all([takes('disc', 3), load('disc-capture'), load('start'), load('end')]))
+  )
 }
 
-function boardPlayer(
-  context: AudioContext,
-  samples: BoardSamples,
-  destination: AudioNode
-): PlaySound {
+function boardPlayer(context: AudioContext, sound: BoardSound, destination: AudioNode): PlaySound {
   const buffers = new Map<string, AudioBuffer>()
   const voices = new Set<AudioBufferSourceNode>()
   let finish = 0
-  let variation = Math.floor(Math.random() * 3)
-  return (cues) => {
+  const count = sound.moves.length
+  let variation = Math.floor(Math.random() * count)
+  return (cues, delay = 0) => {
     // Rotate actual takes instead of repeatedly pitching a single sample.
-    const varies = cues.some((cue) => cue === 'move' || cue === 'jump' || cue === 'en-passant')
-    if (varies) variation = (variation + 1 + Math.floor(Math.random() * 2)) % 3
-    const key = cues.join(',') + (varies ? variation : '')
+    variation = (variation + 1 + Math.floor(Math.random() * (count - 1))) % count
+    const key = cues.join(',') + variation
     let buffer = buffers.get(key)
     if (!buffer) {
-      const pcm = boardSound(samples, cues, variation, context.sampleRate)
+      const pcm = mixLayers(sound.layers(cues, variation), context.sampleRate)
       buffer = context.createBuffer(1, pcm.length, context.sampleRate)
       buffer.getChannelData(0).set(pcm)
       buffers.set(key, buffer)
@@ -60,7 +58,7 @@ function boardPlayer(
     const source = context.createBufferSource()
     source.buffer = buffer
     source.connect(destination)
-    const now = context.currentTime
+    const now = context.currentTime + Math.max(0, delay) / 1000
     const start = cues[0] === 'end' ? Math.max(now, finish - 0.06) : now
     finish = start + buffer.duration
     if (voices.size >= 2) {
@@ -102,7 +100,7 @@ export function useBoardAudio(
     output.connect(context.destination)
     outputRef.current = output
     let play: PlaySound | undefined
-    let pending: { cues: SoundCue[]; requested: number } | null = null
+    let pending: { cues: SoundCue[]; lands: number } | null = null
     let rest: ReturnType<typeof setTimeout> | undefined
     const resume = (): void => {
       clearTimeout(rest)
@@ -112,14 +110,15 @@ export function useBoardAudio(
     resume()
     const flush = (): void => {
       if (!play || context.state !== 'running' || !pending) return
-      if (performance.now() - pending.requested < LATEST_MS) play(pending.cues)
+      const delay = pending.lands - performance.now()
+      if (delay > -LATEST_MS) play(pending.cues, delay)
       pending = null
     }
     context.onstatechange = flush
-    void loadSamples(context, material)
-      .then((samples) => {
+    void loadSound(context, material)
+      .then((sound) => {
         if (outputRef.current !== output) return
-        play = boardPlayer(context, samples, output)
+        play = boardPlayer(context, sound, output)
         flush()
       })
       .catch((error) => {
@@ -127,9 +126,9 @@ export function useBoardAudio(
       })
     window.addEventListener('pointerdown', resume, true)
     window.addEventListener('keydown', resume, true)
-    playerRef.current = (cues) => {
+    playerRef.current = (cues, delay = 0) => {
       // Only the latest move can wait for decoding or a suspended device.
-      pending = { cues, requested: performance.now() }
+      pending = { cues, lands: performance.now() + delay }
       resume()
       flush()
     }
@@ -152,7 +151,7 @@ export function useBoardAudio(
     else output.gain.setTargetAtTime(level, output.context.currentTime, 0.008)
   }, [soundVolume, enabled, material])
 
-  return useCallback((cues: SoundCue[]) => playerRef.current?.(cues), [])
+  return useCallback<PlaySound>((cues, delay) => playerRef.current?.(cues, delay), [])
 }
 
 /** Holding an arrow key steps through the moves faster than this. They would only rattle. */
@@ -182,6 +181,9 @@ export function useGameSounds(c: PlyhouseController): void {
     }
     if (!c.preferences.gameSounds) return
     const cues = gameSoundCues(before, previousRef.current)
-    if (cues.length) play(cues)
+    if (!cues.length) return
+    // The board has already started to slide the piece, unless it was dragged there.
+    const slides = document.getAnimations().some(({ id }) => id === SLIDE_ID)
+    play(cues, slides ? LANDING_MS : 0)
   }, [game, status, play, c.preferences.gameSounds])
 }

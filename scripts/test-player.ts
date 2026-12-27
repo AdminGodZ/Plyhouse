@@ -104,21 +104,24 @@ async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<voi
   await popup.waitFor({ state: 'hidden' })
 }
 
-/** Counts what the app sends to the speakers. */
-async function listen(page: Page): Promise<() => Promise<number>> {
+/** What the app sends to the speakers: how many milliseconds ahead each sound was started. */
+async function listen(page: Page): Promise<() => Promise<number[]>> {
   await page.evaluate(() => {
     const start = AudioBufferSourceNode.prototype.start
-    Object.assign(window, { heard: 0 })
-    AudioBufferSourceNode.prototype.start = function (when) {
-      if (this.context.state === 'running') (window as unknown as { heard: number }).heard++
+    Object.assign(window, { heard: [] })
+    AudioBufferSourceNode.prototype.start = function (when = 0) {
+      if (this.context.state === 'running')
+        (window as unknown as { heard: number[] }).heard.push(
+          1000 * (when - this.context.currentTime)
+        )
       start.call(this, when)
     }
   })
   return async () => {
     await page.waitForTimeout(250)
     return page.evaluate(() => {
-      const heard = (window as unknown as { heard: number }).heard
-      Object.assign(window, { heard: 0 })
+      const heard = (window as unknown as { heard: number[] }).heard
+      Object.assign(window, { heard: [] })
       return heard
     })
   }
@@ -127,19 +130,29 @@ async function listen(page: Page): Promise<() => Promise<number>> {
 /** Moves on a new board, which nobody plays against, still sound. */
 async function hearAnalysis(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
+  const square = (name: string): Locator => page.locator(`[data-square="${name}"]`)
   const heard = await listen(page)
+  /** One sound, `lands` ms from now. */
+  const hears = async (lands: number): Promise<void> => {
+    const sounds = await heard()
+    assert.equal(sounds.length, 1)
+    assert.ok(Math.abs(sounds[0] - lands) < 15, `${sounds[0]} instead of ${lands} ms`)
+  }
   await button('New board').first().click()
-  await page.locator('[data-square="e2"]').click()
-  await page.locator('[data-square="e4"]').click()
-  assert.equal(await heard(), 1)
+  await square('e2').click()
+  await square('e4').click()
+  // A piece that slides is heard when it lands, a dragged one at once.
+  await hears(75)
+  await square('d7').dragTo(square('d5'))
+  await hears(0)
   await button('Previous move').click()
-  assert.equal(await heard(), 0)
+  assert.deepEqual(await heard(), [])
   await button('Next move').click()
-  assert.equal(await heard(), 1)
+  await hears(75)
   await button('Mute game sounds').click()
   await button('Previous move').click()
   await button('Next move').click()
-  assert.equal(await heard(), 0)
+  assert.deepEqual(await heard(), [])
 }
 
 /** A reviewed move wears its grade on the board, whichever game it is and however the board is turned. */

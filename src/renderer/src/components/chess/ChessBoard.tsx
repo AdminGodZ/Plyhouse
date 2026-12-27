@@ -35,6 +35,8 @@ type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k'
 type PieceMap = Record<string, { type: PieceType; color: Side }>
 
 const SLIDE_MS = 200
+/** Finds the slides among the animations on the page. */
+export const SLIDE_ID = 'ph-slide'
 const MAX_SLIDES = 4
 
 function squarePos(sq: string, orientation: Side): { col: number; row: number } {
@@ -268,7 +270,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
           { transform: `translate(${(a.col - b.col) * 100}%, ${(a.row - b.row) * 100}%)` },
           { transform: 'translate(0, 0)' }
         ],
-        { duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+        { id: SLIDE_ID, duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
       )
       const reset = (): void => {
         el.style.zIndex = ''
