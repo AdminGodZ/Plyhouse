@@ -18,6 +18,16 @@ export function expectedPoints(cp: number, rating: number): number {
 export function sideScore(line: EngineLine, side: Side): number {
   return line.cp * (side === 'w' ? 1 : -1)
 }
+/**
+ * What a move that costs a pawn (a man in checkers) or lets the opponent win by force loses at least
+ * when the side that played it is not ahead. In a lost game the expected points hardly move anymore,
+ * so without this every blunder there would be Excellent. Chess.com's formula has the same gap, but
+ * its reviews call such moves mistakes.
+ */
+export const MISTAKE_LOSS = 0.1
+/** A pawn, or a man in checkers, in hundredths. */
+export const COSTLY_DROP = 100
+
 export function standardClassification(loss: number, isBest: boolean): Classification {
   if (isBest) return 'best'
   if (loss < 0.02) return 'excellent'
@@ -98,11 +108,10 @@ export function classifyMove(
   const actual = expectedPoints(sideScore(after, side), rating)
   // A forced legal move cannot lose points relative to a legal alternative.
   // Search instability must not penalize a player who has no choice.
-  const loss = forced ? 0 : Math.max(0, prior - actual)
+  const lostPoints = forced ? 0 : Math.max(0, prior - actual)
   const bestMove = before.pv[0] || ''
   const worseMate = !forced && node.uci !== bestMove && worsensMateDistance(before, after, side)
-  const isBest = node.uci === bestMove || (loss === 0 && !worseMate)
-  let classification = standardClassification(loss, isBest)
+  const isBest = node.uci === bestMove || (lostPoints === 0 && !worseMate)
   const second = alternatives.find((line) => line.pv[0] !== node.uci)
   const secondPoints = second ? expectedPoints(sideScore(second, side), rating) : prior
   const priorSide = sideScore(before, side)
@@ -111,6 +120,13 @@ export function classifyMove(
   const mateAfter = after.mate !== null && afterSide > 0
   const allowsMate =
     after.mate !== null && afterSide < 0 && !(before.mate !== null && priorSide < 0)
+  const costly =
+    !forced &&
+    node.uci !== bestMove &&
+    actual < 0.5 &&
+    (allowsMate || priorSide - afterSide >= COSTLY_DROP)
+  const loss = costly ? Math.max(lostPoints, MISTAKE_LOSS) : lostPoints
+  let classification = standardClassification(loss, isBest)
   const playedLine = [node.uci, ...after.pv]
   const playedMaterial = tacticalMaterialChange(parent.fen, playedLine, side)
   const bestMaterial = tacticalMaterialChange(parent.fen, before.pv, side)

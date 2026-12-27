@@ -132,18 +132,21 @@ async function drawOnBoards(page: Page): Promise<void> {
 async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<void> {
   // It may still be opening.
   await popup.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)))
-  const animation = popup.evaluate(
-    (el) =>
-      new Promise((resolve) => {
-        el.addEventListener('animationstart', (event) => {
-          // Something inside it may begin to move at the same time.
-          if (event.target === el) resolve((event as AnimationEvent).animationName)
-        })
-        setTimeout(() => resolve('none'), 2000)
+  // Listen first, then close: both at once is a race that the key press can win.
+  const closing = await popup.evaluateHandle((el) => ({
+    animation: new Promise<string>((resolve) => {
+      el.addEventListener('animationstart', (event) => {
+        // Something inside it may begin to move at the same time.
+        if (event.target === el) resolve((event as AnimationEvent).animationName)
       })
-  )
+      setTimeout(() => resolve('none'), 2000)
+    })
+  }))
   await close()
-  assert.match(String(await animation), /^(exit|ph-fold|ph-disappear)$/)
+  assert.match(
+    await closing.evaluate(({ animation }) => animation),
+    /^(exit|ph-fold|ph-disappear)$/
+  )
   await popup.waitFor({ state: 'hidden' })
 }
 

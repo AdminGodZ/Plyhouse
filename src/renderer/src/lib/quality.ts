@@ -5,7 +5,7 @@ import type {
   GameKind,
   MoveReview
 } from '../../../shared/types'
-import { CHECKERS_LABELS } from '../../../shared/checkers-review'
+import { CHECKERS_LABELS, piecesGivenAway } from '../../../shared/checkers-review'
 import type { ReviewMateEvidence } from '../../../shared/mate-evidence'
 
 /** The grades each game's review gives, from the best to the worst. */
@@ -55,10 +55,10 @@ const pawns = (cp: number): string => `${cp < 0 ? '−' : '+'}${Math.abs(cp / 10
 const decided = (line: EngineLine): boolean => line.mate !== null || line.proof === 'database'
 
 /** What a move did to the game, in words. Empty when it changed nothing to speak of. */
-export function changeText(before: EngineLine, after: EngineLine): string {
+export function changeText(before: EngineLine, after: EngineLine, kind: GameKind): string {
   const leader = (line: EngineLine): string => (line.cp >= 0 ? 'White' : 'Black')
   const win = (line: EngineLine): string =>
-    line.mate ? `mate in ${Math.abs(line.mate)}` : 'a proven win'
+    line.mate ? `${kind === 'chess' ? 'mate' : 'a win'} in ${Math.abs(line.mate)}` : 'a proven win'
   if (after.mate === 0) return ''
   if (decided(after)) {
     const known = decided(before) && leader(before) === leader(after)
@@ -67,6 +67,22 @@ export function changeText(before: EngineLine, after: EngineLine): string {
   if (decided(before)) return `${leader(before)} had ${win(before)}.`
   const [from, to] = [pawns(before.cp), pawns(after.cp)]
   return from === to ? '' : `White went from ${from} to ${to}.`
+}
+
+const COUNTS = ['', 'a piece', 'two pieces', 'three pieces', 'four pieces', 'five pieces']
+
+/** Says so when a bad move in checkers lost pieces for nothing, which the numbers don't show. */
+export function givenAwayText(game: GameDocument, move: MoveReview): string {
+  const node = game.nodes[move.nodeId]
+  const parent = node?.parentId ? game.nodes[node.parentId] : undefined
+  if (
+    game.kind !== 'checkers' ||
+    !parent ||
+    !['inaccuracy', 'mistake', 'miss', 'blunder'].includes(move.classification)
+  )
+    return ''
+  const count = piecesGivenAway(parent.fen, [node.uci, ...move.after.pv], move.before.pv)
+  return count ? `This gives away ${COUNTS[count] ?? 'many pieces'}.` : ''
 }
 
 function mateEvidenceText(evidence: ReviewMateEvidence): string {

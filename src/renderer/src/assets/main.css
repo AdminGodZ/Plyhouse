@@ -1379,7 +1379,10 @@
   background: rgb(128 128 128 / 0.7);
 }
 .ph-graph i {
+  /* Half a dot with its ring, so that a lost or won game doesn't cut it off. */
+  --edge: 8px;
   position: absolute;
+  top: clamp(var(--edge), var(--y), 100% - var(--edge));
   width: 11px;
   height: 11px;
   margin: -5.5px;
@@ -1388,6 +1391,7 @@
   box-shadow: 0 0 0 2px #0a0a0a;
 }
 .ph-graph i[data-current='true'] {
+  --edge: 11px;
   width: 17px;
   height: 17px;
   margin: -8.5px;
