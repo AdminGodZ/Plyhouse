@@ -88,7 +88,7 @@ export interface PlyhouseController {
   loadStudy(id: string): Promise<void>
   deleteStudy(id: string): Promise<void>
   renameStudy(title: string): void
-  importText(text: string, ply?: number, onError?: (message: string) => void): Promise<boolean>
+  importText(text: string, onError?: (message: string) => void): Promise<boolean>
   /** Whether a chosen game was opened. A chosen picture comes back, for `useScreenshot` to read. */
   importFile(onError: (message: string) => void): Promise<boolean | Blob>
   exportFile(): Promise<void>

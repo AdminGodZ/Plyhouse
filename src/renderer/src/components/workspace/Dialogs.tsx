@@ -662,7 +662,7 @@ export function WorkspaceDialogs({
               </Button>
               <Button
                 disabled={!text.trim() || c.transitioning}
-                onClick={() => void c.importText(text, 0, setError).then(finishImport)}
+                onClick={() => void c.importText(text, setError).then(finishImport)}
               >
                 Import
               </Button>

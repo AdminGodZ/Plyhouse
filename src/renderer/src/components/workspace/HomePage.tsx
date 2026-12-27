@@ -6,7 +6,7 @@ import { SegmentedThumb } from '@/components/ui/segmented'
 import { segmentedProps } from '@/lib/segmented'
 import { BoardThumbnail } from './BoardThumbnail'
 import { PlyhouseMark } from './PlyhouseMark'
-import { importPgn, mainline, pathTo } from '../../../../shared/game'
+import { mainline, pathTo } from '../../../../shared/game'
 import { GAMES, engineIdFor, enginePlays, gameKind, numberedMove } from '../../../../shared/games'
 import type { GameDocument, GameKind, LibraryEntry, UpdateNotice } from '../../../../shared/types'
 import type { PlaySettings, PlyhouseController } from '@/lib/controller-types'
@@ -47,18 +47,6 @@ interface HomePageProps {
 }
 
 const STEP_MS = 1400
-const CLASSIC_PGN = `[Event "Paris Opera"]
-[Date "1858.??.??"]
-[White "Paul Morphy"]
-[Black "Duke Karl / Count Isouard"]
-[Result "1-0"]
-
-1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7
-8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7
-14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`
-let classic: GameDocument | undefined
-const classicGame = (): GameDocument =>
-  (classic ??= { ...importPgn(CLASSIC_PGN), title: 'The Opera Game' })
 const noop = (): void => {}
 
 function CheckersIcon({ className }: { className?: string }): React.JSX.Element {
@@ -106,7 +94,7 @@ function StaticBoard({ game, nodeId }: { game: GameDocument; nodeId?: string }):
 /** The preview is one target, not another 64 tab stops. Open the displayed position. */
 function GamePreview({
   kind,
-  featured,
+  featured: game,
   latest,
   c
 }: {
@@ -115,8 +103,7 @@ function GamePreview({
   latest?: LibraryEntry
   c: PlyhouseController
 }): React.JSX.Element {
-  const classic = !latest && kind === 'chess'
-  const game = classic ? classicGame() : featured
+  const rules = GAMES[kind]
   const moves = React.useMemo(() => {
     if (!game) return []
     const line = mainline(game)
@@ -124,9 +111,8 @@ function GamePreview({
       ? line
       : pathTo(game)
   }, [game])
-  // Open the Opera Game on Morphy's knight sacrifice. Saved studies keep their own cursor.
-  const [ply, setPly] = React.useState(() =>
-    classic ? 19 : moves.findIndex((move) => move.id === game?.currentId) + 1
+  const [ply, setPly] = React.useState(
+    () => moves.findIndex((move) => move.id === game?.currentId) + 1
   )
   const [playing, setPlaying] = React.useState(false)
   const node = moves[ply - 1]
@@ -144,15 +130,14 @@ function GamePreview({
   }, [playing, ply, moves.length])
 
   const open = (): void => {
-    if (classic) void c.importText(CLASSIC_PGN, ply)
-    else if (featured) {
-      void c.loadStudy(featured.id)
-      c.navigate(node?.id ?? featured.rootId)
+    if (game) {
+      void c.loadStudy(game.id)
+      c.navigate(node?.id ?? game.rootId)
     } else if (latest) void c.loadStudy(latest.id)
     else void c.newStudy(undefined, kind)
   }
-  const title = game?.title ?? latest?.title ?? 'Checkers'
-  const action = classic ? 'Analyze game' : latest ? 'Open study' : 'New board'
+  const title = game?.title ?? latest?.title ?? rules.name
+  const action = latest ? 'Open study' : 'New board'
   return (
     <section className="ph-preview" aria-label="Board preview">
       <div className="flex items-center justify-between gap-3">
@@ -161,11 +146,9 @@ function GamePreview({
             {title}
           </h2>
           <p className="truncate text-muted-foreground">
-            {classic
-              ? 'Paul Morphy vs Duke Karl & Count Isouard, 1858'
-              : latest
-                ? 'Last opened'
-                : 'Starting position · Black moves first'}
+            {latest
+              ? 'Last opened'
+              : `Starting position · ${rules.firstSide === 'w' ? 'White' : 'Black'} moves first`}
           </p>
         </div>
         <Button variant="outline" onClick={open}>
@@ -177,7 +160,7 @@ function GamePreview({
           {game ? (
             <StaticBoard game={game} nodeId={node?.id} />
           ) : (
-            <BoardThumbnail kind={kind} fen={latest?.fen ?? GAMES[kind].startFen} size={512} />
+            <BoardThumbnail kind={kind} fen={latest?.fen ?? rules.startFen} size={512} />
           )}
         </div>
         <button
