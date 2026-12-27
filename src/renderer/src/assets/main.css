@@ -71,6 +71,7 @@
   --raised: #ffffff;
   --hover: oklch(from var(--tone) 94% calc(c * 0.08) h);
   --subtle: oklch(from var(--tone) 53% calc(c * 0.1) h);
+  --shimmer: oklch(from var(--tone) 55% calc(c * 0.1) h);
   --card: var(--surface);
   --card-foreground: var(--foreground);
   --popover: var(--raised);
@@ -131,6 +132,7 @@
   --raised: oklch(from var(--tone) 17.5% calc(c * 0.08) h);
   --hover: oklch(from var(--tone) 27% calc(c * 0.13) h);
   --subtle: oklch(from var(--tone) 69% calc(c * 0.1) h);
+  --shimmer: oklch(from var(--tone) 58% calc(c * 0.1) h);
   --primary: oklch(from var(--tone) 83% calc(c * 0.7) h);
   --primary-hover: oklch(from var(--tone) 92% calc(c * 0.45) h);
   --primary-foreground: oklch(from var(--tone) 22% calc(c * 0.2) h);
@@ -846,6 +848,7 @@
   font-variant-numeric: tabular-nums;
 }
 .ph-turn {
+  --shimmer: var(--muted-foreground);
   flex: none;
   color: var(--primary-ink);
   font-size: 13px;
@@ -1254,9 +1257,6 @@
 
 /* Status & misc */
 .ph-status {
-  display: flex;
-  align-items: center;
-  gap: 9px;
   font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -1269,19 +1269,25 @@
   flex: none;
 }
 
-.ph-status::before {
-  flex: none;
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--subtle);
+/* Text that says an engine is at work: dimmed, with a band of light passing through it from left
+   to right. Without motion it stays dimmed and readable. */
+.ph-shimmer {
+  width: fit-content;
+  color: transparent;
+  font-weight: 400;
+  background: linear-gradient(
+      90deg,
+      var(--shimmer) calc(50% - 2.6em),
+      var(--foreground),
+      var(--shimmer) calc(50% + 2.6em)
+    )
+    100% 0 / 250% 100% text;
+  animation: ph-shimmer 2s linear infinite;
 }
-.ph-status[data-state='ready']::before {
-  background: #5fa84a;
-}
-.ph-status[data-state='busy']::before {
-  background: #e0b040;
+@keyframes ph-shimmer {
+  to {
+    background-position-x: 0;
+  }
 }
 .ph-error {
   padding: 8px 12px;

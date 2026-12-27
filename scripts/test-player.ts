@@ -137,6 +137,7 @@ async function checkEngines(page: Page): Promise<void> {
   await button('Match').click()
   await button('Start match').click()
   await page.getByText('White is thinking…').waitFor()
+  await page.locator('.ph-status.ph-shimmer').waitFor()
   assert.equal(await page.getByText('Stockfish 19', { exact: true }).count(), 2)
   await button('Stop match').click()
   await button('Plyhouse home').click()

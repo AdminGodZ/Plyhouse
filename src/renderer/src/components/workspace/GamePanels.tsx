@@ -40,14 +40,14 @@ const sideToMove = (c: PlyhouseController): Side =>
 const secondsText = (ms: number): string => `${ms / 1000}s`
 
 function StatusLine({
-  state,
+  busy,
   children
 }: {
-  state: 'ready' | 'busy' | 'idle'
+  busy: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <div className="ph-status" role="status" data-state={state}>
+    <div className={busy ? 'ph-status ph-shimmer' : 'ph-status'} role="status">
       {children}
     </div>
   )
@@ -149,7 +149,7 @@ export function PlayPanel({
   return (
     <section className="ph-section gap-4">
       <div className="flex flex-col gap-1.5">
-        <StatusLine state={paused ? 'idle' : thinking ? 'busy' : 'ready'}>
+        <StatusLine busy={thinking && !paused}>
           {paused
             ? 'Paused'
             : thinking
@@ -460,7 +460,7 @@ export function MatchPanel({ c }: { c: PlyhouseController }): React.JSX.Element 
           leading={m.scoreB > m.scoreA}
         />
       </div>
-      <StatusLine state={finished || m.status === 'paused' ? 'idle' : 'busy'}>{status}</StatusLine>
+      <StatusLine busy={!finished && m.status !== 'paused'}>{status}</StatusLine>
       {m.results.length ? (
         <ol className="flex flex-wrap gap-1.5" aria-label="Results by game">
           {m.results.map((r, i) => {

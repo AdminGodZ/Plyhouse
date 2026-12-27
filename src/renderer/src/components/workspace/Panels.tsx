@@ -507,8 +507,8 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
   const inPlay = c.mode === 'play' && c.play.status !== 'idle'
   const inMatch =
     c.mode === 'match' && (c.match.status === 'running' || c.match.status === 'paused')
-  const running =
-    (inPlay && c.play.status === 'running') || (inMatch && c.match.status === 'running')
+  const thinking = inMatch && c.match.status === 'running'
+  const running = thinking || (inPlay && c.play.status === 'running')
   const taken = checkers ? { pieces: [], lead: 0 } : captures(fen, side)
   // Nobody is to move once the game has ended here (a mate, or no pieces left to move).
   const over = !inPlay && !inMatch && rulesFor(c.game).outcome(c.game) !== null
@@ -548,7 +548,7 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
           </span>
         ) : null}
       </span>
-      <span className={inPlay ? 'ph-time' : 'ph-turn'}>
+      <span className={inPlay ? 'ph-time' : thinking ? 'ph-turn ph-shimmer' : 'ph-turn'}>
         {inPlay
           ? c.play.settings.minutes
             ? clockText(side === 'w' ? c.play.whiteMs : c.play.blackMs)
@@ -556,9 +556,9 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
           : turn !== side || over
             ? ''
             : inMatch
-              ? c.match.status === 'paused'
-                ? 'Paused'
-                : 'Thinking…'
+              ? thinking
+                ? 'Thinking…'
+                : 'Paused'
               : side === 'w'
                 ? 'White to move'
                 : 'Black to move'}
@@ -894,7 +894,7 @@ export function EngineSection({
           <span className="truncate font-medium text-foreground">
             {engine?.name ?? 'No engine selected'}
           </span>
-          <span>{status}</span>
+          <span className={status === 'Analyzing…' ? 'ph-shimmer' : undefined}>{status}</span>
         </div>
         <Label htmlFor="live-analysis" className="text-xs">
           Live
