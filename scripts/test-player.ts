@@ -1,9 +1,11 @@
 /** Launch the built desktop app with a disposable library and use the player controls. */
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, type Locator, type Page } from 'playwright-core'
+
+const GAME = '1. e4 e5 2. Nf3 d6 3. d4 Bg4'
 
 async function withApp(library: string, run: (page: Page) => Promise<void>): Promise<void> {
   const env = { ...process.env } as Record<string, string>
@@ -35,18 +37,17 @@ async function pastePicture(page: Page, picture: Buffer): Promise<void> {
   }, picture.toString('base64'))
 }
 
-/** Plyhouse's own window serves as the picture: the Opera Game after 10. Nxb5 on Home. */
+/** The picture is a stream, where the board fills a part of the screen. */
 async function readScreenshots(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
     page.getByRole('button', { name, exact: typeof name === 'string' })
   const pieceOn = (square: string): Promise<string | null> =>
     page.locator(`[data-square="${square}"]`).getAttribute('aria-label')
-  await page.getByText('10. Nxb5').waitFor()
-  const home = await page.screenshot()
-  await pastePicture(page, home)
+  const stream = await readFile('tests/screenshots/stream.png')
+  await pastePicture(page, stream)
   await page.getByText('Position from your screenshot.').waitFor()
   await page.getByText('Black to move', { exact: true }).first().waitFor()
-  assert.match((await pieceOn('b5')) ?? '', /white knight/i)
+  assert.match((await pieceOn('c3')) ?? '', /white knight/i)
   assert.match((await pieceOn('e7')) ?? '', /black queen/i)
   await button('White to move').click()
   await button('Black to move').waitFor()
@@ -62,14 +63,14 @@ async function readScreenshots(page: Page): Promise<void> {
   await button('Start game').click()
   await page.locator('[data-square="e2"]').click()
   await page.locator('[data-square="e4"]').click()
-  await pastePicture(page, home)
+  await pastePicture(page, stream)
   await page.getByText('Leave this game?').waitFor()
   await button('Stay').click()
   assert.match((await pieceOn('e4')) ?? '', /white pawn/i)
-  await pastePicture(page, home)
+  await pastePicture(page, stream)
   await button('Leave game').click()
   await page.getByText('Position from your screenshot.').waitFor()
-  assert.match((await pieceOn('b5')) ?? '', /white knight/i)
+  assert.match((await pieceOn('c3')) ?? '', /white knight/i)
 }
 
 async function play(page: Page): Promise<void> {
@@ -78,6 +79,12 @@ async function play(page: Page): Promise<void> {
   const click = (name: string | RegExp): Promise<void> => button(name).click()
   const current = page.locator('.ph-moves [aria-current="true"]')
   const dialog = page.getByRole('dialog')
+  // Without studies, both games show their own starting position.
+  await click('Checkers')
+  await page.getByText('Starting position · Black moves first').waitFor()
+  await click('Chess')
+  await page.getByText('Starting position · White moves first').waitFor()
+  assert.equal(await page.getByRole('group', { name: 'Replay moves' }).count(), 0)
   await click('Customize')
   assert.equal(await button('Graphite').getAttribute('aria-pressed'), 'true')
   const squareColors = (): Promise<string> =>
@@ -99,10 +106,17 @@ async function play(page: Page): Promise<void> {
   assert.equal(await volume.getAttribute('aria-valuenow'), '73')
   await click('Capture')
   await click('Done')
+  await click(/^Analyze a game/)
+  await dialog.getByRole('textbox').fill(GAME)
+  await click('Import')
+  await click('Plyhouse home')
+  await click('Next move')
+  await click('Next move')
+  await click('Next move')
   await click('Previous move')
-  await click('Analyze game')
+  await click('Open study')
   await current.waitFor()
-  assert.equal(await current.innerText(), 'b5')
+  assert.equal(await current.innerText(), 'e5')
   const bar = await page.locator('.ph-eval').boundingBox()
   const board = await page.getByRole('group', { name: 'Chess board' }).boundingBox()
   assert.ok(bar && board && board.height > 300 && Math.abs(bar.height - board.height) < 1)

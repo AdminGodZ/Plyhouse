@@ -976,7 +976,7 @@ export function usePlyhouse(): PlyhouseController {
   )
 
   const importText = useCallback(
-    async (text: string, ply = 0, onError: (message: string) => void = setError) => {
+    async (text: string, onError: (message: string) => void = setError) => {
       // Parse once, before leaving the current game. Keep the dialog open on failure.
       let imported: GameDocument
       try {
@@ -985,7 +985,6 @@ export function usePlyhouse(): PlyhouseController {
         onError(`Could not import: ${messageOf(e)}`)
         return false
       }
-      if (ply > 0) imported.currentId = mainline(imported)[ply - 1]?.id ?? imported.rootId
       await transition(async () => {
         replaceGame(imported, true)
         setPage('workspace')
@@ -1004,7 +1003,7 @@ export function usePlyhouse(): PlyhouseController {
       try {
         const file = await api.importFile()
         if (file instanceof Uint8Array) return new Blob([file])
-        return file ? await importText(file, 0, onError) : false
+        return file ? await importText(file, onError) : false
       } catch (e) {
         onError(messageOf(e))
         return false
