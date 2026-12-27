@@ -207,6 +207,8 @@ export interface Preferences {
   soundVolume: number
   pieceStyle: PieceStyleId
   boardStyle: BoardStyleId
+  /** How many seconds the computer thinks about each move against you at full strength. */
+  thinkSeconds: number
   /** What the last game was started with, for the next one. Absent before the first game. */
   newGame?: NewGame
 }

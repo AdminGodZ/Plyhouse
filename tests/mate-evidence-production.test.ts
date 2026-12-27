@@ -36,20 +36,23 @@ const alive = (pid: number): boolean => {
   }
 }
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
-function sample(): {
+function sample(bundled = false): {
   game: ReturnType<typeof createGame>
   report: ReviewReport
   profile: EngineProfile
 } {
   const game = addMove(createGame('3k4/8/1K5R/4N3/8/8/8/8 w - - 15 95'), 'Kc6')
-  const profile: EngineProfile = {
-    id: 'native-fixture',
-    name: 'Fixture',
-    bundled: false,
-    path: process.execPath,
-    reviewBackend: 'native-stockfish',
-    options: { Hash: 32, Threads: 1 }
-  }
+  const options = { Hash: 32, Threads: 1 }
+  const profile: EngineProfile = bundled
+    ? { id: 'stockfish', name: 'Stockfish 19', bundled, options }
+    : {
+        id: 'native-fixture',
+        name: 'Fixture',
+        bundled,
+        path: process.execPath,
+        reviewBackend: 'native-stockfish',
+        options
+      }
   const line = (cp: number, mate: number | null, pv: string[] = []): EngineLine => ({
     depth: 17,
     multipv: 1,
@@ -85,8 +88,11 @@ function sample(): {
   }
   return { game, profile, report }
 }
-function sidecar(): ReturnType<typeof sample> & { value: ReviewMateEvidence } {
-  const { game, report, profile } = sample(),
+/** With `file`, the evidence of a bundled engine that ran from that file. */
+function sidecar(file?: string): ReturnType<typeof sample> & { value: ReviewMateEvidence } {
+  const args = file ? [resolve(file)] : []
+  const files = [process.execPath, ...args, ...args.map((path) => path.replace(/js$/, 'wasm'))]
+  const { game, report, profile } = sample(!!file),
     frame = selectFirstEligible(game, report)!
   const root: EngineLine = {
     depth: 24,
@@ -104,7 +110,7 @@ function sidecar(): ReturnType<typeof sample> & { value: ReviewMateEvidence } {
     profile,
     {
       profileSHA256: profileHash(profile),
-      assets: [{ path: process.execPath, sha256: 'a'.repeat(64) }]
+      assets: files.map((path) => ({ path, sha256: 'a'.repeat(64) }))
     },
     {
       sourceFrame: frame,
@@ -118,7 +124,7 @@ function sidecar(): ReturnType<typeof sample> & { value: ReviewMateEvidence } {
         adverseSignals: [],
         provenance: { identity: { name: 'Stockfish 19 fixture' } },
         supervision: {
-          transport: { executable: process.execPath, args: [] },
+          transport: { executable: process.execPath, args },
           engineSpawnReceipt: { pid: 123 },
           engineCloseAcknowledged: true,
           cleanupVerified: true,
@@ -144,6 +150,21 @@ test('typed neutral sidecar binds exact primary/node/history and never changes r
   assert.equal(report.moves[0].classification, 'excellent')
   assert.equal(report.whiteAccuracy, 81.1)
   assert.equal(value.optimalityProven, false)
+})
+test('evidence from the builds without threads of Plyhouse 1.4 stays with its game', () => {
+  for (const [file, kept] of [
+    ['stockfish-19.js', true],
+    ['stockfish-19-single.js', true],
+    ['stockfish-19-lite.js', false],
+    ['stockfish-18.js', false]
+  ] as const) {
+    const { game, report, value } = sidecar('stockfish-19.js')
+    assert.equal(value.backend.kind, 'full')
+    const stored = JSON.parse(
+      JSON.stringify(value).replaceAll('stockfish-19.', file.replace('js', ''))
+    )
+    assert.equal(validateMateEvidence(stored, game, report) !== null, kept, file)
+  }
 })
 test('load validation drops corrupted/stale/oversized evidence while preserving the entire primary', () => {
   const { game, report, value } = sidecar()

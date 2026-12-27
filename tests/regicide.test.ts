@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { MAX_THREADS } from '../src/main/engine-limits'
 import { EngineManager, defaultRegicidePath } from '../src/main/engines'
 import { Storage } from '../src/main/storage'
 import {
@@ -26,7 +27,7 @@ import {
 import { validateSearch } from '../src/shared/validation'
 import type { EngineProfile, SearchRequest } from '../src/shared/types'
 
-const stockfishPath = resolve('node_modules/stockfish/bin/stockfish-19-single.js')
+const stockfishPath = resolve('node_modules/stockfish/bin/stockfish-19.js')
 const afterFirstMove = toFen(applyMove(startPosition(), '11-15'))
 // Two captures go from 27 to 4 (over 18 and 11, or over 20 and 11): `27x4` is ambiguous.
 const twoRoutes = 'W:W27,K32:B8,15,16,23,24'
@@ -123,7 +124,7 @@ test('engine options become set commands; the database folder is optional', () =
   assert.deepEqual(regicideSetup({}), ['set threads 1', 'set hash 64'])
   assert.deepEqual(
     regicideSetup({ Threads: 99, Hash: 0, 'Endgame database': '~/regicide-data/egdb' }),
-    ['set threads 16', 'set hash 1', `set egdb ${homedir()}/regicide-data/egdb`]
+    [`set threads ${MAX_THREADS}`, 'set hash 1', `set egdb ${homedir()}/regicide-data/egdb`]
   )
   assert.deepEqual(regicideSetup({ 'Endgame database': '  ' }), ['set threads 1', 'set hash 64'])
 })
@@ -340,9 +341,10 @@ test(
         'go depth 6'
       ])
       assert.ok(commands.includes(`position fen ${START_FEN} moves 11-15`))
-      // Each search ran in its own process, ended when the search did.
+      // A player at full strength keeps its process, until it is not needed.
       const pids = await fake.pids()
-      assert.equal(pids.length, 4)
+      assert.equal(pids.length, 1)
+      manager.cancel('play')
       await until(() => pids.every((pid) => !alive(pid)))
     } finally {
       await done()
@@ -420,7 +422,7 @@ test(
 )
 
 test(
-  'live analysis keeps the process and its memory from move to move; players get their own',
+  'live analysis and players at full strength keep the process and its memory; weaker ones start afresh',
   { skip: process.platform === 'win32' },
   async () => {
     const { manager, fake, done } = await setup({
@@ -438,7 +440,10 @@ test(
       assert.ok(commands.includes('set book off'), 'a book move has no evaluation behind it')
       await manager.search(checkers({ channel: 'play', ...first }), () => {})
       await manager.search(checkers({ channel: 'play', ...next }), () => {})
-      assert.equal((await fake.pids()).length, 3)
+      assert.equal((await fake.pids()).length, 2)
+      await manager.search(checkers({ channel: 'play', elo: 1500, ...first }), () => {})
+      await manager.search(checkers({ channel: 'play', elo: 1500, ...next }), () => {})
+      assert.equal((await fake.pids()).length, 4)
     } finally {
       await done()
     }

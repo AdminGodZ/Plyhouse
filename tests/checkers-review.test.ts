@@ -259,7 +259,7 @@ test(
     await storage.initialize()
     const manager = new EngineManager(
       storage,
-      resolve('node_modules/stockfish/bin/stockfish-19-single.js'),
+      resolve('node_modules/stockfish/bin/stockfish-19.js'),
       undefined,
       realBinary
     )

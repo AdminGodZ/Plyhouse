@@ -52,10 +52,7 @@ export async function benchmarkEngineProvenance(profile: EngineProfile): Promise
 }> {
   const artifacts = profile.bundled
     ? (await readdir(resolve('node_modules/stockfish/bin')))
-        .filter(
-          (file) =>
-            file.startsWith('stockfish-19-single.') || file.startsWith('stockfish-19-single-')
-        )
+        .filter((file) => file.startsWith('stockfish-19.'))
         .sort()
         .map((file) => resolve('node_modules/stockfish/bin', file))
     : [await realpath(profile.path!)]

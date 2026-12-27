@@ -176,7 +176,7 @@ test('actual EngineManager final pass cannot feed labels back into in-memory pri
       }
     }
   )
-  const manager = new EngineManager(storage, '/not-executed/stockfish-19-single.js', {
+  const manager = new EngineManager(storage, '/not-executed/stockfish-19.js', {
     utilityPath: '/not-executed/utility.js'
   })
   const emitted: MoveReview[] = []

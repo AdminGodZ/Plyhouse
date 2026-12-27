@@ -1721,7 +1721,7 @@
 .ph-option > :last-child:not(:first-child) {
   flex: none;
 }
-.ph-segmented.ph-memory > button {
+.ph-segmented.ph-sizes > button {
   padding-inline: 10px;
   font-variant-numeric: tabular-nums;
 }

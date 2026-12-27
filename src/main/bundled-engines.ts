@@ -2,9 +2,10 @@ import { statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { EngineOption, EngineProfile } from '../shared/types'
 
+/** The builds with threads. With one thread they search exactly like the builds without. */
 export const bundledEngines = [
-  { id: 'stockfish', name: 'Stockfish 19', file: 'stockfish-19-single.js', hash: 32 },
-  { id: 'stockfish-lite', name: 'Stockfish 19 Lite', file: 'stockfish-19-lite-single.js', hash: 16 }
+  { id: 'stockfish', name: 'Stockfish 19', file: 'stockfish-19.js', hash: 32 },
+  { id: 'stockfish-lite', name: 'Stockfish 19 Lite', file: 'stockfish-19-lite.js', hash: 16 }
 ] as const
 
 /**

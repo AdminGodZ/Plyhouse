@@ -79,10 +79,7 @@ async function main(): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-benchmark-'))
   const storage = new Storage(directory)
   await storage.initialize()
-  const manager = new EngineManager(
-    storage,
-    resolve('node_modules/stockfish/bin/stockfish-19-single.js')
-  )
+  const manager = new EngineManager(storage, resolve('node_modules/stockfish/bin/stockfish-19.js'))
   const observer = snapshot ? null : observeReviewSearchWork()
   try {
     const profile: EngineProfile | null = snapshot

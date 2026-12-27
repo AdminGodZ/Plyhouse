@@ -37,10 +37,7 @@ async function withReviewer<T>(
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-site-'))
   const storage = new Storage(directory)
   await storage.initialize()
-  const engines = new EngineManager(
-    storage,
-    resolve('node_modules/stockfish/bin/stockfish-19-single.js')
-  )
+  const engines = new EngineManager(storage, resolve('node_modules/stockfish/bin/stockfish-19.js'))
   let count = 0
   try {
     return await task((game) =>

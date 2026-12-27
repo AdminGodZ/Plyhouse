@@ -21,7 +21,12 @@ import { aboutInfo } from './about'
 import { installMenu } from './menu'
 import { Updates, downloadUrl } from './updates'
 import { latestVersion, packageKind, updateInstaller } from './update-installer'
-import { isRegicide, regicideBinaryPath, regicideUnavailable } from './bundled-engines'
+import {
+  bundledEngines,
+  isRegicide,
+  regicideBinaryPath,
+  regicideUnavailable
+} from './bundled-engines'
 import type {
   EngineProfile,
   GameDocument,
@@ -355,8 +360,8 @@ app
       storageReady = true
     })
     const enginePath = app.isPackaged
-      ? join(process.resourcesPath, 'engine', 'stockfish-19-single.js')
-      : join(app.getAppPath(), 'node_modules/stockfish/bin/stockfish-19-single.js')
+      ? join(process.resourcesPath, 'engine', bundledEngines[0].file)
+      : join(app.getAppPath(), 'node_modules/stockfish/bin', bundledEngines[0].file)
     engines = new EngineManager(
       storage,
       enginePath,

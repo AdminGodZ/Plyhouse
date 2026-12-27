@@ -6,7 +6,7 @@ Plyhouse's own MIT license is in `LICENSE.txt` in the packaged app's resources d
 
 [Regicide](https://github.com/AdminGodZ/Regicide) powers American checkers. Copyright (c) 2026 AdminGod. Its [MIT license](https://github.com/AdminGodZ/Regicide/blob/master/LICENSE) ships alongside the executable as `engine/regicide/LICENSE.txt`. The file `engine/regicide/build-info.json` identifies the source used for the build.
 
-Plyhouse bundles the unmodified Stockfish.js 19.0.1 Full and Lite single-threaded engines, maintained by Nathan Rugg and the Stockfish contributors, under GNU GPL version 3. Each engine runs as a separate UCI process. The license is included at `engine/Copying.txt`.
+Plyhouse bundles the unmodified Stockfish.js 19.0.1 Full and Lite engines, maintained by Nathan Rugg and the Stockfish contributors, under GNU GPL version 3. Each engine runs as a separate UCI process. The license is included at `engine/Copying.txt`.
 
 Corresponding source and build instructions for the exact engine package are available at [Stockfish.js 19.0.1](https://github.com/nmrugg/stockfish.js/tree/0d5dd7944f88c817c07a26bc4fb1905d5f9c46d6), the verified commit behind tag `v19.0.1`. The [npm stockfish 19.0.1 distribution](https://www.npmjs.com/package/stockfish/v/19.0.1) contains the binaries. Upstream Stockfish is at [official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish).
 

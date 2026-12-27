@@ -30,6 +30,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
+import { MAX_THREADS, maxHash } from './engine-limits'
 import { parseFen, toFen, type CheckersPosition } from '../shared/games/checkers/board'
 import { findMove, legalMoves, playMove } from '../shared/games/checkers/moves'
 import type {
@@ -56,8 +57,8 @@ export const REGICIDE_OPTION_NAMES = {
 
 /** The settings Plyhouse offers for Regicide, in the shape of UCI options for the engine dialog. */
 export const REGICIDE_OPTIONS: EngineOption[] = [
-  { name: REGICIDE_OPTION_NAMES.threads, type: 'spin', default: '1', min: 1, max: 16 },
-  { name: REGICIDE_OPTION_NAMES.hash, type: 'spin', default: '64', min: 1, max: 1024 },
+  { name: REGICIDE_OPTION_NAMES.threads, type: 'spin', default: '1', min: 1, max: MAX_THREADS },
+  { name: REGICIDE_OPTION_NAMES.hash, type: 'spin', default: '64', min: 1, max: maxHash() },
   // A folder of Regicide's endgame database (egdb_gen), empty for none.
   { name: REGICIDE_OPTION_NAMES.database, type: 'string', default: '' }
 ]

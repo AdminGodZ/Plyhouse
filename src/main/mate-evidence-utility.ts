@@ -90,17 +90,15 @@ async function main(): Promise<void> {
       info.options.find((x) => x.name === name)
     const hash = Number(job.profile.options.Hash),
       threads = Number(job.profile.options.Threads)
-    const singleBuild = job.profile.bundled && /-single\.js$/.test(job.bundledPath)
     const compatible =
       /^Stockfish\s+(?:19|[2-9]\d)\b/i.test(info.name) &&
       option('Hash')?.type === 'spin' &&
       hash >= (option('Hash')?.min || 0) &&
       hash <= (option('Hash')?.max || 0) &&
       threads === 1 &&
-      ((option('Threads')?.type === 'spin' &&
-        (option('Threads')?.min || 0) <= 1 &&
-        (option('Threads')?.max || 0) >= 1) ||
-        (!option('Threads') && singleBuild)) &&
+      option('Threads')?.type === 'spin' &&
+      (option('Threads')?.min || 0) <= 1 &&
+      (option('Threads')?.max || 0) >= 1 &&
       option('MultiPV')?.type === 'spin' &&
       option('UCI_ShowWDL')?.type === 'check'
     if (!compatible) {

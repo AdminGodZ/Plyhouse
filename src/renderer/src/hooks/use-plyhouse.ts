@@ -25,7 +25,7 @@ import { matchPlayer, playerLabel } from '@/lib/match'
 import { useLiveAnalysis } from './use-live-analysis'
 import { prepareToClose } from '@/lib/close-request'
 import { isCancelled, messageOf, uid } from '@/lib/requests'
-import { defaultPreferences, playSearchDepth } from '../../../shared/validation'
+import { defaultPreferences, playMoveTime, playSearchDepth } from '../../../shared/validation'
 import {
   detectKind,
   enginePlays,
@@ -89,6 +89,8 @@ const MATCH_NEXT_GAME_MS = 2500
  * pause between match moves.
  */
 const MATCH_EVAL_DEPTH = 14
+/** How long the computer thinks about a move at the levels below full strength. */
+const LEVEL_MOVE_MS = 800
 const noop = (): void => undefined
 
 function getApi(): PlyhouseAPI | undefined {
@@ -397,7 +399,7 @@ export function usePlyhouse(): PlyhouseController {
 
   const fen = game.nodes[game.currentId]?.fen ?? ''
   const playStatus = play.status
-  const { opponent, humanSide, minutes, elo } = play.settings
+  const { opponent, humanSide, minutes, increment, elo } = play.settings
 
   const analysisEngineId = engineIdFor(gameKind(game), preferences)
   const analysisAvailable = engines.some(
@@ -485,7 +487,11 @@ export function usePlyhouse(): PlyhouseController {
         fen,
         depth: playSearchDepth(prefsRef.current.depth),
         multiPV: 1,
-        moveTime: 800,
+        moveTime: playMoveTime(
+          elo === null ? prefsRef.current.thinkSeconds * 1000 : LEVEL_MOVE_MS,
+          minutes ? playRef.current[humanSide === 'w' ? 'blackMs' : 'whiteMs'] : null,
+          increment
+        ),
         history: historyOf(g),
         ...(elo === null ? {} : { elo })
       })
@@ -515,6 +521,8 @@ export function usePlyhouse(): PlyhouseController {
     opponent,
     humanSide,
     elo,
+    minutes,
+    increment,
     fen,
     currentId,
     playMove,

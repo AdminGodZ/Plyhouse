@@ -201,6 +201,14 @@ function validateChessPosition(request: SearchRequest): void {
 export function playSearchDepth(analysisDepth: number): number {
   return analysisDepth === 0 ? 30 : analysisDepth
 }
+/**
+ * How long the computer thinks about a move against you, in milliseconds. With a clock (`clockMs` is
+ * what it has left, null without one) it keeps enough for the moves to come.
+ */
+export function playMoveTime(wantedMs: number, clockMs: number | null, increment: number): number {
+  const allowed = clockMs === null ? wantedMs : clockMs / 20 + increment * 800
+  return Math.round(Math.max(50, Math.min(wantedMs, allowed)))
+}
 function validateLimits(request: SearchRequest): void {
   // Depth 0 is unlimited: live analysis that runs until it is cancelled.
   const lowest = request.channel === 'live' ? 0 : 1
@@ -243,7 +251,8 @@ export const defaultPreferences: Preferences = {
   soundStyle: 'auto',
   soundVolume: 75,
   pieceStyle: DEFAULT_PIECE_STYLE,
-  boardStyle: DEFAULT_BOARD_STYLE
+  boardStyle: DEFAULT_BOARD_STYLE,
+  thinkSeconds: 1
 }
 /** The longest clock of a game. */
 export const MAX_MINUTES = 180
@@ -301,6 +310,10 @@ export function validatePreferences(value: Preferences): Preferences {
     // Only known names come back, so a stored path or URL can never reach an image source.
     pieceStyle: currentPieceStyle(value.pieceStyle),
     boardStyle: currentBoardStyle(value.boardStyle),
+    thinkSeconds:
+      Number.isInteger(value.thinkSeconds) && value.thinkSeconds >= 1 && value.thinkSeconds <= 60
+        ? value.thinkSeconds
+        : defaultPreferences.thinkSeconds,
     newGame: validNewGame(value.newGame)
   }
 }

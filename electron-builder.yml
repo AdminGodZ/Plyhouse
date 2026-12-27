@@ -19,10 +19,10 @@ extraResources:
   - from: node_modules/stockfish/bin
     to: engine
     filter:
-      - stockfish-19-single.js
-      - stockfish-19-single.wasm
-      - stockfish-19-lite-single.js
-      - stockfish-19-lite-single.wasm
+      - stockfish-19.js
+      - stockfish-19.wasm
+      - stockfish-19-lite.js
+      - stockfish-19-lite.wasm
   # Starts Stockfish with less memory; the app looks for it next to the engines.
   - from: out/main/engine-loader.js
     to: engine/loader.js
