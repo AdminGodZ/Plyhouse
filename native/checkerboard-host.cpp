@@ -4,8 +4,8 @@
 // .dylib on macOS, a .so on Linux. It has the function getmove() and usually enginecommand(), see
 // "CB API reference" of CheckerBoard. This program loads one engine and passes on what Plyhouse
 // says over standard input and output. A crash of the engine then ends this program, not Plyhouse.
-// It knows no rules of the game: Plyhouse works out which move the engine made. Settings an engine
-// saves on Windows stay in this program, so that CheckerBoard and other copies don't get them.
+// It knows no rules of the game: Plyhouse works out which move the engine made. On Windows it keeps
+// the engine from saving its settings, so that CheckerBoard and other copies don't get them.
 //
 //   checkerboard-host <engine>
 //
@@ -100,7 +100,7 @@ std::string escape(const char* text) {
 }
 
 #ifdef _WIN32
-// The registry key that stands in for the user's settings, once there is one.
+// The empty registry key that stands in for the user's settings, once there is one.
 HKEY settingsKey = nullptr;
 
 std::wstring settingsPath() { return L"Software\\Plyhouse\\Engine " + std::to_wstring(GetCurrentProcessId()); }
@@ -241,24 +241,20 @@ void command(const std::string& line) {
 
 // KingsRow, Cake and GuiNN save every setting they get in the registry, where CheckerBoard and all
 // other copies of the engine find it. So the engine first reads what the user has set there. From
-// then on this program sees an own, empty place instead, which Windows forgets by itself when the
-// user logs out. The engine gets its settings once more, to have them there too.
-void keepSettings() {
+// then on this program sees an empty key instead. It is volatile, so Windows lets no engine save
+// anything below it: settings then only count in the engine's memory, until it ends.
+void protectSettings() {
 #ifdef _WIN32
-    std::vector<std::pair<std::string, std::string>> settings;
+    std::string answer;
     for (const char* name : {"hashsize", "searchthreads", "dbpath", "dbmbytes", "max_dbpieces", "enable_wld", "mtcpath",
-                             "enable_mtc", "book", "bookfile", "allscores", "solve"}) {
-        std::string value;
-        if (ask(std::string("get ") + name, value) && !value.empty() && value != "?") settings.emplace_back(name, value);
-    }
+                             "enable_mtc", "book", "bookfile", "allscores", "solve"})
+        ask(std::string("get ") + name, answer);
     HKEY key = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, settingsPath().c_str(), 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS,
                         nullptr, &key, nullptr) != ERROR_SUCCESS)
         return;
     settingsKey = key;
-    if (RegOverridePredefKey(HKEY_CURRENT_USER, key) != ERROR_SUCCESS) return;
-    std::string answer;
-    for (const auto& [name, value] : settings) ask("set " + name + " " + value, answer);
+    RegOverridePredefKey(HKEY_CURRENT_USER, key);
 #endif
 }
 
@@ -387,7 +383,7 @@ int main(int argc, char** argv) {
         say("error " + escape(problem.c_str()));
         leave(1);
     }
-    keepSettings();
+    protectSettings();
     say("ready");
     std::thread(readCommands).detach();
     for (;;) {
