@@ -264,7 +264,8 @@ function ReviewedMove({
                     was better.{' '}
                   </>
                 )}
-                {changeText(move.before, move.after)}
+                {/* The opening book knows better than this short search. */}
+                {move.classification !== 'book' && changeText(move.before, move.after)}
                 {provisional && <span title={provisional}> This grade may still change.</span>}
               </>
             )}

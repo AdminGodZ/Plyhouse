@@ -1,9 +1,14 @@
-import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { UciEngine } from './uci'
-import { RegicideEngine, REGICIDE_OPTIONS, regicideDatabaseFolder } from './regicide'
+import {
+  RegicideEngine,
+  REGICIDE_DEFAULT_OPTIONS,
+  REGICIDE_OPTIONS,
+  regicideDatabaseFolder
+} from './regicide'
 import { annotateFinalBookMoves } from './annotate-final-book'
+import { reviewCheckersMoves } from './checkers-review'
 import { reviewEngineCount, reviewMoves, reviewStretches } from './chess-review'
 import { MateEvidenceController, confirmationSupported } from './mate-evidence-controller'
 import { snapshotBackend, profileHash, type EvidenceSnapshot } from './mate-evidence-assets'
@@ -21,14 +26,7 @@ import {
   regicideUnavailable
 } from './bundled-engines'
 import { mainline } from '../shared/game'
-import { GAMES } from '../shared/games'
-import { checkersOutcome } from '../shared/games/checkers-document'
-import {
-  CHECKERS_REVIEW_MODEL_VERSION,
-  checkersAverageAccuracy,
-  checkersResultLine,
-  classifyCheckersMove
-} from '../shared/checkers-review'
+import { CHECKERS_REVIEW_MODEL_VERSION, checkersAverageAccuracy } from '../shared/checkers-review'
 import { ANALYSIS_MODEL_VERSION, averageAccuracy } from '../shared/analysis'
 import { assertEnginePlays, validateGame, validateSearch, safeId } from '../shared/validation'
 import type { Storage } from './storage'
@@ -52,8 +50,8 @@ export function defaultRegicidePath(): string {
 
 interface EngineChannel {
   engine: UciEngine | RegicideEngine
-  /** The other engines sharing a chess review. */
-  helpers?: UciEngine[]
+  /** The other engines sharing a review. */
+  helpers?: (UciEngine | RegicideEngine)[]
   reusableId?: string
   idle?: NodeJS.Timeout
 }
@@ -70,7 +68,7 @@ export class EngineManager {
     private bundledPath: string,
     private evidenceOptions?: { utilityPath: string; runtime?: string },
     private regicidePath = defaultRegicidePath(),
-    /** How many engines share a chess review. */
+    /** How many engines share a review. */
     private reviewEngines = reviewEngineCount
   ) {}
   /** Why an engine cannot run here, or undefined. Only the bundled checkers engine can be missing. */
@@ -395,18 +393,27 @@ export class EngineManager {
     nodes: GameNode[],
     emit: (progress: ReviewProgress) => void
   ): Promise<ReviewReport> {
-    const profile = this.storage.engine('regicide')
+    const regicide = this.storage.engine('regicide')
+    // As in chess: several copies with one thread each. Only the endgame database changes a review.
+    const profile: EngineProfile = {
+      ...regicide,
+      options: { ...regicide.options, ...REGICIDE_DEFAULT_OPTIONS }
+    }
     this.cancel('review')
-    const engine = this.regicide(profile)
+    const engines = Array.from(
+      { length: Math.min(this.reviewEngines(profile), nodes.length + 1) },
+      () => this.regicide(profile)
+    )
+    const [engine, ...helpers] = engines
     const token = Symbol(value.id)
     this.reviewToken = token
     this.reviewId = value.id
-    this.channels.set('review', { engine })
+    this.channels.set('review', { engine, helpers })
     const check = (): void => {
       if (this.reviewToken !== token || this.reviewId !== value.id)
         throw new Error('Review cancelled')
       // The driver ends a search that overruns its deadline and closes the engine.
-      if (engine.isClosed())
+      if (engines.some((running) => running.isClosed()))
         throw new Error(`${profile.name} stopped during the review. Choose a lower review depth.`)
     }
     const report: ReviewReport = {
@@ -421,49 +428,18 @@ export class EngineManager {
       whiteAccuracy: null,
       blackAccuracy: null
     }
-    const initialFen = game.nodes[game.rootId].fen
-    const played: string[] = []
-    const evaluate = async (node: GameNode): Promise<EngineLine> => {
-      const outcome = checkersOutcome(game, node.id)
-      if (outcome) {
-        const whiteScore = GAMES.checkers.whiteScore(outcome.result) ?? 0.5
-        return checkersResultLine(whiteScore, value.depth)
-      }
-      const result = await engine.search(
-        {
-          id: randomUUID(),
-          game: 'checkers',
-          engineId: profile.id,
-          channel: 'review',
-          fen: node.fen,
-          depth: value.depth,
-          multiPV: 1,
-          history: { initialFen, moves: [...played] }
-        },
-        profile,
-        () => {}
-      )
-      check()
-      report.engineName = engineDisplayName(profile, result.engineName)
-      if (!result.lines[0]) throw new Error('Engine returned no evaluation for this position.')
-      return result.lines[0]
-    }
     try {
       emit({ id: value.id, completed: 0, total: nodes.length })
-      check()
-      let before = await evaluate(game.nodes[game.rootId])
-      for (const node of nodes) {
-        check()
-        const parent = game.nodes[node.parentId!]
-        played.push(node.uci)
-        // The child search is the opponent's view after the played move, at the parent's depth;
-        // EngineLine scores are White's, so grading reads both from the mover's side.
-        const after = await evaluate(node)
-        const review = classifyCheckersMove(node, parent.fen, before, after)
-        report.moves.push(review)
-        emit({ id: value.id, completed: report.moves.length, total: nodes.length, move: review })
-        before = after
-      }
+      report.moves = await reviewCheckersMoves(
+        game,
+        nodes,
+        value.depth,
+        profile,
+        engines,
+        check,
+        (move, completed) => emit({ id: value.id, completed, total: nodes.length, move })
+      )
+      report.engineName = engineDisplayName(profile, engine.name)
       report.whiteAccuracy = checkersAverageAccuracy(report.moves, game, 'w')
       report.blackAccuracy = checkersAverageAccuracy(report.moves, game, 'b')
       report.completedAt = new Date().toISOString()
@@ -477,7 +453,7 @@ export class EngineManager {
         this.reviewId = null
         this.reviewToken = null
       }
-      engine.dispose()
+      for (const running of engines) running.dispose()
     }
   }
   dispose(): void {

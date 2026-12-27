@@ -245,7 +245,8 @@ async function fakeRegicide(scenarios: Record<string, Scenario>): Promise<{
 
 async function setup(
   scenarios: Record<string, Scenario>,
-  options?: EngineProfile['options']
+  options?: EngineProfile['options'],
+  reviewEngines = 1
 ): Promise<{
   manager: EngineManager
   storage: Storage
@@ -256,7 +257,13 @@ async function setup(
   const storage = new Storage(join(fake.directory, 'library'))
   await storage.initialize()
   if (options) await storage.updateEngine({ ...storage.engine('regicide'), options })
-  const manager = new EngineManager(storage, stockfishPath, undefined, fake.path)
+  const manager = new EngineManager(
+    storage,
+    stockfishPath,
+    undefined,
+    fake.path,
+    () => reviewEngines
+  )
   return {
     manager,
     storage,
@@ -615,19 +622,22 @@ test('review searches and wrong-game engines are rejected for checkers', async (
 })
 
 test(
-  'a checkers review searches each mainline position once in one process, without the book',
+  'a checkers review searches each position on its own, without the book and your settings',
   { skip: process.platform === 'win32' },
   async () => {
     const after = (moves: string[]): string =>
       moves.length ? `${START_FEN} moves ${moves.join(' ')}` : START_FEN
-    const { manager, fake, done } = await setup({
+    const scenarios = {
       // Black to move, Black's scores: level, then White blunders 23-19 for a man, then Black's
       // 8-11 keeps most of it while the search preferred 9-14.
       [after([])]: { lines: [info(6, 20, '11-15 23-19')], bestmove: '11-15' },
       [after(['11-15'])]: { lines: [info(6, 10, '22-18 15x22')], bestmove: '22-18' },
       [after(['11-15', '23-19'])]: { lines: [info(6, 120, '9-14 22-18')], bestmove: '9-14' },
-      [after(['11-15', '23-19', '8-11'])]: { lines: [info(6, -110, '22-18')], bestmove: '22-18' }
-    })
+      [after(['11-15', '23-19', '8-11'])]: { lines: [info(6, -110, '22-18')], bestmove: '22-18' },
+      // Black's other first moves are as good.
+      default: { lines: [info(6, -20, '24-20')], bestmove: '24-20' }
+    }
+    const { manager, fake, done } = await setup(scenarios, { Threads: 8, Hash: 1024 })
     try {
       let game = GAMES.checkers.createGame()
       for (const move of ['11-15', '23-19', '8-11']) game = GAMES.checkers.play(game, move)
@@ -655,20 +665,30 @@ test(
       assert.equal(report.engineName, 'Regicide')
       assert.equal(report.blackAccuracy! > report.whiteAccuracy!, true)
       const commands = await fake.commands()
-      assert.deepEqual(commands.slice(0, 6), [
+      // It asks the book about the first three moves, then turns it off.
+      const start = commands.indexOf('set avoid 0') - 2
+      assert.deepEqual(
+        commands.slice(0, start).filter((command) => command.startsWith('go')),
+        ['go depth 1', 'go depth 1', 'go depth 1']
+      )
+      assert.deepEqual(commands.slice(start, start + 7), [
         'set threads 1',
         'set hash 64',
         'set avoid 0',
         'set book off',
         'newgame',
-        `position fen ${START_FEN}`
+        `position fen ${START_FEN}`,
+        'go depth 6'
       ])
-      // One search per position, all at the review depth, in one process that review then ends.
-      assert.deepEqual(
-        commands.filter((command) => command.startsWith('go')),
-        ['go depth 6', 'go depth 6', 'go depth 6', 'go depth 6']
+      const searches = commands.slice(start)
+      // One search per position. Before the first move could be Great, a glance at the others.
+      const depths = (depth: number): number =>
+        searches.filter((command) => command === `go depth ${depth}`).length
+      assert.deepEqual([depths(6), depths(2)], [4, legalMoves(startPosition()).length - 1 + 1])
+      assert.equal(
+        searches.filter((command) => command === 'newgame').length,
+        searches.filter((command) => command.startsWith('go')).length
       )
-      assert.equal(commands.filter((command) => command === 'newgame').length, 1)
       const pids = await fake.pids()
       assert.equal(pids.length, 1)
       await until(() => !alive(pids[0]))
@@ -679,14 +699,18 @@ test(
 )
 
 test(
-  'cancelling a checkers review kills the engine and rejects the review',
+  'cancelling a checkers review kills its engines and rejects the review',
   { skip: process.platform === 'win32' },
   async () => {
-    const { manager, fake, done } = await setup({
-      [START_FEN]: { lines: [info(6, 20, '11-15 23-19')], bestmove: '11-15' },
-      // The search after the first move never ends.
-      default: { lines: [info(1, 0, '22-18')], delayMs: 20 }
-    })
+    const { manager, fake, done } = await setup(
+      {
+        [START_FEN]: { lines: [info(6, 20, '11-15 23-19')], bestmove: '11-15' },
+        // The searches after the first move never end: the one of the book and the one of the review.
+        default: { lines: [info(1, 0, '22-18')], delayMs: 20 }
+      },
+      undefined,
+      2
+    )
     try {
       const game = GAMES.checkers.play(GAMES.checkers.createGame(), '11-15')
       const review = manager
@@ -698,15 +722,16 @@ test(
           () => 'resolved',
           (error: Error) => error.message
         )
-      // Wait for the second search, the one that never ends.
+      // Wait until both engines are at a search that never ends.
       const started = Date.now()
-      while ((await fake.commands()).filter((command) => command.startsWith('go')).length < 2) {
-        if (Date.now() - started > 3000) throw new Error('The second search never started.')
+      while ((await fake.commands()).filter((command) => command.startsWith('go')).length < 3) {
+        if (Date.now() - started > 3000) throw new Error('The searches never started.')
         await new Promise((resolve) => setTimeout(resolve, 10))
       }
       manager.cancelReview('cancelled-review')
       assert.match(await review, /cancelled/)
       const pids = await fake.pids()
+      assert.equal(pids.length, 2)
       await until(() => pids.every((pid) => !alive(pid)))
     } finally {
       await done()

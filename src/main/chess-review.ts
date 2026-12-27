@@ -11,6 +11,7 @@ import {
 } from '../shared/analysis'
 import { sacrificeEvidence } from '../shared/tactics'
 import { reviewVerificationReasons, unresolvedSearchReasons } from '../shared/review-search'
+import { REGICIDE_ID } from './bundled-engines'
 import type { UciEngine } from './uci'
 import type {
   EngineLine,
@@ -26,12 +27,13 @@ import type {
 /** Moves one engine reviews in a row, sharing its memory of the positions between them. */
 const STRETCH_PLIES = 8
 const MAX_REVIEW_ENGINES = 6
-/** Room for one engine besides its hash table: Stockfish Full with its network, and Lite. */
+/** Room for one engine besides its hash table: Stockfish Full with its network, Lite, Regicide. */
 const ENGINE_MB = 400
 const LITE_ENGINE_MB = 130
+const REGICIDE_MB = 20
 
 /**
- * How many engines share a chess review: up to six, on at most half the processor's cores and an
+ * How many engines share a review: up to six, on at most half the processor's cores and an
  * eighth of the computer's memory.
  */
 export function reviewEngineCount(
@@ -39,8 +41,13 @@ export function reviewEngineCount(
   cores = availableParallelism(),
   memoryBytes = totalmem()
 ): number {
-  const engineMB =
-    (profile.id === 'stockfish-lite' ? LITE_ENGINE_MB : ENGINE_MB) + Number(profile.options.Hash)
+  const programMB =
+    profile.id === 'stockfish-lite'
+      ? LITE_ENGINE_MB
+      : profile.id === REGICIDE_ID
+        ? REGICIDE_MB
+        : ENGINE_MB
+  const engineMB = programMB + Number(profile.options.Hash)
   return Math.max(
     1,
     Math.min(
