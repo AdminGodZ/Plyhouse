@@ -21,7 +21,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/opera-game-dark.png">
-  <img src="docs/screenshots/opera-game-light.png" width="100%" alt="Plyhouse reviewing the Opera Game. Morphy's knight has taken on b5. Stockfish 19 Full shows three replies beside the board.">
+  <img src="docs/screenshots/opera-game-light.png" width="100%" alt="Plyhouse reviewing the Opera Game. Morphy's knight has taken on b5, a brilliant move. Beside the board are both sides' accuracy, a graph of the game and how often each grade was given.">
 </picture>
 
 <p align="center">
@@ -91,7 +91,7 @@ In **Sounds**, preview moves and captures, adjust volume or choose which pieces 
 
 | Action                   | Shortcut                    |
 | ------------------------ | --------------------------- |
-| Open the import dialog   | `Ctrl` + `O` or `⌘` + `O`   |
+| Analyze a game           | `Ctrl` + `O` or `⌘` + `O`   |
 | Open a copied screenshot | `Ctrl` + `V` or `⌘` + `V`   |
 | Start a study            | `Ctrl` + `N` or `⌘` + `N`   |
 | Step back or forward     | `←` / `→`                   |
@@ -115,7 +115,7 @@ Plyhouse was called Chessium until November 2026. On first launch, it moves your
 
 ### Screenshots
 
-Take a screenshot of the whole screen or just the board, then press `Ctrl` + `V` or `⌘` + `V` in Plyhouse. You can also drop a picture on the window or choose it with **Analyze a game → Open file**.
+Take a screenshot of the whole screen or just the board, then press `Ctrl` + `V` or `⌘` + `V` in Plyhouse. You can also drop a picture on the window or choose it with **Analyze a game → Choose file**.
 
 | System  | Copy a part of the screen                                  |
 | ------- | ---------------------------------------------------------- |
