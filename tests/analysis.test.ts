@@ -187,6 +187,20 @@ test('large positional declines need settled material or mate evidence to become
     'mistake'
   )
 })
+test('losing a pawn more or walking into a mate is a Mistake even in a lost game', () => {
+  const game = addMove(createGame('8/6k1/8/6P1/8/8/4K3/8 w - - 0 1'), 'Kd3')
+  const node = game.nodes[game.currentId]
+  const grade = (before: EngineLine, after: EngineLine): string =>
+    classifyMove(game, node, before, after, [], 1500).classification
+  const mated = (moves: number): EngineLine => ({ ...line(moves - 100000, []), mate: -moves })
+  assert.equal(grade(line(-900, ['e2f3']), line(-960, [])), 'excellent')
+  assert.equal(grade(line(-900, ['e2f3']), line(-1000, [])), 'mistake')
+  assert.equal(grade(line(-900, ['e2f3']), mated(4)), 'mistake')
+  // The mate was there before the move, so being mated sooner is no new mistake.
+  assert.equal(grade({ ...mated(6), pv: ['e2f3'] }, mated(4)), 'excellent')
+  // The side that is still winning may let a pawn go.
+  assert.equal(grade(line(1200, ['e2f3']), line(1080, [])), 'excellent')
+})
 test('a queen loss remains a Blunder when its PV ends on an unrecaptured capture', () => {
   const fen = 'r1b2rk1/pp2bppp/2p2n2/q2Nn3/8/P5P1/1PPBNPBP/R2Q1RK1 b - - 2 12'
   const game = addMove(createGame(fen), 'Nxd5')

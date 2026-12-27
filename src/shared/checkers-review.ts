@@ -17,7 +17,8 @@
  *   loss   < 0.20   Mistake
  *   loss  >= 0.20   Blunder
  *
- * plus Best (the engine's move, or one that loses nothing) and Forced (the only legal move). What
+ * plus Best (the engine's move, or one that loses nothing) and Forced (the only legal move). A move
+ * that costs a man in a game that is lost anyway is still a Mistake, see isCostly. What
  * differs from chess is the score scale, see CHECKERS_SCORE_SCALE. Four more labels say why a move
  * stands out, with the rules of the chess review where checkers has the same idea:
  *
@@ -28,7 +29,14 @@
  *   Miss        a won game, a man or the opponent's mistake was there for the taking
  */
 import type { Classification, EngineLine, GameDocument, GameNode, MoveReview, Side } from './types'
-import { gameAccuracy, moveAccuracy, sideScore, standardClassification } from './analysis'
+import {
+  COSTLY_DROP,
+  MISTAKE_LOSS,
+  gameAccuracy,
+  moveAccuracy,
+  sideScore,
+  standardClassification
+} from './analysis'
 import { applyMove, legalMoves, opponent, parseFen, type CheckersPosition } from './games/checkers'
 
 /** The checkers review model; a report keeps the version that graded it. */
@@ -99,9 +107,13 @@ function worsensProvenDistance(before: EngineLine, after: EngineLine, side: Side
 }
 
 /** Men and kings, in men. A king is worth about a man and a half. */
-function materialLead(position: CheckersPosition, side: CheckersPosition['turn']): number {
+function materialLead(
+  position: CheckersPosition,
+  side: CheckersPosition['turn'],
+  king = 1.5
+): number {
   return position.squares.reduce(
-    (sum, piece) => sum + (piece ? (piece.color === side ? 1 : -1) * (piece.king ? 1.5 : 1) : 0),
+    (sum, piece) => sum + (piece ? (piece.color === side ? 1 : -1) * (piece.king ? king : 1) : 0),
     0
   )
 }
@@ -115,11 +127,12 @@ const TACTIC_PLIES = 9
 /** What a line has won (or lost) in men, for the side that starts it, whenever the captures settle. */
 function settledChanges(
   fen: string,
-  line: string[]
+  line: string[],
+  king?: number
 ): { ply: number; ours: boolean; men: number }[] {
   let position = parseFen(fen)
   const side = position.turn
-  const start = materialLead(position, side)
+  const start = materialLead(position, side, king)
   const changes: { ply: number; ours: boolean; men: number }[] = []
   for (const [index, move] of line.entries()) {
     position = applyMove(position, move)
@@ -127,7 +140,7 @@ function settledChanges(
       changes.push({
         ply: index + 1,
         ours: position.turn === side,
-        men: materialLead(position, side) - start
+        men: materialLead(position, side, king) - start
       })
   }
   return changes
@@ -141,6 +154,37 @@ export function checkersMaterialChange(fen: string, line: string[]): number {
 /** The men a line wins and keeps to its end. */
 function keptMaterial(fen: string, line: string[]): number {
   return Math.min(checkersMaterialChange(fen, line), settledChanges(fen, line).at(-1)?.men ?? 0)
+}
+
+/** How many pieces a move loses right away that the best line keeps for now, men and kings alike. */
+export function piecesGivenAway(fen: string, played: string[], best: string[]): number {
+  const lost = settledChanges(fen, played.slice(0, TACTIC_PLIES), 1).find(({ men }) => men < 0)
+  if (!lost) return 0
+  const kept = settledChanges(fen, best.slice(0, lost.ply), 1).at(-1)?.men ?? 0
+  return Math.max(0, kept - lost.men)
+}
+
+/**
+ * Whether a move is a Mistake although the game was hardly any better before it: it costs a man, or
+ * it lets the opponent win by force. The search after a move looks one ply farther than the one
+ * before it, so a loss that only the later search could see says nothing about the move, unless it
+ * also gives something away. Once the loss is certain, giving something away and losing sooner for
+ * it is a Mistake.
+ */
+function isCostly(
+  uci: string,
+  parentFen: string,
+  before: EngineLine,
+  after: EngineLine,
+  side: Side
+): boolean {
+  if (sideScore(after, side) >= 0) return false
+  if (!provenLoss(after, side))
+    return sideScore(before, side) - sideScore(after, side) >= COSTLY_DROP
+  const givesAway = (): boolean => piecesGivenAway(parentFen, [uci, ...after.pv], before.pv) > 0
+  return provenLoss(before, side)
+    ? worsensProvenDistance(before, after, side) && givesAway()
+    : 2 * Math.abs(after.mate!) < before.depth || givesAway()
 }
 
 /**
@@ -239,7 +283,10 @@ function moveScores(
   const actual = checkersExpectedPoints(sideScore(after, side))
   // The engine's own move cannot lose against itself: a lower score after it is the extra ply of
   // the child search, not a mistake. A sole legal move cannot lose against an alternative.
-  const loss = forced || uci === before.pv[0] ? 0 : Math.max(0, prior - actual)
+  const choice = !forced && uci !== before.pv[0]
+  const lostPoints = choice ? Math.max(0, prior - actual) : 0
+  const costly = choice && isCostly(uci, parentFen, before, after, side)
+  const loss = costly ? Math.max(lostPoints, MISTAKE_LOSS) : lostPoints
   return {
     side,
     forced,
@@ -320,7 +367,8 @@ export function classifyCheckersMove(
       classification = 'miss'
   }
   // A slower proven win (or a faster proven loss) is good but not the best continuation.
-  if (!forced && !isBest && worsensProvenDistance(before, after, side)) classification = 'excellent'
+  if (!forced && !isBest && loss < MISTAKE_LOSS && worsensProvenDistance(before, after, side))
+    classification = 'excellent'
   return {
     nodeId: node.id,
     classification,

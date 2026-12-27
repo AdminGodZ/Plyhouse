@@ -15,7 +15,8 @@ import {
   classifyCheckersMove,
   isCheckersSacrifice,
   isForcedCheckersPosition,
-  othersLimit
+  othersLimit,
+  piecesGivenAway
 } from '../src/shared/checkers-review'
 import { GAMES } from '../src/shared/games'
 import { mainline } from '../src/shared/game'
@@ -338,6 +339,47 @@ test('Miss: a man or a won game passed up, but giving something away stays a Blu
     classifyCheckersMove({ id: 'n', uci: '23-19' }, fen, line(110, best), line(-90, ['15x24']))
       .classification,
     'blunder'
+  )
+})
+
+test('giving pieces away is a Mistake even when the game is lost anyway', () => {
+  // White is three pieces down. Every move loses, but 17-14 gives two men away at once.
+  const fen = 'W:W17,20,22,25,28,32:BK26,3,5,6,7,12,15,19,23'
+  const depth = { depth: 18 }
+  const grade = (uci: string, before: EngineLine, after: EngineLine, from = fen): MoveReview =>
+    classifyCheckersMove({ id: 'n', uci }, from, before, after)
+  const best = line(-738, ['20-16', '26-30', '17-14', '30x21'], depth)
+  const jump = ['26x17x10', '25-22', '7-11']
+  const given = grade('17-14', best, mate(-7, jump, depth))
+  assert.equal(given.classification, 'mistake')
+  assert.equal(given.expectedPointsLoss, 0.1)
+  assert.equal(piecesGivenAway(fen, ['17-14', ...jump], best.pv), 2)
+  // Neither a shorter search nor one that sees the whole loss changes that.
+  const short = { depth: 14 }
+  assert.equal(
+    grade('17-14', line(-736, best.pv, short), mate(-7, jump, short)).classification,
+    'mistake'
+  )
+  assert.equal(
+    grade('17-14', mate(-9, best.pv, depth), mate(-7, jump, depth)).classification,
+    'mistake'
+  )
+  // This keeps everything. That it loses in 9 was too far away to see before the move.
+  const quiet = mate(-9, ['7-11', '20-16', '11x20'], depth)
+  assert.equal(piecesGivenAway(fen, ['25-21', ...quiet.pv], best.pv), 0)
+  assert.equal(grade('25-21', best, quiet).classification, 'excellent')
+  // Losing in 5 was near enough to see.
+  assert.equal(grade('25-21', best, mate(-5, quiet.pv, depth)).classification, 'mistake')
+
+  // A man's worth of score is a Mistake for the side that is behind, not for the one ahead.
+  assert.equal(grade('9-13', line(500, ['11-15']), line(620), START_FEN).classification, 'mistake')
+  assert.equal(
+    grade('9-13', line(500, ['11-15']), line(560), START_FEN).classification,
+    'excellent'
+  )
+  assert.equal(
+    grade('9-13', line(-900, ['11-15']), line(-780), START_FEN).classification,
+    'excellent'
   )
 })
 
