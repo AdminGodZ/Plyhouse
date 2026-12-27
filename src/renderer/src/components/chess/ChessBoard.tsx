@@ -129,11 +129,18 @@ function Promotion({
   onPick: (type: PieceType) => void
   onCancel: () => void
 }): React.JSX.Element {
+  // Folds up again before it goes. A picked piece is already on the board and needs no goodbye.
+  const [leaving, setLeaving] = useState(false)
+  const cancel = (): void => setLeaving(true)
   return (
     <div
       className="ph-promotion"
+      data-leaving={leaving || undefined}
       onPointerDown={(event) => {
-        if (event.target === event.currentTarget) onCancel()
+        if (event.target === event.currentTarget) cancel()
+      }}
+      onAnimationEnd={(event) => {
+        if (leaving && event.target === event.currentTarget) onCancel()
       }}
     >
       <div
@@ -142,10 +149,10 @@ function Promotion({
         data-from={row === 0 ? 'top' : 'bottom'}
         style={{ left: `${col * 12.5}%` }}
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) onCancel()
+          if (!event.currentTarget.contains(event.relatedTarget)) cancel()
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') onCancel()
+          if (event.key === 'Escape') cancel()
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
           event.preventDefault()
           const down = (event.key === 'ArrowDown') === (row === 0)
@@ -165,7 +172,7 @@ function Promotion({
             <PieceImage type={type} color={color} />
           </button>
         ))}
-        <button type="button" aria-label="Cancel" onClick={onCancel}>
+        <button type="button" aria-label="Cancel" onClick={cancel}>
           <X />
         </button>
       </div>

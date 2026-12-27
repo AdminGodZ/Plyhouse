@@ -79,7 +79,7 @@ export function WorkspaceDialogs({
   correction
 }: {
   c: PlyhouseController
-  dialog: Exclude<DialogKey, null>
+  dialog: DialogKey
   /** Which game the dialogs are about. */
   kind: GameKind
   opponent: PlaySettings['opponent']
@@ -89,7 +89,7 @@ export function WorkspaceDialogs({
   correction: Correction | null
 }): React.JSX.Element {
   const close = (): void => onDialogChange(null)
-  const title = TITLES[dialog]
+  const title = dialog && TITLES[dialog]
   const content = {
     import: () => (
       <ImportGame
@@ -122,25 +122,27 @@ export function WorkspaceDialogs({
     library: () => <StudyLibrary c={c} close={close} />,
     rename: () => <RenameStudy c={c} close={close} />,
     appearance: () => <BoardAppearanceSettings c={c} kind={kind} onClose={close} />
-  }[dialog]
+  }
   return (
     <Dialog
-      open
+      open={!!dialog}
       onOpenChange={(open) => {
         if (!open) close()
       }}
     >
       {/* The titles say enough: there is no description to point at. */}
-      <DialogContent
-        className="max-h-[92dvh] overflow-y-auto"
-        data-panel={dialog}
-        aria-describedby={undefined}
-      >
-        <DialogHeader>
-          <DialogTitle>{typeof title === 'string' ? title : title(kind)}</DialogTitle>
-        </DialogHeader>
-        {content()}
-      </DialogContent>
+      {dialog && (
+        <DialogContent
+          panel={dialog}
+          className="max-h-[92dvh] overflow-y-auto"
+          aria-describedby={undefined}
+        >
+          <DialogHeader>
+            <DialogTitle>{typeof title === 'function' ? title(kind) : title}</DialogTitle>
+          </DialogHeader>
+          {content[dialog]()}
+        </DialogContent>
+      )}
     </Dialog>
   )
 }

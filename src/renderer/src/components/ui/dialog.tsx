@@ -5,12 +5,25 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { Button } from '@/components/ui/button'
 import { XIcon } from 'lucide-react'
 
-function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
-}
+/** Once a dialog closes, what it was about is gone. It keeps its last content while it fades out. */
+const LastContent = React.memo(
+  function LastContent({ children }: { open: boolean; children: React.ReactNode }) {
+    return children
+  },
+  (_, next) => !next.open
+)
 
-function DialogTrigger({ ...props }: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
+/** Render it all the time and change `open`. A dialog that is taken away can't fade out. */
+function Dialog({
+  open,
+  children,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Root> & { open: boolean }) {
+  return (
+    <DialogPrimitive.Root data-slot="dialog" open={open} {...props}>
+      <LastContent open={open}>{children}</LastContent>
+    </DialogPrimitive.Root>
+  )
 }
 
 function DialogPortal({ ...props }: React.ComponentProps<typeof DialogPrimitive.Portal>) {
@@ -29,7 +42,8 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        'fixed inset-0 isolate z-50 bg-black/45 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
+        // One layer below the dialog: it can be added to the page after it.
+        'fixed inset-0 isolate z-49 bg-black/45 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:duration-150 data-closed:animate-out data-closed:fade-out-0',
         className
       )}
       {...props}
@@ -71,19 +85,24 @@ function holdTopEdge(content: HTMLDivElement | null): (() => void) | undefined {
 function DialogContent({
   className,
   children,
+  panel,
   showCloseButton = true,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  /** What the dialog shows. Another panel opens like a new dialog, over the same backdrop. */
+  panel?: string
   showCloseButton?: boolean
 }) {
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
+        key={panel}
         ref={holdTopEdge}
         data-slot="dialog-content"
+        data-panel={panel}
         className={cn(
-          'fixed left-1/2 z-50 grid w-full grid-cols-[minmax(0,1fr)] max-w-[calc(100%-2rem)] -translate-x-1/2 gap-6 rounded-2xl p-6 text-sm text-popover-foreground duration-100 outline-none sm:max-w-[480px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+          'fixed left-1/2 z-50 grid w-full grid-cols-[minmax(0,1fr)] max-w-[calc(100%-2rem)] -translate-x-1/2 gap-6 rounded-2xl p-6 text-sm text-popover-foreground duration-100 outline-none sm:max-w-[480px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:pointer-events-none! data-closed:duration-150 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
           className
         )}
         {...props}
@@ -170,6 +189,5 @@ export {
   DialogHeader,
   DialogOverlay,
   DialogPortal,
-  DialogTitle,
-  DialogTrigger
+  DialogTitle
 }
