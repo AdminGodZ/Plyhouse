@@ -86,6 +86,22 @@ async function readScreenshots(page: Page): Promise<void> {
   assert.match((await pieceOn('c3')) ?? '', /white knight/i)
 }
 
+/** A popup that closes fades out first, instead of vanishing at once. */
+async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<void> {
+  const animation = popup.evaluate(
+    (el) =>
+      new Promise((resolve) => {
+        el.addEventListener('animationstart', (event) =>
+          resolve((event as AnimationEvent).animationName)
+        )
+        setTimeout(() => resolve('none'), 2000)
+      })
+  )
+  await close()
+  assert.match(String(await animation), /^(exit|ph-fold|ph-disappear)$/)
+  await popup.waitFor({ state: 'hidden' })
+}
+
 /** Counts what the app sends to the speakers. */
 async function listen(page: Page): Promise<() => Promise<number>> {
   await page.evaluate(() => {
@@ -241,8 +257,7 @@ async function promote(page: Page): Promise<void> {
     await choice.waitFor()
   }
   await push()
-  await page.keyboard.press('Escape')
-  await choice.waitFor({ state: 'hidden' })
+  await fadesOut(page.locator('.ph-promotion'), () => page.keyboard.press('Escape'))
   assert.match((await square('b7').getAttribute('aria-label')) ?? '', /white pawn/i)
   await push()
   await choice.getByRole('button', { name: /knight/i }).click()
@@ -289,6 +304,7 @@ async function checkVersion(page: Page, app: ElectronApplication): Promise<void>
   await says('Version 99.0.0 is available.')
   await button('Download').waitFor()
   assert.equal(await height(), opened)
+  await fadesOut(about, () => page.keyboard.press('Escape'))
 }
 
 async function play(page: Page): Promise<void> {
@@ -359,7 +375,7 @@ async function play(page: Page): Promise<void> {
   await dialog.getByText('No studies match “nothing like this”.').waitFor()
   await search.fill('')
   await dialog.getByRole('button', { name: /^Open / }).waitFor()
-  await click('Close')
+  await fadesOut(dialog, () => click('Close'))
   await setUpPosition(page)
   await promote(page)
   await click('Plyhouse home')
@@ -377,7 +393,7 @@ async function play(page: Page): Promise<void> {
   assert.equal(await current.innerText(), '11-15')
   assert.ok(await current.isDisabled())
   await click('Analyze')
-  await click('Stay')
+  await fadesOut(dialog, () => click('Stay'))
   await click('Pause')
   await click('Analyze')
   await click('Stay')

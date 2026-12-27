@@ -352,55 +352,48 @@ export default function App(): React.JSX.Element {
             </div>
           )}
         </div>
-        {pending && (
-          <Dialog
-            open
-            onOpenChange={(open) => {
-              if (!open) stay()
-            }}
-          >
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Leave this {matching ? 'match' : 'game'}?</DialogTitle>
-                <DialogDescription>
-                  Your moves will stay in the library.{' '}
-                  {matching
-                    ? 'The engine match will stop.'
-                    : 'You can study the position later, but the live game will end.'}
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button variant="outline" onClick={stay}>
-                  Stay
-                </Button>
-                <Button
-                  onClick={() => {
-                    setPending(null)
-                    setMode('analyze')
-                    pending.run()
-                  }}
-                >
-                  Leave {matching ? 'match' : 'game'}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        )}
-        {dialog && (
-          <WorkspaceDialogs
-            key={dialog}
-            c={c}
-            dialog={dialog}
-            kind={kind}
-            opponent={opponentType}
-            onDialogChange={showDialog}
-            onPicture={(picture) => void screenshots.open(picture)}
-            correction={correction}
-          />
-        )}
-        {about > 0 && (
-          <AboutDialog key={about} info={aboutInfo} update={update} onClose={() => setAbout(0)} />
-        )}
+        <Dialog
+          open={!!pending}
+          onOpenChange={(open) => {
+            if (!open) stay()
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Leave this {matching ? 'match' : 'game'}?</DialogTitle>
+              <DialogDescription>
+                Your moves will stay in the library.{' '}
+                {matching
+                  ? 'The engine match will stop.'
+                  : 'You can study the position later, but the live game will end.'}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={stay}>
+                Stay
+              </Button>
+              <Button
+                onClick={() => {
+                  setPending(null)
+                  setMode('analyze')
+                  pending?.run()
+                }}
+              >
+                Leave {matching ? 'match' : 'game'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <WorkspaceDialogs
+          c={c}
+          dialog={dialog}
+          kind={kind}
+          opponent={opponentType}
+          onDialogChange={showDialog}
+          onPicture={(picture) => void screenshots.open(picture)}
+          correction={correction}
+        />
+        <AboutDialog opened={about} info={aboutInfo} update={update} onClose={() => setAbout(0)} />
       </TooltipProvider>
     </BoardAppearanceContext>
   )

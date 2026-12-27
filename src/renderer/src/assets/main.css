@@ -934,13 +934,30 @@
   width: 18px;
   height: 18px;
 }
+.ph-promotion[data-leaving] {
+  pointer-events: none;
+  animation: ph-disappear 0.15s ease-in forwards;
+}
+.ph-promotion[data-leaving] > [role='dialog'] {
+  animation: ph-fold 0.15s ease-in forwards;
+}
 @keyframes ph-appear {
   from {
     opacity: 0;
   }
 }
+@keyframes ph-disappear {
+  to {
+    opacity: 0;
+  }
+}
 @keyframes ph-unfold {
   from {
+    clip-path: var(--unfold, inset(0 0 100%));
+  }
+}
+@keyframes ph-fold {
+  to {
     clip-path: var(--unfold, inset(0 0 100%));
   }
 }
