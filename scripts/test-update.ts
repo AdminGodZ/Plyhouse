@@ -61,13 +61,18 @@ async function offer(info: string): Promise<{ server: Server; url: string }> {
   const text = readFileSync(join(downloads, info), 'utf8')
   const feed = text.replace(/^version: .*$/m, `version: ${VERSION}`)
   assert.notEqual(feed, text)
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     const name = basename(new URL(request.url!, 'http://localhost').pathname)
     if (name === info) return void response.end(feed)
     const file = join(downloads, name)
     if (!existsSync(file)) return void response.writeHead(404).end()
     response.writeHead(200, { 'Content-Length': statSync(file).size })
-    createReadStream(file).pipe(response)
+    // Slowly, to see how the download goes on.
+    for await (const chunk of createReadStream(file, { highWaterMark: 1 << 20 })) {
+      response.write(chunk)
+      await sleep(25)
+    }
+    response.end()
   })
   await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
   return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
@@ -160,6 +165,20 @@ function appImage(): Installed {
   }
 }
 
+/** About Plyhouse shows how far the download is, and then that it's ready. */
+async function followDownload(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'About Plyhouse' }).click()
+  const about = page.getByRole('dialog', { name: 'Plyhouse', exact: true })
+  const progress = about.getByText(/^Downloading 99\.0\.0, \d+%$/)
+  await progress.waitFor({ timeout: 3 * MINUTE })
+  console.log(`  ${await progress.innerText()}`)
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'about-download.png') })
+  await about.getByText(`${VERSION} is ready.`).waitFor({ timeout: 3 * MINUTE })
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'about-ready.png') })
+  await about.getByRole('button', { name: 'Close' }).click()
+  await about.waitFor({ state: 'hidden' })
+}
+
 async function selfUpdate(installed: Installed): Promise<void> {
   const { server, url } = await offer(installed.info)
   try {
@@ -167,6 +186,7 @@ async function selfUpdate(installed: Installed): Promise<void> {
       console.log(restart ? 'Restart now' : 'Quit')
       installed.age(url)
       const page = await installed.open()
+      if (!restart) await followDownload(page)
       const message = page.getByRole('status').filter({ hasText: `Plyhouse ${VERSION} is ready.` })
       await message.waitFor({ timeout: 3 * MINUTE })
       console.log('  downloaded')
@@ -213,7 +233,7 @@ async function offersDownload(file: string): Promise<void> {
   })
   const offer = page.getByRole('status').filter({ hasText: `Plyhouse ${VERSION} is available.` })
   const about = page.getByRole('dialog', { name: 'Plyhouse', exact: true })
-  await about.getByRole('status').getByText(`Plyhouse ${VERSION} is available.`).waitFor()
+  await about.getByRole('status').getByText(`Version ${VERSION} is available.`).waitFor()
   if (screenshots) await page.screenshot({ path: join(screenshots, 'about-update.png') })
   // Home says the same once About Plyhouse is closed.
   await about.getByRole('button', { name: 'Close' }).click()
