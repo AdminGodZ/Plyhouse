@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
 import type { UpdateCheck } from '../src/shared/types'
 
@@ -379,6 +379,59 @@ async function checkEngines(page: Page): Promise<void> {
   await close()
 }
 
+/** Your own checkers engine analyzes, plays a match against Regicide and can be removed. */
+async function addCheckersEngine(page: Page, app: ElectronApplication): Promise<void> {
+  const button = (name: string | RegExp): Locator =>
+    page.getByRole('button', { name, exact: typeof name === 'string' })
+  const dialog = page.getByRole('dialog', { name: 'Engine', exact: true })
+  const names = (): Promise<string[]> => dialog.locator('label b').allInnerTexts()
+  const openSettings = async (): Promise<void> => {
+    await button('Settings').click()
+    await button('Engine settings').click()
+    await dialog.waitFor()
+  }
+  const add = async (file: string): Promise<void> => {
+    // The system's own window for files cannot be clicked from here.
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+    }, file)
+    await dialog.getByRole('button', { name: /^Add your own engine/ }).click()
+  }
+  const folder = resolve('node_modules/.cache/regicide', `host-${process.platform}-${process.arch}`)
+  await button('Checkers').click()
+  await button('New board').click()
+  await openSettings()
+  await add(join(folder, 'CMakeCache.txt'))
+  await dialog.getByRole('alert').waitFor()
+  await add(join(folder, process.platform === 'win32' ? 'test-engine.dll' : 'test-engine.so'))
+  await dialog.getByText('Test Engine 1.0').waitFor()
+  assert.equal(await dialog.getByRole('alert').count(), 0)
+  assert.deepEqual(await names(), ['Regicide', 'Test Engine 1.0'])
+  await dialog.locator('.ph-options[aria-busy="false"]').waitFor()
+  await dialog.getByRole('group', { name: 'Memory', exact: true }).first().waitFor()
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  const analysis = page.getByRole('region', { name: 'Engine analysis' })
+  await analysis.getByText('Test Engine 1.0').waitFor()
+  await analysis.getByText('12–16').or(analysis.getByText('12-16')).first().waitFor()
+  await button('Match').click()
+  await page.getByRole('combobox', { name: 'White engine' }).click()
+  await page.getByRole('option', { name: 'Regicide' }).click()
+  // It has no levels to choose from.
+  assert.ok(await page.getByRole('combobox', { name: 'Black strength' }).isDisabled())
+  assert.ok(await page.getByRole('combobox', { name: 'White strength' }).isEnabled())
+  await button('0.1s').click()
+  await button('Start match').click()
+  await page.getByText('Test Engine 1.0', { exact: true }).first().waitFor()
+  await page.locator('.ph-moves [aria-current="true"]').filter({ hasText: /-/ }).waitFor()
+  await button('Stop match').click()
+  await openSettings()
+  page.once('dialog', (question) => void question.accept())
+  await button('Remove Test Engine 1.0').click()
+  await dialog.getByRole('radio', { name: /^Regicide/, checked: true }).waitFor()
+  assert.deepEqual(await names(), ['Regicide'])
+  await dialog.getByRole('button', { name: 'Done' }).click()
+}
+
 /** Pieces come from the trays or move on the board, with the mouse or with clicks. */
 async function setUpPosition(page: Page): Promise<void> {
   const dialog = page.getByRole('dialog', { name: 'Set up a position' })
@@ -632,6 +685,7 @@ async function main(): Promise<void> {
     await withApp(pictures, readScreenshots)
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
+    await withApp(sounds, addCheckersEngine)
     await withApp(sounds, checkVersion)
     await withApp(sounds, markMoves)
     await withApp(sounds, keepMates)
@@ -659,7 +713,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, sounds, move grades, version check, engine names, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, sounds, move grades, version check, engine names, own checkers engines, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

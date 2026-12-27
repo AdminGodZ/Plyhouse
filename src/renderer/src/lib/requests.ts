@@ -4,8 +4,12 @@ export function uid(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 }
 
+/** What went wrong, without Electron's own words before an error from the main process. */
 export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return (error instanceof Error ? error.message : String(error)).replace(
+    /^Error invoking remote method '[^']*': (?:\w*Error: )?/,
+    ''
+  )
 }
 
 export function isCancelled(error: unknown): boolean {

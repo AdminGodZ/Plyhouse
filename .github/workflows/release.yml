@@ -18,6 +18,7 @@ on:
       - .github/workflows/release.yml
       - .github/release-notes.md
       - electron-builder.yml
+      - native/**
       - build/**
       - scripts/build-regicide.ts
       - scripts/compress-dmg.mjs
@@ -124,7 +125,7 @@ jobs:
       - name: Check that the Linux engine needs only glibc 2.35
         if: runner.os == 'Linux'
         run: |
-          for bin in resources/engines/regicide/linux-x64/regicide; do
+          for bin in resources/engines/regicide/linux-x64/{regicide,checkerboard-host}; do
             echo "$bin:"; ldd "$bin"
             if ldd "$bin" | grep -Eq 'lib(c\+\+|c\+\+abi|stdc\+\+|gcc_s|unwind)'; then
               echo "$bin depends on a C++ runtime library"; exit 1
@@ -138,7 +139,7 @@ jobs:
       - name: Check that the Mac engine needs only what macOS brings along
         if: runner.os == 'macOS'
         run: |
-          for bin in resources/engines/regicide/darwin-*/regicide; do
+          for bin in resources/engines/regicide/darwin-*/{regicide,checkerboard-host}; do
             otool -L "$bin"
             if otool -L "$bin" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
               echo "$bin depends on a library that is not part of macOS"; exit 1
@@ -165,7 +166,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           cd dist/mac*/Plyhouse.app/Contents
-          for bin in MacOS/Plyhouse Resources/engine/regicide/regicide; do
+          for bin in MacOS/Plyhouse Resources/engine/regicide/{regicide,checkerboard-host}; do
             echo "$bin: $(lipo -archs "$bin")"
             test "$(lipo -archs "$bin")" = "${{ matrix.arch || 'x86_64' }}"
           done

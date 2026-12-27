@@ -2,6 +2,7 @@
  * Builds the Regicide checkers engine from source for this platform and architecture, into
  * resources/engines/regicide/<platform>-<arch>/regicide (gitignored). Electron-builder ships that
  * folder as extraResources (engine/regicide), and the app resolves the same path in development.
+ * Next to it goes checkerboard-host, the program that runs people's own checkers engines (native/).
  *
  *   npm run build:regicide
  *
@@ -35,7 +36,9 @@ const root = resolve(__dirname, '..')
 const repository = 'https://github.com/AdminGodZ/Regicide.git'
 const platform = process.platform
 const arch = process.env.REGICIDE_ARCH || process.arch
-const executable = platform === 'win32' ? 'regicide.exe' : 'regicide'
+const suffix = platform === 'win32' ? '.exe' : ''
+const executable = `regicide${suffix}`
+const host = `checkerboard-host${suffix}`
 const cache = join(root, 'node_modules', '.cache', 'regicide')
 
 function run(command: string, args: string[], options: SpawnSyncOptions = {}): void {
@@ -95,12 +98,26 @@ function smokeTest(binary: string): string {
   return best
 }
 
+/** Lets the host run the small engine that is built with it. */
+function hostSmokeTest(binary: string, engine: string): void {
+  const result = spawnSync(binary, [engine], {
+    input: `cmd name\ngo b 0 0 ${'b'.repeat(12)}${'.'.repeat(8)}${'w'.repeat(12)}\n`,
+    encoding: 'utf8',
+    timeout: 60000
+  })
+  // It moves 12-16.
+  if (!result.stdout?.includes(`done 3 ${'b'.repeat(11)}....b....${'w'.repeat(12)}`))
+    throw new Error(
+      `The built host did not run an engine.\n${result.stdout ?? ''}${result.stderr ?? ''}`
+    )
+}
+
 const source = sourceDirectory()
 const flags = targetFlags()
 // One build directory per source checkout, so switching REGICIDE_SRC never confuses CMake's cache.
 const key = createHash('sha256').update(source).digest('hex').slice(0, 12)
 const build = join(cache, `build-${platform}-${arch}-${key}`)
-const configure = [
+const configure = (source: string, build: string, options: string[]): string[] => [
   '-S',
   source,
   '-B',
@@ -108,17 +125,21 @@ const configure = [
   '-G',
   'Ninja',
   '-DCMAKE_BUILD_TYPE=Release',
-  '-DREGICIDE_NATIVE=OFF',
-  '-DREGICIDE_TOOLS=OFF',
-  `-DCMAKE_CXX_FLAGS=${flags}`
+  `-DCMAKE_CXX_FLAGS=${flags}`,
+  ...(platform === 'darwin'
+    ? [
+        '-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0',
+        `-DCMAKE_OSX_ARCHITECTURES=${arch === 'arm64' ? 'arm64' : 'x86_64'}`
+      ]
+    : []),
+  ...options
 ]
-if (platform === 'darwin')
-  configure.push(
-    '-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0',
-    `-DCMAKE_OSX_ARCHITECTURES=${arch === 'arm64' ? 'arm64' : 'x86_64'}`
-  )
-run('cmake', configure)
+run('cmake', configure(source, build, ['-DREGICIDE_NATIVE=OFF', '-DREGICIDE_TOOLS=OFF']))
 run('cmake', ['--build', build, '--target', 'regicide'])
+// Not in Regicide's own build: this one is Plyhouse's.
+const hostBuild = join(cache, `host-${platform}-${arch}`)
+run('cmake', configure(join(root, 'native'), hostBuild, []))
+run('cmake', ['--build', hostBuild])
 
 const destination = join(root, 'resources', 'engines', 'regicide', `${platform}-${arch}`)
 mkdirSync(destination, { recursive: true })
@@ -131,7 +152,9 @@ else {
   console.warn('This Regicide checkout has no LICENSE. Use a licensed revision for distribution.')
 }
 copyFileSync(join(build, executable), binary)
-if (platform !== 'win32') chmodSync(binary, 0o755)
+const hostBinary = join(destination, host)
+copyFileSync(join(hostBuild, host), hostBinary)
+if (platform !== 'win32') for (const file of [binary, hostBinary]) chmodSync(file, 0o755)
 const commit = output('git', ['rev-parse', 'HEAD'], source)
 const dirty = commit && output('git', ['status', '--porcelain', '--untracked-files=no'], source)
 writeFileSync(
@@ -148,6 +171,11 @@ writeFileSync(
     2
   ) + '\n'
 )
+if (arch === process.arch)
+  hostSmokeTest(
+    hostBinary,
+    join(hostBuild, platform === 'win32' ? 'test-engine.dll' : 'test-engine.so')
+  )
 const proof =
   arch === process.arch
     ? `first move from the start: ${smokeTest(binary)}`

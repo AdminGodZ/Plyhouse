@@ -1751,6 +1751,7 @@
   transform: rotate(90deg);
 }
 .ph-expert > summary > b {
+  white-space: nowrap;
   font-size: 14px;
   font-weight: 500;
   color: var(--foreground);
@@ -1980,7 +1981,10 @@ body:has(.ph-setup-drag) {
     background-color 0.14s,
     box-shadow 0.14s;
 }
-.ph-tiles > button:hover {
+.ph-tiles > button:disabled {
+  opacity: 0.4;
+}
+.ph-tiles > button:hover:not(:disabled) {
   background: var(--accent);
   color: var(--foreground);
 }
@@ -2000,7 +2004,7 @@ body:has(.ph-setup-drag) {
   opacity: 0.72;
   transition: opacity 0.14s;
 }
-.ph-level:is(:hover, [aria-pressed='true']) > :first-child {
+.ph-level:is(:hover:not(:disabled), [aria-pressed='true']) > :first-child {
   opacity: 1;
 }
 .ph-pile {

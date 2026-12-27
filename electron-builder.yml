@@ -32,12 +32,15 @@ extraResources:
     to: THIRD_PARTY_NOTICES.md
   - from: LICENSE
     to: LICENSE.txt
-  # The checkers engine, built for the packaging machine by `npm run build:regicide`.
+  # The checkers engine and the program that runs people's own ones, built for the packaging machine
+  # by `npm run build:regicide`.
   - from: resources/engines/regicide/${platform}-${arch}
     to: engine/regicide
     filter:
       - regicide
       - regicide.exe
+      - checkerboard-host
+      - checkerboard-host.exe
       - LICENSE.txt
       - build-info.json
 win:

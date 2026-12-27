@@ -1,12 +1,9 @@
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { UciEngine } from './uci'
-import {
-  RegicideEngine,
-  REGICIDE_DEFAULT_OPTIONS,
-  REGICIDE_OPTIONS,
-  regicideDatabaseFolder
-} from './regicide'
+import { CheckerBoardEngine } from './checkerboard'
+import { checkEngineFile } from './engine-file'
+import { RegicideEngine, REGICIDE_DEFAULT_OPTIONS, regicideDatabaseFolder } from './regicide'
 import { annotateFinalBookMoves } from './annotate-final-book'
 import { reviewCheckersMoves } from './checkers-review'
 import { reviewEngineCount, reviewMoves, reviewStretches } from './chess-review'
@@ -15,9 +12,10 @@ import { snapshotBackend, profileHash, type EvidenceSnapshot } from './mate-evid
 import { createMateEvidence } from './review-mate-evidence'
 import { engineLimit } from './engine-limits'
 import {
-  REGICIDE_NAME,
+  REGICIDE_BUILD_COMMAND,
   bundledEnginePath,
   bundledEngines,
+  checkerBoardHostPath,
   engineDisplayName,
   isBundledChessEngineId,
   isRegicide,
@@ -48,16 +46,25 @@ export function defaultRegicidePath(): string {
   return regicideBinaryPath(resolve('resources/engines/regicide'))
 }
 
+type Engine = UciEngine | RegicideEngine | CheckerBoardEngine
+
+/** How long an engine without work waits for more, in case the next search is for it. */
+const IDLE_MS = 15_000
+/** An engine whose opponent is another one waits longer: that one may think for a while. */
+const PARKED_MS = 60_000
+
 interface EngineChannel {
-  engine: UciEngine | RegicideEngine
+  engine: Engine
   /** The other engines sharing a review. */
-  helpers?: (UciEngine | RegicideEngine)[]
+  helpers?: Engine[]
   reusableId?: string
   idle?: NodeJS.Timeout
 }
 
 export class EngineManager {
   private channels = new Map<string, EngineChannel>()
+  /** The other engine of a match, waiting for its turn. */
+  private parked: EngineChannel | null = null
   private reviewId: string | null = null
   private reviewToken: symbol | null = null
   private reviewAbort: AbortController | null = null
@@ -76,8 +83,23 @@ export class EngineManager {
     if (isRegicide(profile)) return regicideUnavailable(this.regicidePath)
     return undefined
   }
+  /**
+   * The engine of a checkers profile: Regicide, or someone's own engine. That one is made for
+   * CheckerBoard when it is a library, and another Regicide when it is a program.
+   */
+  private checkers(profile: EngineProfile): RegicideEngine | CheckerBoardEngine {
+    if (profile.bundled) return this.regicide(profile, this.regicidePath)
+    const path = profile.path!
+    if (!checkEngineFile(path).library) return this.regicide(profile, path)
+    const host = checkerBoardHostPath(this.regicidePath)
+    if (!existsSync(host))
+      throw new Error(
+        `Plyhouse cannot run your own checkers engines here. Run "${REGICIDE_BUILD_COMMAND}" in the Plyhouse folder, then restart Plyhouse.`
+      )
+    return new CheckerBoardEngine(host, path)
+  }
   /** A Regicide process with the profile's settings. */
-  private regicide(profile: EngineProfile): RegicideEngine {
+  private regicide(profile: EngineProfile, path: string): RegicideEngine {
     const unavailable = this.availability(profile)
     if (unavailable) throw new Error(unavailable)
     const folder = regicideDatabaseFolder(profile.options)
@@ -85,14 +107,19 @@ export class EngineManager {
       throw new Error(
         `The endgame database folder ${folder} does not exist. Choose another folder in Regicide's settings, or clear it.`
       )
-    return new RegicideEngine(this.regicidePath)
+    return new RegicideEngine(path)
   }
-  cancel(channel: SearchRequest['channel']): void {
+  /** Ends the engines at work for a channel. */
+  private end(channel: SearchRequest['channel']): void {
     const current = this.channels.get(channel)
     clearTimeout(current?.idle)
     current?.engine.dispose()
     for (const helper of current?.helpers ?? []) helper.dispose()
     this.channels.delete(channel)
+  }
+  cancel(channel: SearchRequest['channel']): void {
+    this.end(channel)
+    if (channel === 'play') this.unpark()
     if (channel === 'review') {
       this.reviewAbort?.abort()
       this.reviewAbort = null
@@ -113,22 +140,21 @@ export class EngineManager {
     if (this.reviewId === id) this.cancel('review')
   }
   async inspect(profile: EngineProfile): Promise<EngineProfile> {
-    if (isRegicide(profile)) {
-      const unavailable = this.availability(profile)
-      if (unavailable) throw new Error(unavailable)
-      const engine = new RegicideEngine(this.regicidePath)
+    if (profile.games?.includes('checkers')) {
+      const engine = this.checkers({ ...profile, options: {} })
       try {
-        await engine.inspect()
+        const { name, options, ...found } = await engine.inspect()
         return {
           ...profile,
-          name: REGICIDE_NAME,
-          games: ['checkers'],
-          availableOptions: REGICIDE_OPTIONS.map((option) => ({ ...option }))
+          ...found,
+          name: engineDisplayName(profile, name),
+          availableOptions: options.map((option) => ({ ...option }))
         }
       } finally {
         engine.dispose()
       }
     }
+    if (profile.path) checkEngineFile(profile.path)
     const engine = new UciEngine(profile, bundledEnginePath(this.bundledPath, profile))
     try {
       const info = await engine.inspect()
@@ -150,6 +176,48 @@ export class EngineManager {
       engine.dispose()
     }
   }
+  /** The running engine that can take the next search of a channel. Any other one of it ends. */
+  private session(
+    channel: SearchRequest['channel'],
+    reusableId: string | undefined
+  ): EngineChannel | undefined {
+    const usable = ({ reusableId, engine }: EngineChannel): boolean =>
+      !!reusableId &&
+      !engine.isClosed() &&
+      // Only the end of its process ends a Regicide search early.
+      !(engine instanceof RegicideEngine && engine.isSearching())
+    const current = this.channels.get(channel)
+    if (current && usable(current) && current.reusableId === reusableId) return current
+    if (channel !== 'play') {
+      this.end(channel)
+      return undefined
+    }
+    // Two engines take turns in a match. Each keeps running while the other one thinks.
+    const waiting = this.parked
+    const found =
+      waiting && usable(waiting) && waiting.reusableId === reusableId ? waiting : undefined
+    if (found) this.parked = null
+    if (current && usable(current)) {
+      this.channels.delete(channel)
+      this.unpark()
+      this.park(current)
+    } else this.end(channel)
+    return found
+  }
+  private park(session: EngineChannel): void {
+    clearTimeout(session.idle)
+    if (!(session.engine instanceof RegicideEngine)) void session.engine.stop()
+    this.parked = session
+    session.idle = setTimeout(() => {
+      if (this.parked === session) this.unpark()
+    }, PARKED_MS)
+    session.idle.unref()
+  }
+  private unpark(): void {
+    clearTimeout(this.parked?.idle)
+    this.parked?.engine.dispose()
+    this.parked = null
+  }
   async search(value: SearchRequest, emit: (update: EngineUpdate) => void): Promise<SearchResult> {
     const request = validateSearch(value)
     if (request.channel === 'review')
@@ -157,37 +225,29 @@ export class EngineManager {
     const profile = this.storage.engine(request.engineId)
     const game = request.game ?? 'chess'
     assertEnginePlays(profile, game)
-    if (game === 'checkers' && !isRegicide(profile))
-      throw new Error(`${profile.name} cannot be run for checkers. Choose Regicide.`)
     // Compiling bundled Stockfish's WASM on each move costs more than many searches.
-    // Keep at most one worker per interactive channel. Custom engines retain their
+    // Keep at most one worker per interactive channel. Custom chess engines retain their
     // process-per-search isolation. Reviews continue to own a separate process.
     // Live analysis follows one game, so its engine also keeps its hash table from move to move
     // and carries on where it was instead of starting over. So does a player at full strength.
-    // A weaker one must not know what a stronger search found.
+    // A weaker one must not know what a stronger search found. Your own checkers engine has no
+    // levels, and may need a while to load its database.
     const keepsHash = request.channel === 'live' || request.elo === undefined
     const reusableId =
-      profile.bundled && (isBundledChessEngineId(profile.id) || (keepsHash && isRegicide(profile)))
+      (profile.bundled && isBundledChessEngineId(profile.id)) || (keepsHash && game === 'checkers')
         ? profile.id
         : undefined
-    const previous = this.channels.get(request.channel)
-    let engine: UciEngine | RegicideEngine
-    if (
-      reusableId &&
-      previous?.reusableId === reusableId &&
-      !previous.engine.isClosed() &&
-      // Only the end of its process ends a Regicide search early.
-      (previous.engine instanceof UciEngine || !previous.engine.isSearching())
-    ) {
+    const previous = this.session(request.channel, reusableId)
+    let engine: Engine
+    if (previous) {
       clearTimeout(previous.idle)
       engine = previous.engine
-      // UciEngine serializes searches until the old bestmove acknowledges stop.
-      if (engine instanceof UciEngine) void engine.stop()
+      // These engines serialize searches until the old one has ended.
+      if (!(engine instanceof RegicideEngine)) void engine.stop()
     } else {
-      this.cancel(request.channel)
       engine =
         game === 'checkers'
-          ? this.regicide(profile)
+          ? this.checkers(profile)
           : new UciEngine(profile, bundledEnginePath(this.bundledPath, profile))
     }
     const session: EngineChannel = { engine, reusableId }
@@ -204,10 +264,10 @@ export class EngineManager {
       if (!current()) throw new Error('Search cancelled')
       if (reusableId) {
         session.idle = setTimeout(() => {
-          if (current()) this.cancel(request.channel)
-        }, 15_000)
+          if (current()) this.end(request.channel)
+        }, IDLE_MS)
         session.idle.unref()
-      } else this.cancel(request.channel)
+      } else this.end(request.channel)
       return { ...result, engineName: engineDisplayName(profile, result.engineName) }
     } catch (error) {
       if (!current()) throw new Error('Search cancelled', { cause: error })
@@ -402,7 +462,7 @@ export class EngineManager {
     this.cancel('review')
     const engines = Array.from(
       { length: Math.min(this.reviewEngines(profile), nodes.length + 1) },
-      () => this.regicide(profile)
+      () => this.regicide(profile, this.regicidePath)
     )
     const [engine, ...helpers] = engines
     const token = Symbol(value.id)
@@ -469,6 +529,9 @@ export class EngineManager {
       for (const running of [engine, ...helpers]) running.hardTerminate()
     }
     this.channels.clear()
+    clearTimeout(this.parked?.idle)
+    this.parked?.engine.hardTerminate()
+    this.parked = null
     this.reviewId = null
     this.reviewToken = null
   }

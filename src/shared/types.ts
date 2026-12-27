@@ -64,6 +64,11 @@ export interface EngineProfile {
   availableOptions?: EngineOption[]
   /** The games this engine plays. Absent for engines stored before checkers existed: chess. */
   games?: GameKind[]
+  /**
+   * Your own checkers engines: for whom a high score is good, the side to move or always one color
+   * (see checkerboard.ts).
+   */
+  scoreSide?: 'mover' | 'black' | 'white'
   /** Set when the engine cannot run here, saying why and how to fix it (a bundled engine not built). */
   unavailable?: string
 }
@@ -79,7 +84,7 @@ export interface EngineLine {
   /**
    * Checkers only: `mate` is a win the endgame database proves. Its distance counts the moves to
    * the next capture or man move the tables require (or to reaching the tables), not to the end of
-   * the game, so read it as "won", not "wins in N".
+   * the game, so read it as "won", not "wins in N". Your own engine only says that it has won.
    */
   proof?: 'database'
 }
@@ -255,7 +260,7 @@ export interface PlyhouseAPI {
   /** Saves a game file; `format` picks the extension (PGN unless given). */
   exportFile(text: string, title: string, format?: 'PGN' | 'PDN'): Promise<boolean>
   savePreferences(preferences: Preferences): Promise<void>
-  addEngine(): Promise<EngineProfile | null>
+  addEngine(game: GameKind): Promise<EngineProfile | null>
   updateEngine(engine: EngineProfile): Promise<EngineProfile>
   removeEngine(id: string): Promise<void>
   inspectEngine(id: string): Promise<EngineProfile>

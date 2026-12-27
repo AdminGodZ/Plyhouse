@@ -9,11 +9,10 @@ import { movesText, resultText } from '@/lib/study-text'
 import { GAMES, detectKind, gameKind, rulesFor, type GameKind } from '../../../../shared/games'
 import { mainline } from '../../../../shared/game'
 import type { GameDocument } from '../../../../shared/types'
+import { messageOf } from '@/lib/requests'
 import { BoardThumbnail } from './BoardThumbnail'
 
 const PASTE_KEYS = window.api?.platform === 'darwin' ? ['⌘', 'V'] : ['Ctrl', 'V']
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
 
 /** The game that was found, before it opens. */
 function Found({ game }: { game: GameDocument }): React.JSX.Element {

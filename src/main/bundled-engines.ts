@@ -49,6 +49,14 @@ export function regicideBinaryPath(
   return join(root, `${platform}-${arch}`, platform === 'win32' ? 'regicide.exe' : 'regicide')
 }
 
+/** The program that runs people's own checkers engines, next to Regicide (see checkerboard.ts). */
+export function checkerBoardHostPath(regicidePath: string): string {
+  return join(
+    dirname(regicidePath),
+    regicidePath.endsWith('.exe') ? 'checkerboard-host.exe' : 'checkerboard-host'
+  )
+}
+
 /** Why Regicide cannot run from `path`, or undefined when it can. */
 export function regicideUnavailable(path: string): string | undefined {
   try {

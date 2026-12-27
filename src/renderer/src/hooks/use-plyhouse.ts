@@ -27,6 +27,8 @@ import { prepareToClose } from '@/lib/close-request'
 import { isCancelled, messageOf, uid } from '@/lib/requests'
 import { defaultPreferences, playMoveTime, playSearchDepth } from '../../../shared/validation'
 import {
+  GAME_KINDS,
+  chosenEngine,
   detectKind,
   enginePlays,
   engineIdFor,
@@ -1235,20 +1237,24 @@ export function usePlyhouse(): PlyhouseController {
     [api, reportError]
   )
 
-  const addEngine = useCallback(async () => {
-    if (!api) {
-      setError('Adding engines requires the desktop app.')
-      return
-    }
-    try {
-      const profile = await api.addEngine()
-      if (!profile) return
-      upsertEngine(profile)
-      setPreferences({ engineId: profile.id })
-    } catch (e) {
-      reportError(e)
-    }
-  }, [api, upsertEngine, setPreferences, reportError])
+  const addEngine = useCallback(
+    async (kind: GameKind) => {
+      if (!api) {
+        setError('Adding engines requires the desktop app.')
+        return
+      }
+      setError(null)
+      try {
+        const profile = await api.addEngine(kind)
+        if (!profile) return
+        upsertEngine(profile)
+        setPreferences(chosenEngine(kind, profile.id))
+      } catch (e) {
+        reportError(e)
+      }
+    },
+    [api, upsertEngine, setPreferences, reportError]
+  )
 
   const inspectEngine = useCallback(
     async (id: string): Promise<EngineProfile> => {
@@ -1286,7 +1292,11 @@ export function usePlyhouse(): PlyhouseController {
         setEngineRevision((revision) => revision + 1)
         const remaining = engines.filter((e) => e.id !== id)
         setEngines(remaining)
-        if (prefsRef.current.engineId === id) setPreferences({ engineId: remaining[0]?.id ?? '' })
+        for (const kind of GAME_KINDS)
+          if (engineIdFor(kind, prefsRef.current) === id)
+            setPreferences(
+              chosenEngine(kind, remaining.find((engine) => enginePlays(engine, kind))?.id ?? '')
+            )
       } catch (e) {
         reportError(e)
       }

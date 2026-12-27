@@ -9,8 +9,9 @@ import { Stepper } from '@/components/ui/stepper'
 import { Switch } from '@/components/ui/switch'
 import type { PlyhouseController } from '@/lib/controller-types'
 import { forgetInspected, inspectedEngine, rememberInspected } from '@/lib/inspected-engines'
+import { messageOf } from '@/lib/requests'
 import { segmentedProps } from '@/lib/segmented'
-import { engineIdFor, enginePlays, type GameKind } from '../../../../shared/games'
+import { chosenEngine, engineIdFor, enginePlays, type GameKind } from '../../../../shared/games'
 import type { EngineOption, EngineProfile } from '../../../../shared/types'
 import { defaultPreferences } from '../../../../shared/validation'
 
@@ -19,6 +20,14 @@ const ABOUT: Record<string, string> = {
   stockfish: 'The strongest. Comes with Plyhouse.',
   'stockfish-lite': 'Smaller and starts faster. Comes with Plyhouse.',
   regicide: 'Plays checkers. Comes with Plyhouse.'
+}
+/** The engines you can add. */
+const OWN: Record<GameKind, string> = {
+  chess: 'Any chess engine that speaks UCI.',
+  checkers:
+    window.api?.platform === 'win32'
+      ? 'KingsRow, Cake or another CheckerBoard engine, or another Regicide.'
+      : `A CheckerBoard engine made for ${window.api?.platform === 'darwin' ? 'the Mac' : 'Linux'}, or another Regicide.`
 }
 /** Set elsewhere: the number of lines in the analysis settings, the strength when a game starts. */
 const SET_ELSEWHERE = ['MultiPV', 'UCI_LimitStrength', 'UCI_Elo', 'Skill Level']
@@ -43,9 +52,11 @@ const memoryLabel = (megabytes: number): string =>
 
 function memorySizes(option: EngineOption, value: number): number[] {
   const max = option.max ?? 1024
-  const sizes = MEMORY.filter((size) => size <= max)
+  const sizes = [...new Set([...MEMORY.filter((size) => size <= max), max, value])]
+  sizes.sort((a, b) => a - b)
   // The smallest ones make room for larger ones.
-  return [...new Set([...sizes, max].slice(-5).concat(value))].sort((a, b) => a - b)
+  while (sizes.length > 5) sizes.splice(sizes[0] === value ? 1 : 0, 1)
+  return sizes
 }
 
 function OptionRow({
@@ -118,7 +129,9 @@ export function EngineSettings({
   /** The engine with the options it has, which it says once it runs, and with the latest changes. */
   const [found, setFound] = useState<EngineProfile | undefined>(() => inspectedEngine(engineId))
   const [error, setError] = useState('')
-  const { inspectEngine: inspect, saveEngine } = c
+  const { inspectEngine: inspect, saveEngine, clearError } = c
+  // Read here, so not once more on the board.
+  useEffect(() => clearError, [clearError])
   const profile = found?.id === engineId ? found : engines.find((engine) => engine.id === engineId)
   const ready = !!profile?.availableOptions
   const options = (profile?.availableOptions ?? (profile?.bundled ? EXPECTED : [])).filter(
@@ -146,7 +159,7 @@ export function EngineSettings({
         setFound(inspected)
       })
       .catch((problem) => {
-        if (!stale) setError(problem instanceof Error ? problem.message : String(problem))
+        if (!stale) setError(messageOf(problem))
       })
     return () => {
       stale = true
@@ -175,7 +188,7 @@ export function EngineSettings({
     save()
     setError('')
     setFound(inspectedEngine(id))
-    c.setPreferences({ engineId: id })
+    c.setPreferences(chosenEngine(kind, id))
   }
   const remove = (engine: EngineProfile): void => {
     if (!window.confirm(`Remove ${engine.name}?`)) return
@@ -275,13 +288,13 @@ export function EngineSettings({
             )}
           </label>
         ))}
-        {/* Your own engines speak UCI, a language for chess. */}
-        {kind === 'chess' && (
-          <button type="button" className="ph-engine-choice" onClick={() => void c.addEngine()}>
-            <Plus />
+        <button type="button" className="ph-engine-choice" onClick={() => void c.addEngine(kind)}>
+          <Plus />
+          <span className="min-w-0 flex-1">
             <b>Add your own engine</b>
-          </button>
-        )}
+            <small>{OWN[kind]}</small>
+          </span>
+        </button>
       </div>
       <div className="ph-options" inert={!ready} aria-busy={!ready && !error}>
         <OptionRow
