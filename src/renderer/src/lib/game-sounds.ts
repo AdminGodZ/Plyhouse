@@ -4,7 +4,8 @@ import type { MatchState } from './controller-types'
 
 export interface SoundPosition {
   game: GameDocument
-  status: MatchState['status']
+  /** `away`: no board is open. `idle`: a board without a running game, such as in Analyze. */
+  status: MatchState['status'] | 'away'
 }
 
 export type SoundCue =
@@ -32,8 +33,13 @@ function moveCues(game: GameDocument): SoundCue[] {
   return cues
 }
 
-/** Only a newly appended child of the last live position is a move. Visiting an existing
- * node, removing a branch, updating clocks and loading a saved position stay silent. */
+const isFree = (status: SoundPosition['status']): boolean => status === 'idle' || status === 'ended'
+
+/**
+ * In a live game, only a newly appended child of the last position is a move. Outside of one, new
+ * moves sound too, and so does stepping forward to the next one. Going back, jumping to another
+ * move, removing a branch, updating clocks and loading a saved position stay silent.
+ */
 export function gameSoundCues(
   previous: SoundPosition | null,
   { game, status }: SoundPosition
@@ -42,12 +48,14 @@ export function gameSoundCues(
   if (game.id !== previous.game.id)
     return status === 'running' && game.currentId === game.rootId ? ['start'] : []
   const ending = status === 'ended' || status === 'between'
+  const parent = game.nodes[game.currentId]?.parentId
+  const added = !previous.game.nodes[game.currentId]
+  const next = parent === previous.game.currentId
   const moved =
-    previous.status === 'running' &&
-    (status === 'running' || ending) &&
-    !previous.game.nodes[game.currentId] &&
-    game.nodes[game.currentId]?.parentId === previous.game.currentId
-  const cues = moved ? moveCues(game) : []
+    previous.status === 'running'
+      ? (status === 'running' || ending) && added && next
+      : isFree(previous.status) && isFree(status) && (added || next)
+  const cues = moved && parent ? moveCues(game) : []
   if (ending && (previous.status === 'running' || previous.status === 'paused')) cues.push('end')
   return cues
 }

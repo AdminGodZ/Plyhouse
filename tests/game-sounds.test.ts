@@ -35,10 +35,39 @@ test('only newly played moves sound, including a move played again after a takeb
   assert.deepEqual(gameSoundCues(live(before), live(capture)), [])
   assert.deepEqual(gameSoundCues(live(capture), live(undone)), [])
   assert.deepEqual(gameSoundCues(live(undone), live(GAMES.chess.play(undone, 'exd5'))), ['capture'])
+})
+
+test('without a running game, new moves and steps forward sound', () => {
+  const root = GAMES.chess.createGame()
+  const first = GAMES.chess.play(root, 'e4')
+  const reply = GAMES.chess.play(first, 'd5')
+  const line = GAMES.chess.play(reply, 'exd5')
+  const at = (game: GameDocument, currentId = game.currentId): GameDocument => ({
+    ...game,
+    currentId
+  })
+  for (const status of ['idle', 'ended'] as const) {
+    const cues = (before: GameDocument, after: GameDocument): SoundCue[] =>
+      gameSoundCues({ game: before, status }, { game: after, status })
+    assert.deepEqual(cues(root, first), ['move'])
+    assert.deepEqual(cues(reply, line), ['capture'])
+    // Several moves of an engine line at once: the last one lands.
+    assert.deepEqual(cues(first, line), ['capture'])
+    assert.deepEqual(cues(at(line, first.currentId), at(line, reply.currentId)), ['move'])
+    assert.deepEqual(cues(at(line, reply.currentId), line), ['capture'])
+    assert.deepEqual(cues(line, at(line, reply.currentId)), [])
+    assert.deepEqual(cues(at(line, root.currentId), line), [])
+    assert.deepEqual(cues(line, at(line, root.currentId)), [])
+    assert.deepEqual(cues(line, removeNode(line, line.currentId)), [])
+    assert.deepEqual(cues(line, { ...line, title: 'Renamed' }), [])
+    assert.deepEqual(cues(line, GAMES.chess.createGame()), [])
+  }
+  // Opening a study, or leaving a running game for its analysis, is no move.
   assert.deepEqual(
-    gameSoundCues({ game: root, status: 'idle' }, { game: first, status: 'idle' }),
+    gameSoundCues({ game: root, status: 'away' }, { game: first, status: 'idle' }),
     []
   )
+  assert.deepEqual(gameSoundCues(live(first), { game: reply, status: 'idle' }), [])
 })
 
 test('new games and results sound once across pauses and engine match rounds', () => {

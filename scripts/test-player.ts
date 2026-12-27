@@ -73,6 +73,44 @@ async function readScreenshots(page: Page): Promise<void> {
   assert.match((await pieceOn('c3')) ?? '', /white knight/i)
 }
 
+/** Counts what the app sends to the speakers. */
+async function listen(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    Object.assign(window, { heard: 0 })
+    AudioBufferSourceNode.prototype.start = function (when) {
+      if (this.context.state === 'running') (window as unknown as { heard: number }).heard++
+      start.call(this, when)
+    }
+  })
+  return async () => {
+    await page.waitForTimeout(250)
+    return page.evaluate(() => {
+      const heard = (window as unknown as { heard: number }).heard
+      Object.assign(window, { heard: 0 })
+      return heard
+    })
+  }
+}
+
+/** Moves on a new board, which nobody plays against, still sound. */
+async function hearAnalysis(page: Page): Promise<void> {
+  const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
+  const heard = await listen(page)
+  await button('New board').first().click()
+  await page.locator('[data-square="e2"]').click()
+  await page.locator('[data-square="e4"]').click()
+  assert.equal(await heard(), 1)
+  await button('Previous move').click()
+  assert.equal(await heard(), 0)
+  await button('Next move').click()
+  assert.equal(await heard(), 1)
+  await button('Mute game sounds').click()
+  await button('Previous move').click()
+  await button('Next move').click()
+  assert.equal(await heard(), 0)
+}
+
 async function play(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
     page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -185,8 +223,10 @@ async function play(page: Page): Promise<void> {
 async function main(): Promise<void> {
   const library = await mkdtemp(join(tmpdir(), 'plyhouse-player-'))
   const pictures = await mkdtemp(join(tmpdir(), 'plyhouse-pictures-'))
+  const sounds = await mkdtemp(join(tmpdir(), 'plyhouse-sounds-'))
   try {
     await withApp(pictures, readScreenshots)
+    await withApp(sounds, hearAnalysis)
     await withApp(library, play)
     await withApp(library, async (page) => {
       await page.getByRole('button', { name: 'Enable game sounds' }).click()
@@ -210,11 +250,12 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, sounds, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
     await rm(pictures, { recursive: true, force: true, maxRetries: 5 })
+    await rm(sounds, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 void main().catch((error) => {

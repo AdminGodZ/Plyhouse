@@ -84,7 +84,7 @@ Click the study title to rename it. **Home** saves the study to your library, in
 
 Open **Customize** on Home or **Settings → Customize** at the board. In **Colors**, choose a preset or a custom color. The default board follows your choice. Pick a board in **Boards** to keep its colors independent.
 
-In **Sounds**, preview moves and captures, adjust volume or choose which pieces you hear. **By game** uses wood for chess and lighter discs for checkers. The speaker button mutes or restores sound without changing the volume. Analysis and replays stay silent.
+In **Sounds**, preview moves and captures, adjust volume or choose which pieces you hear. **By game** uses wood for chess and lighter discs for checkers. The speaker button mutes or restores sound without changing the volume. When you analyze, you hear the moves you play and the ones you step forward to.
 
 <details>
 <summary><strong>Keyboard shortcuts and board controls</strong></summary>
