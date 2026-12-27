@@ -122,6 +122,9 @@ function windows(): Installed {
   const config = join(folder, 'resources', 'app-update.yml')
   const original = readFileSync(config, 'utf8')
   assert.match(original, /owner: AdminGodZ\s+repo: Plyhouse/)
+  // The installer keeps a copy of itself, and the app only downloads what differs from it. Here
+  // that's nothing. Without the copy, the first update is a whole download to follow.
+  rmSync(join(process.env.LOCALAPPDATA!, 'plyhouse-updater', 'installer.exe'))
   return {
     info: 'latest.yml',
     open: () => open(resolve(executable)),
@@ -170,7 +173,10 @@ async function followDownload(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'About Plyhouse' }).click()
   const about = page.getByRole('dialog', { name: 'Plyhouse', exact: true })
   const progress = about.getByText(/^Downloading 99\.0\.0, \d+%$/)
-  await progress.waitFor({ timeout: 3 * MINUTE })
+  await progress.waitFor({ timeout: MINUTE }).catch(async (error) => {
+    console.log(`  About Plyhouse says: ${await about.innerText()}`)
+    throw error
+  })
   console.log(`  ${await progress.innerText()}`)
   if (screenshots) await page.screenshot({ path: join(screenshots, 'about-download.png') })
   await about.getByText(`${VERSION} is ready.`).waitFor({ timeout: 3 * MINUTE })
