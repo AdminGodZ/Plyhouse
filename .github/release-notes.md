@@ -1,19 +1,17 @@
-## What's new in 1.4
+## What's new in 1.5
 
-Most of Plyhouse has a new look, and several things are easier to do.
+Checkers now has nearly everything chess has, and the engines can use your whole computer.
 
-- **Game review.** A review has its own tab with both sides' accuracy, a graph of the game and every grade. **Next key move** takes you through the moments that decided the game.
-- **Starting a game.** Pick a level, your color and the time from tiles, or set your own time. The next game starts with your last choices.
-- **Setting up a position.** Drag pieces onto the board, move them around and drag them off again, in chess and in checkers.
-- **Analyzing a game.** Paste a game and see its board before you open it. Your latest games are one click away.
-- **Library.** Every study shows how the game ended, with a search and a filter.
-- **Engine settings.** Pick an engine from a list. Changes apply right away.
-- **Promotion.** Choose the new piece right on the board.
-- **Dark mode** is black now instead of gray.
-- **Sounds** also play while you analyze.
-- **About Plyhouse** shows the search for a new version in its logo.
+- **Checkers screenshots.** Paste a picture of a checkers board, for example from a live stream, and its position opens with the engine running. Plyhouse sees by itself whether it is chess or checkers, and names squares that were hard to read. The board has to be 8 × 8 and seen from straight above.
+- **Your own checkers engines.** Add an engine made for CheckerBoard, such as KingsRow, Cake or GuiNN, or another build of Regicide. It analyzes and plays, and in **Match** you can pair any two. KingsRow and Cake only exist for Windows.
+- **Checkers reviews** have the same grades as chess now, with **Brilliant**, **Great**, **Miss** and **Book**. The board shows the grade on the piece that moved.
+- **Fairer grades in lost games.** A move that gives material away there is a **Mistake** now, no longer **Excellent**, in chess and checkers. Checkers reviews also say how many pieces it gave away. Choose **Review again** to regrade an older game.
+- **Full strength.** In the engine settings, let an engine use every processor core and far more memory, and choose how long it thinks about each move. The usual settings stay easy on your computer.
+- **Evaluation bar.** It moves calmly instead of jumping with every new depth. When the engine has found a mate, the bar keeps it from move to move.
+- **Drawing.** Right-click a square to mark it, or drag with the right button to draw an arrow, on both boards. PGN and PDN files keep your drawings.
+- **Sounds.** Chess pieces sound like soft wood now.
 
-Popups open at their full size and no longer grow while you look at them. Home shows a tab for each game even before your first study, and buttons and menus react when you point at them.
+Popups fade out when you close them, Home stays in place when you switch games, and the grade icons sit exactly in the middle of their circles.
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 
