@@ -1,10 +1,19 @@
-## What's new in 1.3
+## What's new in 1.4
 
-- **Analyze a screenshot.** Copy a picture of a chessboard, for example from a live stream, and paste it anywhere in Plyhouse with `Ctrl` + `V` or `⌘` + `V`. The position opens with the engine running, seen from the same side as in the picture.
-- **Help where a picture is unclear.** Plyhouse names squares that were hard to read or covered, and asks when it can't see whose turn it is. One click changes the side to move, another lets you correct the pieces.
-- **Private.** Plyhouse reads the picture on your computer, without a connection.
+Most of Plyhouse has a new look, and several things are easier to do.
 
-It reads chess, not checkers, on a flat board seen straight from above.
+- **Game review.** A review has its own tab with both sides' accuracy, a graph of the game and every grade. **Next key move** takes you through the moments that decided the game.
+- **Starting a game.** Pick a level, your color and the time from tiles, or set your own time. The next game starts with your last choices.
+- **Setting up a position.** Drag pieces onto the board, move them around and drag them off again, in chess and in checkers.
+- **Analyzing a game.** Paste a game and see its board before you open it. Your latest games are one click away.
+- **Library.** Every study shows how the game ended, with a search and a filter.
+- **Engine settings.** Pick an engine from a list. Changes apply right away.
+- **Promotion.** Choose the new piece right on the board.
+- **Dark mode** is black now instead of gray.
+- **Sounds** also play while you analyze.
+- **About Plyhouse** shows the search for a new version in its logo.
+
+Popups open at their full size and no longer grow while you look at them. Home shows a tab for each game even before your first study, and buttons and menus react when you point at them.
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 

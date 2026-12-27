@@ -1,5 +1,5 @@
 {
-  "engine": "Stockfish 19 Full, depth 16",
+  "engine": "Stockfish 19, depth 16",
   "puzzle": {
     "fen": "rn2kb1r/p3qppp/2p2n2/1p2p1B1/2B1P3/1QN5/PPP2PPP/R3K2R w KQkq - 0 10",
     "moves": [
