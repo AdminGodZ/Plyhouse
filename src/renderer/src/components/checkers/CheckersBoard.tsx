@@ -2,11 +2,12 @@ import { memo, useMemo, useState } from 'react'
 import { GAMES, type PlayableMove } from '../../../../shared/games'
 import { parseFen, pieceAt } from '../../../../shared/games/checkers'
 import { CheckersPieceArt } from './CheckersPieceArt'
-import type { Classification, Side } from '../../../../shared/types'
+import type { Arrow, Classification, Side } from '../../../../shared/types'
 import { boardImage, useBoardAppearance } from '@/components/chess/piece-theme'
-import { BoardArrow } from '@/components/board/BoardArrow'
+import { BoardOverlay, SquareMark } from '@/components/board/BoardOverlay'
 import { MoveBadge } from '@/components/board/MoveBadge'
-import { BEST_MOVE_ARROW, type BoardPoint } from '@/components/board/arrow-geometry'
+import type { BoardPoint } from '@/components/board/arrow-geometry'
+import { useBoardDrawing } from '@/hooks/use-board-drawing'
 
 export interface CheckersBoardProps {
   fen: string
@@ -16,6 +17,8 @@ export interface CheckersBoardProps {
   lastMove?: string
   /** The engine's best move, drawn through every landing square. */
   bestMove?: string
+  /** What someone drew: arrows, and marks as arrows from a square to itself. */
+  arrows?: Arrow[]
   /** The review's grade of the last move. */
   classification?: Classification
   /** 'w' shows White at the bottom (the standard diagram, Black on 1–12 at the top). */
@@ -23,7 +26,12 @@ export interface CheckersBoardProps {
   disabled?: boolean
   showNumbers?: boolean
   onMove: (id: string) => void
+  /** Left out, nothing can be drawn. */
+  onArrowsChange?: (arrows: Arrow[]) => void
 }
+
+const SQUARES = Array.from({ length: 32 }, (_, i) => String(i + 1))
+const NO_ARROWS: Arrow[] = []
 
 /** Row and column (from Black's side, top-left) of a square numbered 1–32. */
 function cellOf(square: number): [number, number] {
@@ -40,8 +48,18 @@ const pathOf = (move?: string): number[] =>
 export const CheckersBoard = memo(function CheckersBoard(
   props: CheckersBoardProps
 ): React.JSX.Element {
-  const { fen, previousFen, lastMove, bestMove, classification, orientation, disabled, onMove } =
-    props
+  const {
+    fen,
+    previousFen,
+    lastMove,
+    bestMove,
+    arrows = NO_ARROWS,
+    classification,
+    orientation,
+    disabled,
+    onMove,
+    onArrowsChange
+  } = props
   const { boardStyle, appColor } = useBoardAppearance()
   const position = useMemo(() => parseFen(fen), [fen])
   const previous = useMemo(() => (previousFen ? parseFen(previousFen) : null), [previousFen])
@@ -132,7 +150,16 @@ export const CheckersBoard = memo(function CheckersBoard(
     return [col + 0.5, row + 0.5]
   }
   const landed = lastPath.at(-1)
-  const best = pathOf(bestMove)
+  const isMovable = (id: string): boolean => !disabled && movable.has(id)
+  const isTarget = (id: string): boolean => finals.has(id) || nextSteps.has(id)
+  const drawing = useBoardDrawing({
+    fen,
+    drawings: arrows,
+    onChange: onArrowsChange,
+    squares: SQUARES,
+    pos: (id) => pos(Number(id)),
+    isForMove: (id) => isMovable(id) || isTarget(id)
+  })
 
   const cells: React.JSX.Element[] = []
   for (let r = 0; r < 8; r++)
@@ -149,24 +176,24 @@ export const CheckersBoard = memo(function CheckersBoard(
       const onPath = lastPath.includes(square)
       const ends = square === lastPath[0] || square === lastPath.at(-1)
       const ghost = !piece && captured.has(square) ? previous && pieceAt(previous, square) : null
-      const target = finals.has(id) || nextSteps.has(id)
+      const target = isTarget(id)
+      const selected = !!active && (active.from === id || active.steps.includes(id))
+      const mark = selected ? undefined : drawing.marks.get(id)
       cells.push(
         <button
           key={id}
           type="button"
           data-square={id}
           className="ph-ck-square"
-          data-last={ends ? 'end' : onPath ? 'path' : undefined}
-          data-selected={
-            active && (active.from === id || active.steps.includes(id)) ? true : undefined
-          }
+          data-last={mark ? undefined : ends ? 'end' : onPath ? 'path' : undefined}
+          data-selected={selected || undefined}
           data-hint={shownHint && movable.has(id) ? true : undefined}
           aria-label={`Square ${id}${piece ? `, ${piece.color} ${piece.king ? 'king' : 'man'}` : ''}${target ? ', move here' : ''}`}
-          style={{ cursor: !disabled && (movable.has(id) || target) ? 'pointer' : 'default' }}
+          style={{ cursor: isMovable(id) || (!disabled && target) ? 'pointer' : 'default' }}
           onClick={() => choose(id)}
-          draggable={!disabled && movable.has(id)}
+          draggable={isMovable(id)}
           onDragStart={(event) => {
-            if (disabled || !movable.has(id)) return event.preventDefault()
+            if (!isMovable(id) || drawing.active) return event.preventDefault()
             setHint(null)
             setSelection({ fen, from: id, steps: [] })
             event.dataTransfer.setData('text/plain', id)
@@ -185,6 +212,7 @@ export const CheckersBoard = memo(function CheckersBoard(
             if (active && active.from !== id) choose(id)
           }}
         >
+          {mark ? <SquareMark mark={mark} /> : null}
           {props.showNumbers !== false ? <span className="ph-ck-number">{id}</span> : null}
           {piece ? <CheckersPieceArt piece={piece} className="ph-ck-piece" /> : null}
           {ghost ? <span className="ph-ck-ghost" title={`Captured on ${id}`} /> : null}
@@ -194,7 +222,7 @@ export const CheckersBoard = memo(function CheckersBoard(
     }
 
   return (
-    <div className="ph-ck-board" onContextMenu={(event) => event.preventDefault()}>
+    <div className="ph-ck-board" {...drawing.handlers}>
       <div
         role="group"
         aria-label="Checkers board"
@@ -203,16 +231,11 @@ export const CheckersBoard = memo(function CheckersBoard(
       >
         {cells}
       </div>
-      {best.length > 1 ? (
-        <svg viewBox="0 0 8 8" className="ph-ck-overlay" aria-hidden="true">
-          <BoardArrow
-            points={best.map(point)}
-            color={BEST_MOVE_ARROW.color}
-            outline={BEST_MOVE_ARROW.outline}
-            opacity={0.92}
-          />
-        </svg>
-      ) : null}
+      <BoardOverlay
+        bestMove={pathOf(bestMove).map(point)}
+        arrows={drawing.arrows}
+        path={(from, to) => [point(Number(from)), point(Number(to))]}
+      />
       {classification && landed ? <MoveBadge quality={classification} {...pos(landed)} /> : null}
       {shownHint ? (
         <p role="status" className="ph-ck-hint">

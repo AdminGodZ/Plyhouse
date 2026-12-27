@@ -86,6 +86,48 @@ async function readScreenshots(page: Page): Promise<void> {
   assert.match((await pieceOn('c3')) ?? '', /white knight/i)
 }
 
+/** The right mouse button marks squares and draws arrows, on both boards and also without a turn. */
+async function drawOnBoards(page: Page): Promise<void> {
+  const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
+  const square = (name: string): Locator => page.locator(`[data-square="${name}"]`)
+  const marks = page.locator('.ph-square-mark')
+  const arrows = page.locator('.ph-board-overlay > g')
+  const draw = async (from: string, to = from): Promise<void> => {
+    await square(from).hover()
+    await page.mouse.down({ button: 'right' })
+    await square(to).hover()
+    // It shows before the button is up.
+    await (from === to ? marks : arrows).last().waitFor()
+    await page.mouse.up({ button: 'right' })
+  }
+  for (const [game, from, to, empty] of [
+    ['Chess', 'e2', 'e4', 'd5'],
+    ['Checkers', '11', '15', '18']
+  ]) {
+    await button(game).click()
+    await button('New board').first().click()
+    // Its best move is an arrow, too.
+    await page.getByRole('switch', { name: 'Live analysis' }).setChecked(false)
+    await arrows.waitFor({ state: 'detached' })
+    await draw(empty)
+    await draw(from)
+    await draw(from, to)
+    assert.deepEqual([await marks.count(), await arrows.count()], [2, 1])
+    await draw(from)
+    assert.deepEqual([await marks.count(), await arrows.count()], [1, 1])
+    // A move is no reason to wipe the board. The new position has drawings of its own.
+    await square(from).click()
+    await square(to).click()
+    await marks.waitFor({ state: 'detached' })
+    await page.keyboard.press('ArrowLeft')
+    await marks.waitFor()
+    await square(empty).click()
+    await button('Clear drawings').waitFor({ state: 'detached' })
+    assert.deepEqual([await marks.count(), await arrows.count()], [0, 0])
+    await button('Plyhouse home').click()
+  }
+}
+
 /** A popup that closes fades out first, instead of vanishing at once. */
 async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<void> {
   // It may still be opening.
@@ -630,6 +672,7 @@ async function main(): Promise<void> {
   const sounds = await mkdtemp(join(tmpdir(), 'plyhouse-sounds-'))
   try {
     await withApp(pictures, readScreenshots)
+    await withApp(pictures, drawOnBoards)
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
     await withApp(sounds, checkVersion)
@@ -659,7 +702,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, sounds, move grades, version check, engine names, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, sounds, drawings, move grades, version check, engine names, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

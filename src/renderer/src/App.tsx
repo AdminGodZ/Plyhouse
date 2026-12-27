@@ -217,6 +217,8 @@ export default function App(): React.JSX.Element {
     c.transitioning ||
     (isPlay && (c.play.status === 'paused' || c.play.status === 'ended' || botTurn)) ||
     (c.mode === 'match' && c.match.status !== 'idle')
+  // Drawing is no move: it also works while someone else thinks.
+  const onArrowsChange = c.transitioning ? undefined : c.updateArrows
   const opponent = orientation === 'w' ? 'b' : 'w'
 
   return (
@@ -271,11 +273,13 @@ export default function App(): React.JSX.Element {
                                     node.parentId ? c.game.nodes[node.parentId].fen : undefined
                                   }
                                   lastMove={node.uci}
+                                  arrows={node.arrows}
                                   bestMove={bestMove}
                                   classification={analyzing ? review?.classification : undefined}
                                   orientation={orientation}
                                   disabled={disabled}
                                   onMove={c.playMoveById}
+                                  onArrowsChange={onArrowsChange}
                                 />
                               ) : (
                                 <ChessBoard
@@ -287,7 +291,7 @@ export default function App(): React.JSX.Element {
                                   classification={analyzing ? review?.classification : undefined}
                                   disabled={disabled}
                                   onMove={c.makeMove}
-                                  onArrowsChange={c.updateArrows}
+                                  onArrowsChange={onArrowsChange}
                                 />
                               )}
                             </div>

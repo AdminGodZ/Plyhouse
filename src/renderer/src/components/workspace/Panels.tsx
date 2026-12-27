@@ -465,11 +465,13 @@ export function Navigation({ c }: { c: PlyhouseController }): React.JSX.Element 
       <Button variant="ghost" size="sm" onClick={c.flip} title="Flip board (F)">
         <ArrowLeftRight size={15} /> Flip board
       </Button>
-      {/* Arrows can only be drawn on the chess board. */}
-      {gameKind(c.game) === 'chess' && node.arrows.length ? (
-        <IconButton label="Clear arrows" onClick={() => c.updateArrows([])}>
-          <Trash2 size={14} />
-        </IconButton>
+      {node.arrows.length ? (
+        // Takes no room, so that nothing moves aside when the first one is drawn.
+        <span className="-mr-8">
+          <IconButton label="Clear drawings" onClick={() => c.updateArrows([])}>
+            <Trash2 size={14} />
+          </IconButton>
+        </span>
       ) : null}
     </div>
   )

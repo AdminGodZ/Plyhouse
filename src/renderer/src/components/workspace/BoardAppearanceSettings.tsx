@@ -344,14 +344,7 @@ export function BoardAppearanceSettings({
                 onMove={noop}
               />
             ) : (
-              <ChessBoard
-                fen={PREVIEW_FEN}
-                orientation="w"
-                arrows={[]}
-                disabled
-                onMove={noop}
-                onArrowsChange={noop}
-              />
+              <ChessBoard fen={PREVIEW_FEN} orientation="w" disabled onMove={noop} />
             )}
           </div>
           {pieceStyle === 'blindfold' ? (

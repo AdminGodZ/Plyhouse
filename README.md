@@ -98,14 +98,14 @@ In **Sounds**, preview moves and captures, adjust volume or choose which pieces 
 | Jump to the start or end | `↑` / `↓` or `Home` / `End` |
 | Flip the board           | `F`                         |
 
-In chess, drag with the right mouse button to draw a yellow arrow. Hold `Shift` for red or `Alt` for green. **Customize → Pieces** lets you switch chess sets or hide the pieces for blindfold practice.
+Click a square with the right mouse button to mark it, or drag to draw an arrow. Marks are red and arrows are yellow. `Shift` swaps the two colors, `Alt` is green and `Shift` + `Alt` is blue. Draw the same again to remove it, or left-click an empty square to clear the board. Each position keeps its own drawings, in chess and in checkers. **Customize → Pieces** lets you switch chess sets or hide the pieces for blindfold practice.
 
 </details>
 
 <details>
 <summary><strong>File formats, local storage and Chessium libraries</strong></summary>
 
-Chess PGN and checkers PDN preserve variations, comments, numeric annotation glyphs and custom starting positions. Chess PGN also preserves colored arrows. Export a game to share its moves, or back up the library to keep review reports and preferences as well.
+Chess PGN and checkers PDN preserve variations, comments, numeric annotation glyphs, custom starting positions, colored arrows and marked squares. Export a game to share its moves, or back up the library to keep review reports and preferences as well.
 
 Plyhouse saves each study in its own file under Electron's `userData/library` directory. It writes changes to a temporary file before replacing the original. If one study is damaged, the others can still load.
 

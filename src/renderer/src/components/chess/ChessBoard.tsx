@@ -1,10 +1,10 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import type { Side, Arrow, Classification } from '../../../../shared/types'
-import { BOARD_ARROW_COLORS } from '../../../../shared/game'
-import { BoardArrow } from '@/components/board/BoardArrow'
+import { BoardOverlay, SquareMark } from '@/components/board/BoardOverlay'
 import { MoveBadge } from '@/components/board/MoveBadge'
-import { BEST_MOVE_ARROW, chessArrowPoints } from '@/components/board/arrow-geometry'
+import { chessArrowPoints, type BoardPoint } from '@/components/board/arrow-geometry'
+import { useBoardDrawing } from '@/hooks/use-board-drawing'
 import { slideId } from '@/lib/board-slide'
 import { X } from 'lucide-react'
 
@@ -12,17 +12,20 @@ export interface ChessBoardProps {
   fen: string
   orientation: Side
   lastMove?: string
-  arrows: Arrow[]
+  /** What someone drew: arrows, and marks as arrows from a square to itself. */
+  arrows?: Arrow[]
   bestMove?: string
   classification?: Classification
   disabled?: boolean
   onMove: (from: string, to: string, promotion?: string) => void
-  onArrowsChange: (arrows: Arrow[]) => void
+  /** Left out, nothing can be drawn. */
+  onArrowsChange?: (arrows: Arrow[]) => void
 }
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
 import { boardImage, pieceImage, useBoardAppearance } from './piece-theme'
-const ARROW_DEFAULT = BOARD_ARROW_COLORS.yellow
+const SQUARES = FILES.flatMap((file) => [1, 2, 3, 4, 5, 6, 7, 8].map((rank) => `${file}${rank}`))
+const NO_ARROWS: Arrow[] = []
 const NAMES: Record<string, string> = {
   p: 'pawn',
   n: 'knight',
@@ -172,7 +175,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
     fen,
     orientation,
     lastMove,
-    arrows,
+    arrows = NO_ARROWS,
     bestMove,
     classification,
     disabled,
@@ -199,7 +202,6 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
   const pending = promotion.fen === fen ? promotion.value : null
   const setPending = (value: { from: string; to: string } | null): void =>
     setPromotion({ fen, value })
-  const rightFromRef = useRef<string | null>(null)
   const draggingRef = useRef(false)
   const suppressClickRef = useRef(false)
 
@@ -310,32 +312,21 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
     else setSelected(null)
   }
 
-  const toggleArrow = (from: string, to: string, color: string): void => {
-    const idx = arrows.findIndex((a) => a.from === from && a.to === to)
-    if (idx >= 0) onArrowsChange(arrows.filter((_, i) => i !== idx))
-    else onArrowsChange([...arrows, { from, to, color }])
+  const center = (sq: string): BoardPoint => {
+    const { col, row } = pos(sq)
+    return [col + 0.5, row + 0.5]
   }
-
-  const drawArrow = (
-    from: string,
-    to: string,
-    color: string,
-    key: string,
-    opacity = 0.82,
-    outline?: string
-  ): React.JSX.Element | null => {
-    const a = pos(from),
-      b = pos(to)
-    return (
-      <BoardArrow
-        key={key}
-        points={chessArrowPoints([a.col + 0.5, a.row + 0.5], [b.col + 0.5, b.row + 0.5])}
-        color={color}
-        opacity={opacity}
-        outline={outline}
-      />
-    )
-  }
+  const path = (from: string, to: string): BoardPoint[] =>
+    chessArrowPoints(center(from), center(to))
+  const isMovable = (sq: string): boolean => !disabled && pieces[sq]?.color === turn
+  const drawing = useBoardDrawing({
+    fen,
+    drawings: arrows,
+    onChange: pending ? undefined : onArrowsChange,
+    squares: SQUARES,
+    pos,
+    isForMove: (sq) => isMovable(sq) || targets.has(sq)
+  })
 
   return (
     <div
@@ -347,7 +338,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
         overflow: 'hidden',
         boxShadow: '0 0 0 1px var(--border)'
       }}
-      onContextMenu={(e) => e.preventDefault()}
+      {...drawing.handlers}
     >
       <div
         ref={boardRef}
@@ -369,9 +360,11 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
             const sq = `${file}${rank}`
             const isLight = (FILES.indexOf(file) + rank) % 2 === 0
             const p = pieces[sq]
-            const movable = !disabled && !!p && p.color === turn
+            const movable = isMovable(sq)
+            const mark = sq === selected ? undefined : drawing.marks.get(sq)
             let overlay: string | undefined
             if (sq === selected) overlay = 'var(--square-selected)'
+            else if (mark) overlay = undefined
             else if (sq === lmFrom || sq === lmTo) overlay = 'var(--square-last)'
             // A highlight lightens the square, so it takes the light squares' label colour.
             const coordColor =
@@ -392,34 +385,12 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
                 }}
                 draggable={movable}
                 onClick={() => handleClick(sq)}
-                onPointerDown={(e) => {
-                  if (disabled) return
-                  if (e.button === 2) {
-                    if (!draggingRef.current) rightFromRef.current = sq
-                  } else if (e.button === 0 && arrows.length) onArrowsChange([])
-                }}
-                onPointerUp={(e) => {
-                  if (disabled || e.button !== 2 || draggingRef.current) return
-                  const from = rightFromRef.current
-                  rightFromRef.current = null
-                  if (from && from !== sq)
-                    toggleArrow(
-                      from,
-                      sq,
-                      e.shiftKey
-                        ? BOARD_ARROW_COLORS.red
-                        : e.altKey
-                          ? BOARD_ARROW_COLORS.green
-                          : ARROW_DEFAULT
-                    )
-                }}
                 onDragStart={(e) => {
-                  if (!movable) {
+                  if (!movable || drawing.active) {
                     e.preventDefault()
                     return
                   }
                   draggingRef.current = true
-                  rightFromRef.current = null
                   setSelected(sq)
                   e.dataTransfer.setData('text/plain', sq)
                   e.dataTransfer.effectAllowed = 'move'
@@ -460,6 +431,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
                     }}
                   />
                 )}
+                {mark && <SquareMark mark={mark} />}
                 {sq === checkSquare && (
                   <span
                     style={{
@@ -545,31 +517,11 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
           })
         )}
       </div>
-      <svg
-        viewBox="0 0 8 8"
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          pointerEvents: 'none'
-        }}
-        aria-hidden="true"
-      >
-        {bestMove &&
-          bestMove.length >= 4 &&
-          drawArrow(
-            bestMove.slice(0, 2),
-            bestMove.slice(2, 4),
-            BEST_MOVE_ARROW.color,
-            'best',
-            0.92,
-            BEST_MOVE_ARROW.outline
-          )}
-        {arrows.map((a, i) =>
-          drawArrow(a.from, a.to, a.color ?? ARROW_DEFAULT, `${a.from}${a.to}${i}`)
-        )}
-      </svg>
+      <BoardOverlay
+        bestMove={bestMove ? path(bestMove.slice(0, 2), bestMove.slice(2, 4)) : []}
+        arrows={drawing.arrows}
+        path={path}
+      />
       {classification && lmTo && <MoveBadge quality={classification} {...pos(lmTo)} />}
       {pending && (
         <Promotion
