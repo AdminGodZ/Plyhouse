@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { SegmentedThumb } from '@/components/ui/segmented'
 import { KEY_MOVES, couldBeBetter, provisionalText } from '@/lib/quality'
 import { segmentedProps } from '@/lib/segmented'
+import { formatEvaluation } from '@/lib/evaluation'
 import { capitalize } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -47,7 +48,6 @@ import { pieceImage, useBoardAppearance } from '@/components/chess/piece-theme'
 import type { PlyhouseController } from '@/lib/controller-types'
 import { mainline, pathTo } from '../../../../shared/game'
 import {
-  GAMES,
   enginePlays,
   engineIdFor,
   gameKind,
@@ -58,7 +58,7 @@ import {
   variationLabels
 } from '../../../../shared/games'
 import { parseFen } from '../../../../shared/games/checkers'
-import type { EngineLine, GameKind, GameNode, Side } from '../../../../shared/types'
+import type { EngineLine, GameNode, Side } from '../../../../shared/types'
 import { MAX_COMMENT_LENGTH } from '../../../../shared/validation'
 import type { DialogKey } from './Dialogs'
 import { QualityMark } from './MoveQuality'
@@ -91,117 +91,6 @@ function IconButton({
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
-  )
-}
-function formatEvaluation(line?: EngineLine, kind: GameKind = 'chess'): string {
-  if (!line) return '…'
-  // A checkers endgame-database win: proven, but the distance is not moves to the end.
-  if (line.proof === 'database') return line.cp >= 0 ? '+Win' : '−Win'
-  if (line.mate !== null)
-    return line.mate === 0
-      ? GAMES[kind].result(line.cp >= 0 ? 'w' : 'b')
-      : `${line.cp >= 0 ? '+' : '−'}M${Math.abs(line.mate)}`
-  return `${line.cp >= 0 ? '+' : ''}${(line.cp / 100).toFixed(2)}`
-}
-/** Unsigned score for the eval bar; which end it sits at shows the side. */
-function compactEvaluation(line: EngineLine, cp = line.cp): string {
-  if (line.proof === 'database') return 'Win'
-  if (line.mate !== null)
-    return line.mate === 0 ? (line.cp >= 0 ? '1-0' : '0-1') : `M${Math.abs(line.mate)}`
-  const pawns = Math.abs(cp) / 100
-  return pawns >= 10 ? pawns.toFixed(0) : pawns.toFixed(1)
-}
-/** The largest score the eval bar's number counts through; a mate's is far beyond it. */
-const MAX_GLIDE_CP = 2000
-/** How long the eval bar and its score take to move to a new evaluation. */
-const EVAL_GLIDE_MS = 700
-/**
- * `target`, eased towards over EVAL_GLIDE_MS (ease-out) from wherever the value stands, so a
- * change mid-glide carries on smoothly. Instant when the system asks for reduced motion.
- */
-function useGlide(target: number): number {
-  const [value, setValue] = useState(target)
-  const shownRef = useRef(target)
-  useEffect(() => {
-    const from = shownRef.current
-    if (from === target) return
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    const start = performance.now()
-    let frame = requestAnimationFrame(function step(now) {
-      const t = reduced ? 1 : Math.min(1, (now - start) / EVAL_GLIDE_MS)
-      shownRef.current = from + (target - from) * (1 - (1 - t) ** 3)
-      setValue(shownRef.current)
-      if (t < 1) frame = requestAnimationFrame(step)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [target])
-  return value
-}
-function percent(line?: EngineLine): number {
-  if (!line) return 50
-  if (line.mate !== null) return line.cp >= 0 ? 100 : 0
-  if (line.wdl) return (line.wdl[0] + line.wdl[1] / 2) / 10
-  return 100 / (1 + Math.exp(-line.cp / 350))
-}
-export function EvaluationBar({
-  line,
-  orientation,
-  finished
-}: {
-  line?: EngineLine
-  orientation: Side
-  /** The game is over here: the bar shows the result rather than an evaluation. */
-  finished?: { result: string; whiteScore: number }
-}): React.JSX.Element {
-  // White's share grows from White's edge of the board.
-  const whiteEdge = orientation === 'w' ? 'bottom' : 'top'
-  const blackEdge = orientation === 'w' ? 'top' : 'bottom'
-  // The bar and the score glide to a new evaluation rather than jump. A mate's score has no
-  // number to count through, so the glide stops at the edge of the plain scores.
-  const height = useGlide(finished ? finished.whiteScore * 100 : percent(line))
-  const cp = useGlide(
-    line && !finished ? Math.max(-MAX_GLIDE_CP, Math.min(MAX_GLIDE_CP, line.cp)) : 0
-  )
-  const counting = line && !finished && line.mate === null && line.proof !== 'database'
-  const leader: Side = finished
-    ? finished.whiteScore >= 0.5
-      ? 'w'
-      : 'b'
-    : !line || (counting ? cp : line.cp) >= 0
-      ? 'w'
-      : 'b'
-  const text = finished ? finished.result : formatEvaluation(line)
-  const label = finished
-    ? finished.whiteScore === 0.5
-      ? '½'
-      : finished.result
-    : line
-      ? compactEvaluation(line, cp)
-      : null
-  return (
-    <div
-      className="ph-eval"
-      aria-label={`Position evaluation ${text}`}
-      title={finished ? `Result: ${text}` : `White evaluation: ${text}`}
-    >
-      <div
-        className="ph-eval-fill"
-        style={{
-          [whiteEdge]: 0,
-          height: `${height}%`
-        }}
-      />
-      {label ? (
-        <span
-          className="ph-eval-label"
-          data-side={leader}
-          style={{ [leader === 'w' ? whiteEdge : blackEdge]: 0 }}
-          aria-hidden="true"
-        >
-          {label}
-        </span>
-      ) : null}
-    </div>
   )
 }
 export function SoundButton({ c }: { c: PlyhouseController }): React.JSX.Element {
@@ -805,6 +694,8 @@ export function EngineSection({
         : 0,
     [available, c.liveEnabled, c.liveLoading, outcome, kind, c.preferences.multiPV, fen]
   )
+  // Until something is known about a new position, the last one's evaluation stays, as in the bar.
+  const evaluation = top ?? (pending ? c.liveEval : undefined)
   const status = !c.desktop
     ? 'Desktop app only'
     : engine?.unavailable
@@ -822,7 +713,7 @@ export function EngineSection({
     <section className="ph-engine" aria-label="Engine analysis">
       <div className="ph-engine-head">
         <span className="ph-engine-eval" aria-label="Evaluation">
-          {top ? formatEvaluation(top, kind) : (outcome?.result ?? '–')}
+          {evaluation ? formatEvaluation(evaluation, kind) : (outcome?.result ?? '–')}
         </span>
         <div className="ph-engine-meta">
           <span className="truncate font-medium text-foreground">

@@ -247,6 +247,39 @@ async function markMoves(page: Page): Promise<void> {
 }
 
 /** Each game offers its own engines, and an engine match says who thinks in few words. */
+/** On the way to a mate the bar stays full and counts down, whatever the new search says first. */
+async function keepMates(page: Page): Promise<void> {
+  await pasteText(
+    page,
+    '[SetUp "1"]\n[FEN "8/8/4k3/8/8/R7/1R6/4K3 w - - 0 1"]\n\n1. Ra5 Kd7 2. Ra6 Kc7 3. Rbb6 Kd7 *'
+  )
+  const bar = page.locator('.ph-eval')
+  await bar.waitFor()
+  await page.keyboard.press('Home')
+  await page.locator('.ph-eval[aria-label*="+M6"]').waitFor()
+  // Let the first search finish, so that its line reaches all the way to the mate.
+  await page.locator('.ph-engine-meta', { hasText: 'depth 14' }).waitFor()
+  await bar.evaluate((el) => {
+    const seen = [el.getAttribute('aria-label')]
+    Object.assign(window, { seen })
+    new MutationObserver(() => seen.push(el.getAttribute('aria-label'))).observe(el, {
+      attributes: true,
+      attributeFilter: ['aria-label']
+    })
+  })
+  for (let move = 0; move < 6; move++) {
+    await page.keyboard.press('ArrowRight')
+    await page.waitForTimeout(400)
+  }
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
+  assert.ok(seen.length > 2 && seen.length <= 13, `The bar changed too often: ${seen.join(', ')}`)
+  assert.ok(
+    seen.every((label) => /[+]M[1-6]$/.test(label)),
+    `The bar lost the mate: ${seen.join(', ')}`
+  )
+  await page.getByRole('button', { name: 'Plyhouse home' }).click()
+}
+
 async function checkEngines(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
   const dialog = page.getByRole('dialog', { name: 'Engine', exact: true })
@@ -543,6 +576,7 @@ async function main(): Promise<void> {
     await withApp(sounds, checkEngines)
     await withApp(sounds, checkVersion)
     await withApp(sounds, markMoves)
+    await withApp(sounds, keepMates)
     await withApp(library, play)
     await withApp(library, async (page) => {
       await page.getByRole('button', { name: 'Enable game sounds' }).click()

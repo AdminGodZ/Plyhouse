@@ -1,6 +1,5 @@
 import { sameReviewContext } from '../../../shared/mate-evidence'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import type {
   Arrow,
   PlyhouseAPI,
@@ -16,7 +15,6 @@ import type {
 import { DEFAULT_POSITION } from 'chess.js'
 import { createGame, mainline, pathTo, promoteVariation, removeNode } from '../../../shared/game'
 import type {
-  LiveEval,
   PlyhouseController,
   MatchSettings,
   MatchState,
@@ -24,7 +22,9 @@ import type {
   PlayState
 } from '@/lib/controller-types'
 import { matchPlayer, playerLabel } from '@/lib/match'
+import { useLiveAnalysis } from './use-live-analysis'
 import { prepareToClose } from '@/lib/close-request'
+import { isCancelled, messageOf, uid } from '@/lib/requests'
 import { defaultPreferences, playSearchDepth } from '../../../shared/validation'
 import {
   detectKind,
@@ -89,29 +89,11 @@ const MATCH_NEXT_GAME_MS = 2500
  * pause between match moves.
  */
 const MATCH_EVAL_DEPTH = 14
-/**
- * The eval bar keeps the last evaluation until a new position's search is this deep (or ends).
- * Shallower iterations lean towards the side to move, so the bar would bob at every move.
- */
-const EVAL_MIN_DEPTH = 8
 const noop = (): void => undefined
 
 function getApi(): PlyhouseAPI | undefined {
   if (typeof window === 'undefined') return undefined
   return (window as unknown as { api?: PlyhouseAPI }).api
-}
-
-function uid(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
-function isCancelled(error: unknown): boolean {
-  return /cancel/i.test(messageOf(error))
 }
 
 function turnOf(game: GameDocument): Side {
@@ -129,110 +111,12 @@ function playTakeBackTarget(game: GameDocument, play: PlayState): string | null 
   return takeBackTarget(game, play.settings.opponent === 'human' ? null : play.settings.humanSide)
 }
 
-function mergeLine(lines: EngineLine[], line: EngineLine): EngineLine[] {
-  return [...lines.filter((l) => l.multipv !== line.multipv), line].sort(
-    (a, b) => a.multipv - b.multipv
-  )
-}
-
 function mergeMove(moves: MoveReview[], move: MoveReview): MoveReview[] {
   return [...moves.filter((m) => m.nodeId !== move.nodeId), move]
 }
 
 function outcomeOf(game: GameDocument): { result: string; reason: string } | null {
   return rulesFor(game).outcome(game)
-}
-
-function useLiveAnalysis(
-  api: PlyhouseAPI | undefined,
-  active: boolean,
-  game: GameKind,
-  engineId: string,
-  fen: string,
-  initialFen: string,
-  historyMoves: string,
-  depth: number,
-  multiPV: number,
-  idRef: MutableRefObject<string | null>,
-  fenRef: MutableRefObject<string>,
-  setLines: Dispatch<SetStateAction<EngineLine[]>>,
-  setEval: Dispatch<SetStateAction<LiveEval | undefined>>,
-  setLoading: Dispatch<SetStateAction<boolean>>,
-  onError: (error: unknown) => void,
-  revision: number
-): void {
-  // A new position supersedes its predecessor in the engine manager. Tear down the worker
-  // only when leaving live analysis, switching engines or unmounting.
-  useEffect(() => {
-    if (!api || !active || !engineId) return
-    return () => {
-      api.cancelSearch('live').catch(noop)
-    }
-  }, [api, active, engineId])
-
-  useEffect(() => {
-    if (!api || !active || !engineId) {
-      idRef.current = null
-      setLines([])
-      setEval(undefined)
-      setLoading(false)
-      return
-    }
-    const id = uid()
-    idRef.current = id
-    fenRef.current = fen
-    // The evaluation stays until the new search is deep enough to replace it.
-    setLines([])
-    setLoading(true)
-    api
-      .search({
-        id,
-        engineId,
-        channel: 'live',
-        game,
-        fen,
-        depth,
-        multiPV,
-        history: { initialFen, moves: historyMoves ? historyMoves.split(' ') : [] }
-      })
-      .then(
-        (result) => {
-          if (idRef.current !== id) return
-          idRef.current = null
-          setLines(result.lines)
-          if (result.lines[0]) setEval({ fen, line: result.lines[0] })
-          setLoading(false)
-        },
-        (error) => {
-          if (idRef.current !== id) return
-          idRef.current = null
-          // A rejected request (for example, invalid history) may not have replaced the old one.
-          api.cancelSearch('live').catch(noop)
-          setLoading(false)
-          if (!isCancelled(error)) onError(error)
-        }
-      )
-    return () => {
-      if (idRef.current === id) idRef.current = null
-    }
-  }, [
-    api,
-    active,
-    game,
-    engineId,
-    fen,
-    initialFen,
-    historyMoves,
-    depth,
-    multiPV,
-    idRef,
-    fenRef,
-    setLines,
-    setEval,
-    setLoading,
-    onError,
-    revision
-  ])
 }
 
 export function usePlyhouse(): PlyhouseController {
@@ -250,12 +134,6 @@ export function usePlyhouse(): PlyhouseController {
   const [error, setError] = useState<string | null>(null)
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error'>('saved')
   const [liveEnabled, setLiveEnabled] = useState(true)
-  const [liveLoading, setLiveLoading] = useState(false)
-  const [liveLines, setLiveLines] = useState<EngineLine[]>([])
-  const [liveEval, setLiveEval] = useState<LiveEval | undefined>(undefined)
-  const liveFenRef = useRef('')
-  /** The depth from which a running live search's top line replaces the bar's evaluation. */
-  const liveEvalDepthRef = useRef(EVAL_MIN_DEPTH)
   const [reviewRunning, setReviewRunning] = useState(false)
   const [reviewCompleted, setReviewCompleted] = useState(0)
   const [reviewTotal, setReviewTotal] = useState(0)
@@ -267,7 +145,6 @@ export function usePlyhouse(): PlyhouseController {
   const gameRef = useRef(game)
   const prefsRef = useRef(preferences)
   const playRef = useRef(play)
-  const liveIdRef = useRef<string | null>(null)
   const playIdRef = useRef<string | null>(null)
   const lastPlayLineRef = useRef<EngineLine | undefined>(undefined)
   const matchRef = useRef(match)
@@ -394,40 +271,13 @@ export function usePlyhouse(): PlyhouseController {
 
   useEffect(() => {
     if (!api) return
-    // MultiPV can emit many depths in a single display frame. Publish only the latest
-    // update per candidate, and never overwrite the final result or a newer position.
-    const pending = new Map<number, EngineLine>()
-    let pendingId: string | undefined
-    let frame: number | undefined
-    const offEngine = api.onEngineUpdate((update) => {
-      if (update.channel !== 'live' || update.id !== liveIdRef.current) return
-      if (pendingId !== update.id) pending.clear()
-      pendingId = update.id
-      pending.set(update.line.multipv, update.line)
-      if (frame !== undefined) return
-      frame = requestAnimationFrame(() => {
-        frame = undefined
-        if (pendingId !== liveIdRef.current) return
-        const lines = [...pending.values()]
-        const best = pending.get(1)
-        pending.clear()
-        setLiveLines((previous) => lines.reduce(mergeLine, previous))
-        if (best && best.depth >= liveEvalDepthRef.current)
-          setLiveEval({ fen: liveFenRef.current, line: best })
-      })
-    })
-    const offReview = api.onReviewProgress((progress) => {
+    return api.onReviewProgress((progress) => {
       if (progress.id !== reviewIdRef.current) return
       setReviewCompleted(progress.completed)
       setReviewTotal(progress.total)
       const move = progress.move
       if (move) setPartialMoves((m) => mergeMove(m, move))
     })
-    return () => {
-      if (frame !== undefined) cancelAnimationFrame(frame)
-      offEngine()
-      offReview()
-    }
   }, [api])
 
   useEffect(
@@ -560,8 +410,6 @@ export function usePlyhouse(): PlyhouseController {
   const matchEvaluatingRef = useRef(matchEvaluating)
   useEffect(() => {
     matchEvaluatingRef.current = matchEvaluating
-    // A match's bar waits for each finished search (see MATCH_EVAL_DEPTH).
-    liveEvalDepthRef.current = matchEvaluating ? Infinity : EVAL_MIN_DEPTH
   }, [matchEvaluating])
 
   // Analysis mode's live lines, and in a match the search behind the eval bar (same channel: the
@@ -575,24 +423,28 @@ export function usePlyhouse(): PlyhouseController {
     () => (liveActive ? historyOf(game).moves.join(' ') : ''),
     [game, liveActive]
   )
-  useLiveAnalysis(
-    api,
-    liveActive,
-    gameKind(game),
-    analysisEngineId,
-    fen,
-    game.nodes[game.rootId].fen,
-    historyMoves,
-    matchEvaluating ? MATCH_EVAL_DEPTH : preferences.depth,
-    matchEvaluating ? 1 : preferences.multiPV,
-    liveIdRef,
-    liveFenRef,
-    setLiveLines,
-    setLiveEval,
-    setLiveLoading,
-    reportError,
-    engineRevision
+  const reviewed = useMemo(
+    () => game.review?.moves.find((move) => move.nodeId === game.currentId)?.after,
+    [game.review, game.currentId]
   )
+  const live = useLiveAnalysis({
+    api,
+    active: liveActive,
+    game: gameKind(game),
+    engineId: analysisEngineId,
+    revision: engineRevision,
+    initialFen: game.nodes[game.rootId].fen,
+    moves: historyMoves,
+    fen,
+    turn: turnOf(game),
+    over: liveActive && outcomeOf(game) !== null,
+    reviewed,
+    depth: matchEvaluating ? MATCH_EVAL_DEPTH : preferences.depth,
+    multiPV: matchEvaluating ? 1 : preferences.multiPV,
+    // A match's bar waits for each finished search (see MATCH_EVAL_DEPTH).
+    finishedOnly: matchEvaluating,
+    onError: reportError
+  })
 
   useEffect(() => {
     if (playStatus !== 'running' || minutes === 0) return
@@ -1472,9 +1324,9 @@ export function usePlyhouse(): PlyhouseController {
     flip,
     liveEnabled,
     setLiveEnabled,
-    liveLoading,
-    liveLines,
-    liveEval,
+    liveLoading: live.loading,
+    liveLines: live.lines,
+    liveEval: live.evaluation,
     reviewRunning,
     reviewCompleted,
     reviewTotal,
@@ -1490,7 +1342,7 @@ export function usePlyhouse(): PlyhouseController {
     rematch,
     takeBack,
     canTakeBack: playTakeBackTarget(game, play) !== null,
-    matchEval: matchEvaluating ? liveEval?.line : matchEval,
+    matchEval: matchEvaluating ? live.evaluation : matchEval,
     match,
     startMatch,
     toggleMatchPause,

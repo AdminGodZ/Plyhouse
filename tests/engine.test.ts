@@ -101,7 +101,7 @@ async function reviewFixture(
   }
 }
 
-test('bundled searches reuse only their channel and reset each independent position', async (t) => {
+test('bundled searches reuse only their channel, and only live analysis keeps its memory', async (t) => {
   const f = await reviewFixture(`
     console.log('info depth 1 score cp ' + searches + ' nodes ' + process.pid + ' pv e2e4');
     console.log('bestmove e2e4');
@@ -128,7 +128,8 @@ test('bundled searches reuse only their channel and reset each independent posit
     assert.equal((await search('play')).lines[0].cp, 2)
     const commands = await readFile(join(f.directory, 'commands.txt'), 'utf8')
     assert.equal(commands.match(/^uci$/gm)?.length, 2)
-    assert.equal(commands.match(/^ucinewgame$/gm)?.length, 4)
+    // Live analysis starts its game once; every search for a player starts afresh.
+    assert.equal(commands.match(/^ucinewgame$/gm)?.length, 3)
     f.manager.restartInteractiveSearches()
     t.mock.timers.enable({ apis: ['setTimeout'] })
     assert.equal((await search('live')).lines[0].cp, 1)

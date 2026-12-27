@@ -21,11 +21,11 @@ import {
 } from '@/components/ui/dialog'
 import type { PlaySettings } from '@/lib/controller-types'
 import type { AboutInfo } from '../../shared/types'
+import { EvaluationBar } from '@/components/workspace/EvaluationBar'
 import { MatchPanel, PlayPanel } from '@/components/workspace/GamePanels'
 import {
   MoveHistory,
   ClockStrip,
-  EvaluationBar,
   Navigation,
   WorkspaceHeader,
   type WorkspaceAction
@@ -191,11 +191,10 @@ export default function App(): React.JSX.Element {
   const analyzing = c.mode === 'analyze'
   const live = c.liveLines[0]
   // No engine help while playing; in a match the bar follows the analysis engine.
-  // One engine at a time drives the bar: the live engine while it runs (holding the last
-  // position's evaluation until this one's search is deep enough), else the game review.
+  // One engine at a time drives the bar: the live engine while it runs, else the game review.
   const evalLine = analyzing
     ? c.liveEnabled
-      ? c.liveEval?.line
+      ? c.liveEval
       : review?.after
     : c.mode === 'match'
       ? c.matchEval
@@ -259,6 +258,7 @@ export default function App(): React.JSX.Element {
                             {isPlay ? null : (
                               <EvaluationBar
                                 line={evalLine}
+                                kind={gameKind(c.game)}
                                 orientation={orientation}
                                 finished={finished}
                               />

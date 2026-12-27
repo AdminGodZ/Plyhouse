@@ -11,12 +11,6 @@ import type {
   Side
 } from '../../../shared/types'
 
-/** The live search's top line once it is deep enough to show, with the position it scores. */
-export interface LiveEval {
-  fen: string
-  line: EngineLine
-}
-
 export interface PlaySettings {
   opponent: 'engine' | 'human'
   humanSide: Side
@@ -104,11 +98,8 @@ export interface PlyhouseController {
   setLiveEnabled(enabled: boolean): void
   liveLoading: boolean
   liveLines: EngineLine[]
-  /**
-   * What the eval bar shows from live analysis: kept from the last position until the new
-   * search reaches a steady depth, so the bar does not bob with every move.
-   */
-  liveEval: LiveEval | undefined
+  /** The evaluation live analysis shows: the last position's until the new one's is known. */
+  liveEval: EngineLine | undefined
   reviewRunning: boolean
   reviewCompleted: number
   reviewTotal: number
