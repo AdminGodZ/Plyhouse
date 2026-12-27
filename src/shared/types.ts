@@ -186,7 +186,7 @@ export interface LibraryEntry {
   black: string
   result: string
   moves: number
-  /** The position the study was left on, for thumbnails. */
+  /** How the game ended: the position after its last move, for thumbnails. */
   fen?: string
 }
 export interface Preferences {
@@ -207,6 +207,16 @@ export interface Preferences {
   soundVolume: number
   pieceStyle: PieceStyleId
   boardStyle: BoardStyleId
+  /** What the last game was started with, for the next one. Absent before the first game. */
+  newGame?: NewGame
+}
+export interface NewGame {
+  /** The computer's level, or null for full strength. */
+  elo: number | null
+  /** Minutes for each side. 0 is no clock. */
+  minutes: number
+  /** Extra seconds per move. */
+  increment: number
 }
 export interface BootstrapData {
   games: LibraryEntry[]

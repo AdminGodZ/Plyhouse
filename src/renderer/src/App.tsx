@@ -20,11 +20,9 @@ import {
   DialogFooter
 } from '@/components/ui/dialog'
 import type { PlaySettings } from '@/lib/controller-types'
+import type { AboutInfo } from '../../shared/types'
 import { MatchPanel, PlayPanel } from '@/components/workspace/GamePanels'
 import {
-  EngineSection,
-  MoveCard,
-  ReviewSection,
   MoveHistory,
   ClockStrip,
   EvaluationBar,
@@ -33,6 +31,7 @@ import {
   type WorkspaceAction
 } from '@/components/workspace/Panels'
 import { AboutDialog } from '@/components/workspace/AboutDialog'
+import { AnalysisPanel } from '@/components/workspace/AnalysisPanel'
 import { WorkspaceDialogs, type DialogKey } from '@/components/workspace/Dialogs'
 import { shortcutFor } from '@/lib/shortcuts'
 import { ScreenshotMessage } from '@/components/workspace/ScreenshotMessage'
@@ -65,6 +64,10 @@ export default function App(): React.JSX.Element {
   const [about, setAbout] = useState(window.location.hash === '#about' ? 1 : 0)
   const showAbout = useCallback(() => setAbout((opened) => opened + 1), [])
   useEffect(() => window.api?.onShowAbout?.(showAbout), [showAbout])
+  const [aboutInfo, setAboutInfo] = useState<AboutInfo | null>(null)
+  useEffect(() => {
+    void window.api?.about?.().then(setAboutInfo)
+  }, [])
   /** What to do after a live game is left, and how to go on playing instead. */
   const [pending, setPending] = useState<{
     run: () => void
@@ -313,18 +316,17 @@ export default function App(): React.JSX.Element {
                           <MatchPanel c={c} />
                         ) : null}
                         {analyzing ? (
-                          <EngineSection c={c} onManageEngines={() => showDialog('engines')} />
-                        ) : null}
-                        <section className="ph-history" aria-label="Move history">
-                          <h2>Moves</h2>
-                          <MoveHistory c={c} />
-                        </section>
-                        {analyzing ? (
-                          <>
-                            <MoveCard key={c.game.currentId} c={c} />
-                            <ReviewSection c={c} />
-                          </>
-                        ) : null}
+                          <AnalysisPanel
+                            key={c.game.id}
+                            c={c}
+                            onManageEngines={() => showDialog('engines')}
+                          />
+                        ) : (
+                          <section className="ph-history" aria-label="Move history">
+                            <h2>Moves</h2>
+                            <MoveHistory c={c} />
+                          </section>
+                        )}
                       </aside>
                     </ResizablePanel>
                   </ResizablePanelGroup>
@@ -396,7 +398,9 @@ export default function App(): React.JSX.Element {
             correction={correction}
           />
         )}
-        {about > 0 && <AboutDialog key={about} update={update} onClose={() => setAbout(0)} />}
+        {about > 0 && (
+          <AboutDialog key={about} info={aboutInfo} update={update} onClose={() => setAbout(0)} />
+        )}
       </TooltipProvider>
     </BoardAppearanceContext>
   )

@@ -141,3 +141,14 @@ test('invalid colors and audio settings fall back independently of the selected 
   assert.equal(prefs.boardStyle, 'wood')
   assert.equal(validatePreferences({ ...prefs, appColor: '#AA00CC' }).appColor, '#aa00cc')
 })
+
+test('the last game’s level and time come back, unless they make no sense', () => {
+  const restore = (newGame: unknown): unknown =>
+    validatePreferences({ ...defaultPreferences, newGame } as Preferences).newGame
+  const custom = { elo: null, minutes: 25, increment: 1 }
+  assert.deepEqual(restore(custom), custom)
+  assert.equal(restore(undefined), undefined)
+  assert.equal(restore({ ...custom, minutes: 181 }), undefined)
+  assert.equal(restore({ ...custom, increment: 0.5 }), undefined)
+  assert.equal(restore({ ...custom, elo: '1500' }), undefined)
+})

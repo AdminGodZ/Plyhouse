@@ -41,6 +41,15 @@ async function pastePicture(page: Page, picture: Buffer): Promise<void> {
   }, picture.toString('base64'))
 }
 
+/** Pastes a game, also without the computer's clipboard. */
+async function pasteText(page: Page, text: string): Promise<void> {
+  await page.evaluate((value) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', value)
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }))
+  }, text)
+}
+
 /** The picture is a stream, where the board fills a part of the screen. */
 async function readScreenshots(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
@@ -118,22 +127,46 @@ async function hearAnalysis(page: Page): Promise<void> {
 /** Each game offers its own engines, and an engine match says who thinks in few words. */
 async function checkEngines(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
-  const dialog = page.getByRole('dialog', { name: 'Engine settings' })
-  const choice = dialog.getByRole('combobox', { name: 'Engine to configure' })
+  const dialog = page.getByRole('dialog', { name: 'Engine', exact: true })
+  const engine = (name: RegExp): Locator => dialog.getByRole('radio', { name })
+  const memory = (size: string): Locator => dialog.getByRole('button', { name: size, exact: true })
   const openSettings = async (): Promise<void> => {
     await button('Settings').click()
     await button('Engine settings').click()
+    await dialog.waitFor()
+  }
+  const close = async (): Promise<void> => {
+    await dialog.getByRole('button', { name: 'Done' }).click()
+    await dialog.waitFor({ state: 'hidden' })
   }
   await button('New board').click()
   await openSettings()
-  await choice.click()
-  assert.deepEqual(await page.getByRole('option').allInnerTexts(), [
+  const height = (): Promise<number> => dialog.evaluate((el) => (el as HTMLElement).offsetHeight)
+  const opened = await height()
+  // The engine starts and lists its options. Nothing may move then.
+  await dialog.locator('.ph-options[aria-busy="false"]').waitFor()
+  await dialog.getByText('Ponder, Move Overhead and 4 more').waitFor()
+  assert.equal(await height(), opened)
+  assert.deepEqual(await dialog.locator('label b').allInnerTexts(), [
     'Stockfish 19',
     'Stockfish 19 Lite'
   ])
-  await page.keyboard.press('Escape')
-  await dialog.getByRole('button', { name: 'Close' }).click()
-  await dialog.waitFor({ state: 'hidden' })
+  await memory('64 MB').click()
+  await close()
+  await openSettings()
+  assert.equal(await memory('64 MB').getAttribute('aria-pressed'), 'true')
+  await engine(/^Stockfish 19 Lite/).check()
+  await dialog.locator('.ph-options[aria-busy="false"]').waitFor()
+  assert.equal(await memory('64 MB').getAttribute('aria-pressed'), 'false')
+  await close()
+  await page
+    .getByRole('region', { name: 'Engine analysis' })
+    .getByText('Stockfish 19 Lite')
+    .waitFor()
+  await openSettings()
+  await engine(/^Stockfish 19 The/).check()
+  assert.equal(await memory('64 MB').getAttribute('aria-pressed'), 'true')
+  await close()
   await button('Match').click()
   await button('Start match').click()
   await page.getByText('White is thinking…').waitFor()
@@ -144,9 +177,76 @@ async function checkEngines(page: Page): Promise<void> {
   await button('Checkers').click()
   await button('New board').click()
   await openSettings()
-  await dialog.getByText('Configure Regicide, the checkers engine.').waitFor()
-  await dialog.getByText('Endgame database').waitFor()
-  assert.equal(await choice.count(), 0)
+  assert.deepEqual(await dialog.locator('label b').allInnerTexts(), ['Regicide'])
+  await dialog.getByRole('group', { name: 'Endgame database' }).waitFor()
+  await dialog.getByRole('button', { name: 'Raise threads' }).click()
+  assert.equal(await dialog.getByRole('spinbutton', { name: 'Threads' }).inputValue(), '2')
+  await close()
+}
+
+/** Pieces come from the trays or move on the board, with the mouse or with clicks. */
+async function setUpPosition(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Set up a position' })
+  const button = (name: string | RegExp): Locator =>
+    dialog.getByRole('button', { name, exact: typeof name === 'string' })
+  const square = (name: string): Locator => button(new RegExp(`^${name}, `))
+  const says = async (name: string, piece: string): Promise<void> =>
+    assert.equal(await square(name).getAttribute('aria-label'), `${name}, ${piece}`)
+  const middle = async (target: Locator): Promise<[number, number]> => {
+    const box = (await target.boundingBox())!
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  const drag = async (from: Locator, to: [number, number]): Promise<void> => {
+    await page.mouse.move(...(await middle(from)))
+    await page.mouse.down()
+    await page.mouse.move(...to, { steps: 5 })
+    await page.mouse.up()
+  }
+  await page.getByRole('button', { name: 'Set up a position' }).click()
+  await dialog.waitFor()
+  assert.ok(await dialog.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+  await button('Clear').click()
+  await drag(button('Place white king'), await middle(square('e1')))
+  await drag(button('Place black king'), await middle(square('g3')))
+  await drag(square('g3'), await middle(square('e6')))
+  await says('g3', 'empty')
+  await says('e6', 'black king')
+  await button('Place white pawn').click()
+  await square('b7').click()
+  await square('h7').click()
+  await drag(square('h7'), [3, 3])
+  // The keyboard still works after a drag.
+  await button('Place white rook').press('Enter')
+  await square('a1').press('Enter')
+  await says('a1', 'white rook')
+  await square('a1').press('Delete')
+  await says('a1', 'empty')
+  await says('b7', 'white pawn')
+  await says('h7', 'empty')
+  assert.equal(
+    await dialog.getByLabel('FEN', { exact: true }).inputValue(),
+    '8/1P6/4k3/8/8/8/8/4K3 w - - 0 1'
+  )
+  await button('Open position').click()
+  await dialog.waitFor({ state: 'hidden' })
+}
+
+/** A pawn on its last square asks on the board what it becomes. */
+async function promote(page: Page): Promise<void> {
+  const square = (name: string): Locator => page.locator(`[data-square="${name}"]`)
+  const choice = page.getByRole('dialog', { name: 'Promote to' })
+  const push = async (): Promise<void> => {
+    await square('b7').click()
+    await square('b8').click()
+    await choice.waitFor()
+  }
+  await push()
+  await page.keyboard.press('Escape')
+  await choice.waitFor({ state: 'hidden' })
+  assert.match((await square('b7').getAttribute('aria-label')) ?? '', /white pawn/i)
+  await push()
+  await choice.getByRole('button', { name: /knight/i }).click()
+  assert.match((await square('b8').getAttribute('aria-label')) ?? '', /white knight/i)
 }
 
 /** About Plyhouse looks for a newer version. Here, the answers don't come from GitHub. */
@@ -170,6 +270,8 @@ async function checkVersion(page: Page, app: ElectronApplication): Promise<void>
   await answer(null)
   await page.getByRole('button', { name: 'About Plyhouse' }).click()
   await says('Checking for updates…')
+  const height = (): Promise<number> => about.evaluate((el) => (el as HTMLElement).offsetHeight)
+  const opened = await height()
   await says('Couldn’t reach GitHub. Are you online?')
   await answer({ state: 'current' })
   await button('Check again').click()
@@ -186,6 +288,7 @@ async function checkVersion(page: Page, app: ElectronApplication): Promise<void>
   await send('plyhouse:update-notice', { version: '99.0.0', action: 'download' })
   await says('Version 99.0.0 is available.')
   await button('Download').waitFor()
+  assert.equal(await height(), opened)
 }
 
 async function play(page: Page): Promise<void> {
@@ -222,8 +325,9 @@ async function play(page: Page): Promise<void> {
   await click('Capture')
   await click('Done')
   await click(/^Analyze a game/)
-  await dialog.getByRole('textbox').fill(GAME)
-  await click('Import')
+  await pasteText(page, GAME)
+  await dialog.getByText('3 moves', { exact: false }).waitFor()
+  await dialog.getByRole('button', { name: 'Analyze', exact: true }).click()
   await click('Plyhouse home')
   await click('Next move')
   await click('Next move')
@@ -236,24 +340,29 @@ async function play(page: Page): Promise<void> {
   const board = await page.getByRole('group', { name: 'Chess board' }).boundingBox()
   assert.ok(bar && board && board.height > 300 && Math.abs(bar.height - board.height) < 1)
   await click('Play')
-  await click('Cancel')
+  await click('Close')
   assert.equal(await button('Analyze').getAttribute('aria-pressed'), 'true')
   await click('Plyhouse home')
   await click(/^Analyze a game/)
+  await click('Type moves')
   const input = dialog.getByRole('textbox')
   await input.fill('1. e4 oops')
-  await click('Import')
+  await dialog.getByRole('button', { name: 'Analyze', exact: true }).click()
   await dialog.getByRole('alert').waitFor()
   assert.equal(await input.inputValue(), '1. e4 oops')
-  await click('Cancel')
-  await click('Library')
-  await dialog.getByRole('searchbox').or(dialog.getByRole('textbox')).waitFor()
+  await click('Back')
   assert.equal(await dialog.getByRole('alert').count(), 0)
   await click('Close')
-  await click('Set up a position')
-  await button('Open position').waitFor()
-  assert.ok(await dialog.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+  await click('Library')
+  const search = dialog.getByRole('textbox', { name: 'Search studies' })
+  await search.fill('nothing like this')
+  await dialog.getByText('No studies match “nothing like this”.').waitFor()
+  await search.fill('')
+  await dialog.getByRole('button', { name: /^Open / }).waitFor()
   await click('Close')
+  await setUpPosition(page)
+  await promote(page)
+  await click('Plyhouse home')
   await click('Checkers')
   await click('Set up a position')
   await button('Open position').waitFor()
@@ -283,7 +392,12 @@ async function play(page: Page): Promise<void> {
   await click('Plyhouse home')
   await click('Chess')
   await click(/^Play a friend/)
+  await click('Custom')
+  await dialog.getByRole('spinbutton', { name: 'Minutes for each side' }).fill('25')
+  await click('Raise extra seconds per move')
+  await dialog.getByText('25 minutes each, 1 extra second per move').waitFor()
   await click('Start game')
+  await page.getByText('25:00', { exact: true }).first().waitFor()
   for (const square of ['e2', 'e4', 'd7', 'd5', 'e4', 'd5'])
     await page.locator(`[data-square="${square}"]`).click()
   assert.equal(await current.innerText(), 'exd5')

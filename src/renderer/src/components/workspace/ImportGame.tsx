@@ -1,0 +1,250 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ChevronRight, FolderOpen } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { DialogFooter } from '@/components/ui/dialog'
+import { Textarea } from '@/components/ui/textarea'
+import type { PlyhouseController } from '@/lib/controller-types'
+import { pictureIn } from '@/lib/screenshot-picture'
+import { movesText, resultText } from '@/lib/study-text'
+import { GAMES, detectKind, gameKind, rulesFor, type GameKind } from '../../../../shared/games'
+import { mainline } from '../../../../shared/game'
+import type { GameDocument } from '../../../../shared/types'
+import { BoardThumbnail } from './BoardThumbnail'
+
+const PASTE_KEYS = window.api?.platform === 'darwin' ? ['⌘', 'V'] : ['Ctrl', 'V']
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
+/** The game that was found, before it opens. */
+function Found({ game }: { game: GameDocument }): React.JSX.Element {
+  const kind = gameKind(game)
+  const rules = GAMES[kind]
+  const { moves, last, end } = useMemo(() => {
+    const moves = mainline(game)
+    const last = moves.at(-1) ?? game.nodes[game.rootId]
+    // Players and results come from the file. A mate on the board says more than "White won".
+    const end = rules.outcome(game, last.id)?.reason ?? resultText(kind, game.headers.Result)
+    return { moves: moves.length, last, end }
+  }, [game, kind, rules])
+  return (
+    <>
+      <BoardThumbnail kind={kind} fen={last.fen} />
+      <div className="min-w-0">
+        <h3 title={game.title}>{game.title}</h3>
+        <p>
+          {movesText(moves)}
+          {end
+            ? `, ${end.replace(/^Draw/, 'draw')}`
+            : moves
+              ? ''
+              : `, ${rules.turn(last.fen) === 'w' ? 'White' : 'Black'} to move`}
+        </p>
+      </div>
+    </>
+  )
+}
+
+export function ImportGame({
+  c,
+  kind,
+  close,
+  onLibrary,
+  onPicture
+}: {
+  c: PlyhouseController
+  kind: GameKind
+  close: () => void
+  onLibrary: () => void
+  onPicture: (picture: Blob) => void
+}): React.JSX.Element {
+  const [text, setText] = useState('')
+  const [typing, setTyping] = useState(false)
+  const [found, setFound] = useState<GameDocument | null>(null)
+  const [error, setError] = useState('')
+  const [over, setOver] = useState(false)
+  const { fileFormat } = GAMES[kind]
+  const chess = kind === 'chess'
+  const yours = useMemo(
+    () =>
+      c.library.filter((entry) => (entry.kind ?? 'chess') === kind && entry.moves > 0).slice(0, 3),
+    [c.library, kind]
+  )
+
+  /** Shows the game in `value`, or the text itself with what is wrong in it. */
+  const read = (value: string): void => {
+    if (!value.trim()) return
+    setText(value)
+    try {
+      setFound(rulesFor(detectKind(value)).importText(value))
+      setError('')
+      setTyping(false)
+    } catch (problem) {
+      setFound(null)
+      setError(`Could not read this game: ${messageOf(problem)}`)
+      setTyping(true)
+    }
+  }
+  const open = (): void => {
+    void c.importText(text, setError).then((opened) => {
+      if (opened) close()
+    })
+  }
+  const readFile = async (file: Promise<string | Blob | null>): Promise<void> => {
+    setError('')
+    try {
+      const content = await file
+      if (content instanceof Blob) onPicture(content)
+      else if (content) read(content)
+    } catch (problem) {
+      setError(messageOf(problem))
+    }
+  }
+
+  // Pictures are read anywhere in the window (see use-screenshot.ts), text only here.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent): void => {
+      if (event.target instanceof HTMLTextAreaElement) return
+      const pasted = event.clipboardData?.getData('text/plain')
+      if (!pasted?.trim()) return
+      event.preventDefault()
+      read(pasted)
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  })
+
+  const alert = error && (
+    <p className="ph-error" role="alert">
+      {error}
+    </p>
+  )
+  return (
+    <div className="flex flex-col gap-5">
+      {found ? (
+        <div className="ph-found">
+          <Found game={found} />
+          <div className="flex gap-2">
+            <Button autoFocus disabled={c.transitioning} onClick={open}>
+              Analyze
+            </Button>
+            <Button variant="ghost" onClick={() => setFound(null)}>
+              Paste another
+            </Button>
+          </div>
+          {alert}
+        </div>
+      ) : typing ? (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault()
+            open()
+          }}
+        >
+          <Textarea
+            autoFocus
+            aria-label={`Moves, ${fileFormat} or FEN`}
+            aria-invalid={!!error}
+            className="ph-fen"
+            spellCheck={false}
+            placeholder={chess ? '1. e4 e5 2. Nf3 Nc6…' : '1. 11-15 23-19 2. 8-11 22-17…'}
+            value={text}
+            onChange={(event) => {
+              setError('')
+              setText(event.target.value)
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return
+              event.preventDefault()
+              event.currentTarget.form?.requestSubmit()
+            }}
+          />
+          {alert}
+          <DialogFooter className="border-0 pt-0">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setTyping(false)
+                setError('')
+              }}
+            >
+              Back
+            </Button>
+            <Button type="submit" disabled={!text.trim() || c.transitioning}>
+              Analyze
+            </Button>
+          </DialogFooter>
+        </form>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div
+            className="ph-drop"
+            data-over={over}
+            onDragOver={() => setOver(true)}
+            onDragLeave={() => setOver(false)}
+            onDrop={(event) => {
+              setOver(false)
+              const file = event.dataTransfer.files[0]
+              if (file && !pictureIn(event.dataTransfer)) void readFile(file.text())
+            }}
+          >
+            <span className="flex gap-1.5" aria-hidden="true">
+              {PASTE_KEYS.map((key) => (
+                <kbd key={key}>{key}</kbd>
+              ))}
+            </span>
+            <h3>{chess ? 'Paste a game or a screenshot' : 'Paste a game or a position'}</h3>
+            <p>
+              {fileFormat}
+              {chess ? ', FEN or a picture of a board.' : ' or FEN.'} You can also drop a file here.
+            </p>
+            <div className="flex gap-1">
+              <Button variant="outline" onClick={() => void readFile(c.chooseFile())}>
+                <FolderOpen /> Choose file
+              </Button>
+              <Button variant="ghost" onClick={() => setTyping(true)}>
+                Type moves
+              </Button>
+            </div>
+          </div>
+          {alert}
+        </div>
+      )}
+      {!found && !typing && yours.length > 0 && (
+        <section className="flex flex-col gap-2" aria-label="Your games">
+          <div className="flex items-center justify-between">
+            <h3 className="font-medium">Or one of your games</h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-mr-2 text-muted-foreground"
+              onClick={onLibrary}
+            >
+              See all <ChevronRight />
+            </Button>
+          </div>
+          <ul className="ph-studies">
+            {yours.map((entry) => (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  className="ph-study"
+                  onClick={() =>
+                    void c.loadStudy(entry.id).then(() => {
+                      c.setMode('analyze')
+                      close()
+                    })
+                  }
+                >
+                  <BoardThumbnail kind={kind} fen={entry.fen} />
+                  <b title={entry.title}>{entry.title}</b>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  )
+}
