@@ -424,9 +424,7 @@ export default function HomePage({
                   <ScanSearch />
                   Analyze a game
                   <span className="ml-auto text-xs font-normal text-muted-foreground">
-                    {kind === 'chess'
-                      ? 'Paste PGN, FEN or a screenshot'
-                      : `Open or paste ${rules.fileFormat} or FEN`}
+                    Paste {rules.fileFormat}, FEN or a screenshot
                   </span>
                   <ChevronRight />
                 </button>

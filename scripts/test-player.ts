@@ -70,7 +70,7 @@ async function readScreenshots(page: Page): Promise<void> {
   await button('Plyhouse home').click()
   await page.getByText('1 chess study').waitFor()
   await pastePicture(page, await button('Library').screenshot())
-  await page.getByRole('alert').filter({ hasText: 'No chess position found' }).waitFor()
+  await page.getByRole('alert').filter({ hasText: 'No chess or checkers position found' }).waitFor()
   await button('Dismiss').click()
   await button(/^Play a friend/).click()
   await button('Start game').click()
@@ -84,6 +84,22 @@ async function readScreenshots(page: Page): Promise<void> {
   await button('Leave game').click()
   await page.getByText('Position from your screenshot.').waitFor()
   assert.match((await pieceOn('c3')) ?? '', /white knight/i)
+  // Nobody has to say that this one shows checkers.
+  await pastePicture(page, await readFile('tests/screenshots/checkers-stream.png'))
+  await page.getByRole('group', { name: 'Checkers board' }).waitFor()
+  await page.getByText('Position from your screenshot.').waitFor()
+  assert.match((await pieceOn('26')) ?? '', /black king/)
+  assert.match((await pieceOn('4')) ?? '', /white king/)
+  assert.match((await pieceOn('12')) ?? '', /white man/)
+  await button('White to move').click()
+  await button('Black to move').waitFor()
+  await button('Correct the pieces').click()
+  await button('Square 26, black king').press('Delete')
+  await button('Open position').click()
+  await button('Black to move').waitFor()
+  assert.equal(await pieceOn('26'), 'Square 26')
+  await button('Plyhouse home').click()
+  await page.getByText('1 checkers study').waitFor()
 }
 
 /** The right mouse button marks squares and draws arrows, on both boards and also without a turn. */

@@ -106,7 +106,7 @@ export function WorkspaceDialogs({
       return (
         <PositionEditor
           key={correction?.fen}
-          kind={correction ? 'chess' : kind}
+          kind={correction?.kind ?? kind}
           initial={correction?.fen ?? start}
           orientation={c.preferences.orientation}
           problem={correction?.problem}

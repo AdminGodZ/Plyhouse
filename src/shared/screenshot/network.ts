@@ -1,7 +1,8 @@
 /**
- * Runs the small neural network that names the piece on every square. It sees the whole board at
- * 32 pixels a square and was trained on boards drawn by `scripts/board-reader`. Plain arithmetic on
- * arrays, so it needs no runtime, no graphics card and no connection.
+ * Runs the small neural networks that name the piece on every square, one for chess and one for
+ * checkers. They see the whole board at 32 pixels a square and were trained on boards drawn by
+ * `scripts/board-reader`. Plain arithmetic on arrays, so it needs no runtime, no graphics card and
+ * no connection.
  */
 
 /** One convolution: `groups` is 1, or the number of channels when each has its own filter. */
@@ -28,25 +29,43 @@ interface Norm {
   scale: Float32Array
   bias: Float32Array
 }
+/** The size of a network. The training script has the same numbers. */
+export interface Shape {
+  stem: number
+  /** Channels and stride of each block. */
+  blocks: [number, number][]
+  key: number
+  hidden: number
+  /** What can stand on a square, nothing included. */
+  pieces: number
+  /** Answers for the whole board. */
+  whole: number
+}
 export interface Network {
+  shape: Shape
   stem: Layer
   /** Pairs of a filter for each channel and a mix of all channels. */
   blocks: [Layer, Layer][]
   comparisons: Comparison[]
   squares: Layer
   edge: Layer
-  /** One number for each of the 8 × 64 edge features, and the bias. */
+  /** For each answer one number for each of the 8 × 64 edge features, then the biases. */
   side: Float32Array
 }
 export interface Reading {
-  /** 13 scores for each of the 64 squares, from the top left: empty, white PNBRQK, black pnbrqk. */
+  /**
+   * The scores for each of the 64 squares, from the top left. In chess 13: empty, white PNBRQK, black
+   * pnbrqk. In checkers 5: empty, black man and king, white man and king; Black is the darker colour.
+   */
   pieces: Float32Array
-  /** Above 0 where the square is coloured as part of the last move. */
+  /** Above 0 where the square is coloured: in chess as part of the last move, in checkers at all. */
   moved: Float32Array
   /** Above 0 where something solid covers most of the square: an emote, or a camera's picture. */
   hidden: Float32Array
   /** Above 0 when the coordinates say that Black sits at the bottom. */
   blackBelow: number
+  /** Only from the checkers network: above 0 when the board shows checkers and not chess. */
+  isCheckers?: number
 }
 
 export const BOARD_PIXELS = 256
@@ -54,31 +73,38 @@ export const PIECES = ' PNBRQKpnbrqk'
 const EDGE = 8
 const COMPARISONS = 2
 const HEADS = 4
-const KEY = 32
-const HIDDEN = 256
 
-/** Channels, stride of each block. The training script writes the weights in the same order. */
-const STEM = 24
-const BLOCKS: [number, number][] = [
-  [40, 1],
-  [72, 2],
-  [72, 1],
-  [112, 2],
-  [112, 1],
-  [112, 1],
-  [176, 2],
-  [176, 1],
-  [176, 1],
-  [224, 2],
-  [224, 1],
-  [224, 1]
-]
+export const CHESS: Shape = {
+  stem: 24,
+  // prettier-ignore
+  blocks: [
+    [40, 1], [72, 2], [72, 1], [112, 2], [112, 1], [112, 1],
+    [176, 2], [176, 1], [176, 1], [224, 2], [224, 1], [224, 1]
+  ],
+  key: 32,
+  hidden: 256,
+  pieces: PIECES.length,
+  whole: 1
+}
+/** Two kinds of disc are easier to tell apart than twelve chess pieces, so this one is smaller. */
+export const CHECKERS: Shape = {
+  stem: 16,
+  // prettier-ignore
+  blocks: [
+    [24, 1], [48, 2], [48, 1], [80, 2], [80, 1], [80, 1],
+    [128, 2], [128, 1], [160, 2], [160, 1]
+  ],
+  key: 16,
+  hidden: 128,
+  pieces: 5,
+  whole: 2
+}
 
 /**
  * Weights are signed bytes with one scale for each output. Every layer is stored as its scales, its
  * biases (both 32-bit floats) and its bytes.
  */
-export function readNetwork(base64: string): Network {
+export function readNetwork(base64: string, shape = CHESS): Network {
   const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
   const view = new DataView(bytes.buffer)
   let at = 0
@@ -96,9 +122,9 @@ export function readNetwork(base64: string): Network {
       weights[i] = view.getInt8(at++) * scales[Math.floor(i / each)]
     return { inputs, outputs, size, stride, groups, weights, bias }
   }
-  const stem = layer(3, STEM, 3, 2)
-  let channels = STEM
-  const blocks = BLOCKS.map(([outputs, stride]): [Layer, Layer] => {
+  const stem = layer(3, shape.stem, 3, 2)
+  let channels = shape.stem
+  const blocks = shape.blocks.map(([outputs, stride]): [Layer, Layer] => {
     const pair: [Layer, Layer] = [
       layer(channels, channels, 3, stride, channels),
       layer(channels, outputs, 1)
@@ -109,17 +135,17 @@ export function readNetwork(base64: string): Network {
   const norm = (): Norm => ({ scale: floats(channels), bias: floats(channels) })
   const comparisons = Array.from({ length: COMPARISONS }, () => ({
     lookNorm: norm(),
-    look: layer(channels, 3 * HEADS * KEY, 1),
-    found: layer(HEADS * KEY, channels, 1),
+    look: layer(channels, 3 * HEADS * shape.key, 1),
+    found: layer(HEADS * shape.key, channels, 1),
     thinkNorm: norm(),
-    think: layer(channels, HIDDEN, 1),
-    thought: layer(HIDDEN, channels, 1)
+    think: layer(channels, shape.hidden, 1),
+    thought: layer(shape.hidden, channels, 1)
   }))
-  const squares = layer(channels, PIECES.length + 2, 1)
+  const squares = layer(channels, shape.pieces + 2, 1)
   const edge = layer(channels, EDGE, 1)
-  const side = floats(EDGE * 64 + 1)
+  const side = floats((EDGE * 64 + 1) * shape.whole)
   if (at !== bytes.length) throw new Error('The board reader is damaged.')
-  return { stem, blocks, comparisons, squares, edge, side }
+  return { shape, stem, blocks, comparisons, squares, edge, side }
 }
 
 /** Adds up a layer over a square input `side` pixels wide, zero beyond its edges. */
@@ -177,15 +203,15 @@ function normalize({ scale, bias }: Norm, values: Float32Array): Float32Array {
 const add = (values: Float32Array, more: Float32Array): Float32Array =>
   values.map((value, i) => value + more[i])
 
-function compare(layers: Comparison, values: Float32Array): Float32Array {
+function compare(layers: Comparison, values: Float32Array, key: number): Float32Array {
   const look = convolve(layers.look, normalize(layers.lookNorm, values), 8, false)
-  const size = HEADS * KEY * 64
+  const size = HEADS * key * 64
   const told = new Float32Array(size)
   const near = new Float32Array(64)
   for (let head = 0; head < HEADS; head++)
     for (let square = 0; square < 64; square++) {
-      const first = head * KEY * 64
-      const last = first + KEY * 64
+      const first = head * key * 64
+      const last = first + key * 64
       near.fill(0)
       for (let at = first; at < last; at += 64)
         for (let other = 0; other < 64; other++)
@@ -193,7 +219,7 @@ function compare(layers: Comparison, values: Float32Array): Float32Array {
       const most = Math.max(...near)
       let sum = 0
       for (let other = 0; other < 64; other++)
-        sum += near[other] = Math.exp((near[other] - most) / Math.sqrt(KEY))
+        sum += near[other] = Math.exp((near[other] - most) / Math.sqrt(key))
       for (let at = first; at < last; at += 64) {
         let value = 0
         for (let other = 0; other < 64; other++) value += near[other] * look[2 * size + at + other]
@@ -207,6 +233,7 @@ function compare(layers: Comparison, values: Float32Array): Float32Array {
 
 /** Reads a board from three planes of 0–1 values, `BOARD_PIXELS` wide. */
 export function readBoard(network: Network, colors: Float32Array): Reading {
+  const { key, pieces: kinds, whole } = network.shape
   let values: Float32Array = Float32Array.from(colors, (value) => (value - 0.5) * 4)
   let side = BOARD_PIXELS
   values = convolve(network.stem, values, side, true)
@@ -219,16 +246,19 @@ export function readBoard(network: Network, colors: Float32Array): Reading {
     side /= filter.stride
   }
   const edge = convolve(network.edge, values, side, true)
-  for (const layers of network.comparisons) values = compare(layers, values)
+  for (const layers of network.comparisons) values = compare(layers, values, key)
   const squares = convolve(network.squares, values, side, false)
-  const pieces = new Float32Array(64 * PIECES.length)
+  const pieces = new Float32Array(64 * kinds)
   for (let square = 0; square < 64; square++)
-    for (let piece = 0; piece < PIECES.length; piece++)
-      pieces[square * PIECES.length + piece] = squares[piece * 64 + square]
-  let blackBelow = network.side[edge.length]
-  for (let i = 0; i < edge.length; i++) blackBelow += edge[i] * network.side[i]
+    for (let piece = 0; piece < kinds; piece++)
+      pieces[square * kinds + piece] = squares[piece * 64 + square]
+  const [blackBelow, isCheckers] = Array.from({ length: whole }, (_, answer) => {
+    let sum = network.side[whole * edge.length + answer]
+    for (let i = 0; i < edge.length; i++) sum += edge[i] * network.side[answer * edge.length + i]
+    return sum
+  })
   const [moved, hidden] = [0, 1].map((extra) =>
-    squares.slice((PIECES.length + extra) * 64, (PIECES.length + extra + 1) * 64)
+    squares.slice((kinds + extra) * 64, (kinds + extra + 1) * 64)
   )
-  return { pieces, moved, hidden, blackBelow }
+  return { pieces, moved, hidden, blackBelow, isCheckers }
 }
