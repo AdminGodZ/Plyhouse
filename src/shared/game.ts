@@ -109,7 +109,7 @@ function chessChild(game: GameDocument, from: string, to?: string, promotion = '
     arrows: []
   }
 }
-export function mainline(game: GameDocument): GameNode[] {
+export function mainline(game: Pick<GameDocument, 'nodes' | 'rootId'>): GameNode[] {
   const result: GameNode[] = []
   let current = game.nodes[game.rootId]
   while (current.children.length) {
@@ -337,6 +337,7 @@ export function exportPgn(game: GameDocument): string {
   )
 }
 export function toLibraryEntry(game: GameDocument): LibraryEntry {
+  const moves = mainline(game)
   return {
     id: game.id,
     kind: game.kind ?? 'chess',
@@ -345,8 +346,8 @@ export function toLibraryEntry(game: GameDocument): LibraryEntry {
     white: game.headers.White || 'White',
     black: game.headers.Black || 'Black',
     result: game.headers.Result || '*',
-    moves: mainline(game).length,
-    fen: game.nodes[game.currentId].fen
+    moves: moves.length,
+    fen: (moves.at(-1) ?? game.nodes[game.rootId]).fen
   }
 }
 export function pvToSan(fen: string, pv: string[]): string[] {

@@ -18,7 +18,7 @@ import {
 } from '../shared/validation'
 import { toLibraryEntry } from '../shared/game'
 import { REGICIDE_ID, REGICIDE_NAME, bundledEngines, isBundledEngineId } from './bundled-engines'
-import { REGICIDE_DEFAULT_OPTIONS } from './regicide'
+import { REGICIDE_DEFAULT_OPTIONS, REGICIDE_OPTIONS } from './regicide'
 
 const validateGame = (value: unknown): GameDocument =>
   validateStoredMateEvidence(validateGameBase(value))
@@ -43,7 +43,7 @@ interface IndexedGame {
   entry: LibraryEntry
 }
 /** Raise the version when LibraryEntry changes, so every game is read again. */
-const INDEX_VERSION = 1
+const INDEX_VERSION = 2
 
 const bundledEngine: EngineProfile = {
   id: bundledEngines[0].id,
@@ -188,7 +188,8 @@ export class Storage {
       name: REGICIDE_NAME,
       bundled: true,
       games: ['checkers'],
-      options: { ...(this.state.regicideOptions ?? REGICIDE_DEFAULT_OPTIONS) }
+      options: { ...(this.state.regicideOptions ?? REGICIDE_DEFAULT_OPTIONS) },
+      availableOptions: REGICIDE_OPTIONS
     }
     const unavailable = this.availability?.(regicide)
     return [

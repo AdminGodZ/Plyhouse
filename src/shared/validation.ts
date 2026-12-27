@@ -1,5 +1,12 @@
 import { Chess, validateFen } from 'chess.js'
-import type { EngineProfile, GameDocument, GameKind, Preferences, SearchRequest } from './types'
+import type {
+  EngineProfile,
+  GameDocument,
+  GameKind,
+  NewGame,
+  Preferences,
+  SearchRequest
+} from './types'
 import { setupPosition } from './game'
 import { applyMove, parseFen, toFen } from './games/checkers'
 import {
@@ -238,6 +245,22 @@ export const defaultPreferences: Preferences = {
   pieceStyle: DEFAULT_PIECE_STYLE,
   boardStyle: DEFAULT_BOARD_STYLE
 }
+/** The longest clock of a game. */
+export const MAX_MINUTES = 180
+export const MAX_INCREMENT = 60
+
+function validNewGame(value?: NewGame): NewGame | undefined {
+  if (!value) return undefined
+  const { elo, minutes, increment } = value
+  const within = (number: number, min: number, max: number): boolean =>
+    Number.isInteger(number) && number >= min && number <= max
+  return (elo === null || within(elo, 1, 4000)) &&
+    within(minutes, 0, MAX_MINUTES) &&
+    within(increment, 0, MAX_INCREMENT)
+    ? { elo, minutes, increment }
+    : undefined
+}
+
 export function validatePreferences(value: Preferences): Preferences {
   if (
     !value ||
@@ -277,6 +300,7 @@ export function validatePreferences(value: Preferences): Preferences {
     reviewDepth: value.reviewDepth ?? defaultPreferences.reviewDepth,
     // Only known names come back, so a stored path or URL can never reach an image source.
     pieceStyle: currentPieceStyle(value.pieceStyle),
-    boardStyle: currentBoardStyle(value.boardStyle)
+    boardStyle: currentBoardStyle(value.boardStyle),
+    newGame: validNewGame(value.newGame)
   }
 }

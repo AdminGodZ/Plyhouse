@@ -60,6 +60,14 @@ test('a checkers study plays, numbers and round-trips its moves', () => {
   assert.equal(toLibraryEntry(restored).kind, 'checkers')
 })
 
+test('the library shows how a game ended, wherever it was left', () => {
+  const game = GAMES.chess.importText('1. e4 e5 2. Nf3')
+  const last = mainline(game).at(-1)!
+  const left = { ...game, currentId: game.rootId }
+  assert.equal(toLibraryEntry(left).fen, last.fen)
+  assert.equal(toLibraryEntry(createGame()).fen, GAMES.chess.startFen)
+})
+
 test('a checkers setup with White to move numbers its first move as a reply', () => {
   const game = GAMES.checkers.createGame('W:W18,K30:B14,K3', 'Endgame')
   assert.deepEqual(positionNumber(game, game.rootId), { number: 1, side: 'w' })
