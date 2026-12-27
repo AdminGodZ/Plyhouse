@@ -226,6 +226,20 @@ async function markMoves(page: Page): Promise<void> {
       await mark.locator('.ph-badge').getAttribute('data-c'),
       await page.locator('.ph-reviewed-move').getAttribute('data-c')
     )
+    // On the board, in the list and next to the move: every icon sits in the middle of its spot.
+    const spots = await page.locator('.ph-badge').evaluateAll((badges) =>
+      badges.map((badge) => {
+        const [spot, ...shapes] = [...badge.children].map((el) => el.getBoundingClientRect())
+        const left = Math.min(...shapes.map((box) => box.left))
+        const right = Math.max(...shapes.map((box) => box.right))
+        const top = Math.min(...shapes.map((box) => box.top))
+        const bottom = Math.max(...shapes.map((box) => box.bottom))
+        const x = (left + right) / 2 - (spot.left + spot.right) / 2
+        const y = (top + bottom) / 2 - (spot.top + spot.bottom) / 2
+        return Math.hypot(x, y) / spot.width
+      })
+    )
+    assert.ok(spots.length >= 3 && spots.every((off) => off < 0.02), `${game}: ${spots}`)
     await button('Previous move').click()
     await mark.waitFor({ state: 'detached' })
     await button('Plyhouse home').click()
