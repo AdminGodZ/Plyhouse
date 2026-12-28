@@ -89,6 +89,12 @@ export interface EngineLine {
    */
   proof?: 'database'
 }
+export interface RunningClock {
+  /** Milliseconds left. */
+  left: number
+  /** Extra milliseconds per move. */
+  increment: number
+}
 export interface SearchRequest {
   id: string
   /** The game of `fen`, `history` and the moves. Absent: chess. */
@@ -99,6 +105,8 @@ export interface SearchRequest {
   depth: number
   multiPV: number
   moveTime?: number
+  /** Both clocks of a game played on time, for an engine that plans its moves itself. */
+  clock?: Record<Side, RunningClock>
   nodes?: number
   elo?: number
   searchMoves?: string[]
@@ -224,8 +232,10 @@ export interface MatchPlayer {
   engineId: string
   /** Target Elo, or null for full strength. */
   elo: number | null
-  /** Milliseconds per move. */
+  /** Milliseconds per move, without a clock. */
   moveTime: number
+  /** Plays with this clock instead. */
+  clock?: Clock
 }
 export interface MatchSetup {
   /** Player A starts as White; with swapColors the sides alternate each game. */

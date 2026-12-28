@@ -1,4 +1,4 @@
-import type { EngineProfile, MatchPlayer, MatchSetup, Side } from '../../../shared/types'
+import type { Clock, EngineProfile, MatchPlayer, MatchSetup, Side } from '../../../shared/types'
 import type { MatchState } from './controller-types'
 
 /** The first match, before you change anything. Empty engines stand for the preferred one. */
@@ -17,22 +17,36 @@ export function matchPlayer(match: Pick<MatchState, 'settings' | 'game'>, side: 
 
 export const secondsText = (ms: number): string => `${ms / 1000}s`
 
+/** A clock as players write it: minutes, and the extra seconds per move. */
+export const clockName = ({ minutes, increment }: Clock): string =>
+  !minutes ? 'No clock' : increment ? `${minutes} + ${increment}` : `${minutes} min`
+
+/** The time a match player has: a clock for the game, or a time for each move. */
+const timeName = ({ clock, moveTime }: MatchPlayer): string =>
+  clock ? clockName(clock) : secondsText(moveTime)
+
+/** The time both players have, or null when each has another one. */
+export function sharedTime({ a, b }: Pick<MatchSetup, 'a' | 'b'>): string | null {
+  if (timeName(a) !== timeName(b)) return null
+  return a.clock ? clockName(a.clock) : `${secondsText(a.moveTime)}/move`
+}
+
 /** The engine, and its strength when that is limited. */
 export function playerLabel(
   engines: EngineProfile[],
   { engineId, elo }: Pick<MatchPlayer, 'engineId' | 'elo'>,
-  moveTime?: number
+  time?: string
 ): string {
   const name = engines.find((e) => e.id === engineId)?.name ?? 'Engine'
-  const limits = [elo, moveTime && secondsText(moveTime)].filter(Boolean)
+  const limits = [elo, time].filter(Boolean)
   return limits.length ? `${name} (${limits.join(', ')})` : name
 }
 
-/** A match player's label. It names the time per move when the two have different ones. */
+/** A match player's label. It names the time when the two have different ones. */
 export function matchLabel(
   engines: EngineProfile[],
-  { a, b }: Pick<MatchSetup, 'a' | 'b'>,
+  setup: Pick<MatchSetup, 'a' | 'b'>,
   player: MatchPlayer
 ): string {
-  return playerLabel(engines, player, a.moveTime === b.moveTime ? undefined : player.moveTime)
+  return playerLabel(engines, player, sharedTime(setup) ? undefined : timeName(player))
 }

@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Chess } from 'chess.js'
-import { UciEngine } from '../src/main/uci'
+import { UciEngine, clockLimit } from '../src/main/uci'
 import { validateSearch } from '../src/shared/validation'
 import type { SearchRequest } from '../src/shared/types'
 
@@ -157,7 +157,7 @@ test('node limits are finite positive bounded integers and cannot be mixed with 
   assert.equal(validateSearch({ ...request, nodes: 1000 }).nodes, 1000)
   assert.throws(
     () => validateSearch({ ...request, nodes: 1000, moveTime: 500 }),
-    /either a node limit or a move time/
+    /either a node limit, a move time or a clock/
   )
 })
 
@@ -165,6 +165,26 @@ test('an engine may think for up to ten minutes about a move', () => {
   for (const moveTime of [49, 600_001, NaN])
     assert.throws(() => validateSearch({ ...request, moveTime }), /Move time must be between/)
   assert.equal(validateSearch({ ...request, moveTime: 600_000 }).moveTime, 600_000)
+})
+
+test('a chess engine is told both clocks and plans its own time', () => {
+  const clock = { w: { left: 60_000, increment: 0 }, b: { left: 178_250.4, increment: 2000 } }
+  assert.equal(clockLimit(clock), 'wtime 60000 btime 178250 winc 0 binc 2000')
+  assert.deepEqual(validateSearch({ ...request, clock }).clock, clock)
+  assert.throws(
+    () => validateSearch({ ...request, clock, moveTime: 500 }),
+    /a move time or a clock/
+  )
+  for (const w of [
+    undefined,
+    { left: 0, increment: 0 },
+    { left: NaN, increment: 0 },
+    { left: 1000, increment: 60_001 }
+  ])
+    assert.throws(
+      () => validateSearch({ ...request, clock: { ...clock, w } as SearchRequest['clock'] }),
+      /Invalid clock/
+    )
 })
 
 test('related review positions preserve hash and send full repetition history', async () => {

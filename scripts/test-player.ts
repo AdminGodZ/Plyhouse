@@ -482,7 +482,7 @@ async function addCheckersEngine(page: Page, app: ElectronApplication): Promise<
   // It has no levels to choose from.
   assert.ok(await page.getByRole('combobox', { name: 'Black strength' }).isDisabled())
   assert.ok(await page.getByRole('combobox', { name: 'White strength' }).isEnabled())
-  await page.getByRole('combobox', { name: 'White time per move' }).click()
+  await page.getByRole('combobox', { name: 'White time' }).click()
   await page.getByRole('option', { name: '0.1s per move' }).click()
   await button('Start match').click()
   await page.getByText('Test Engine 1.0 (0.5s)', { exact: true }).first().waitFor()
@@ -508,10 +508,14 @@ async function setUpMatch(page: Page): Promise<void> {
     await page.getByRole('option', { name: option, exact: true }).click()
   }
   const time = (side: string): Locator =>
-    page.getByRole('combobox', { name: `${side} time per move` })
+    page.getByRole('combobox', { name: `${side} time`, exact: true })
   const typeTime = async (side: string, seconds: string): Promise<void> => {
-    await pick(time(side), 'Custom…')
-    const field = page.getByRole('spinbutton', { name: `${side} time per move in seconds` })
+    await time(side).click()
+    await page
+      .getByRole('group', { name: 'Time per move' })
+      .getByRole('option', { name: 'Custom…' })
+      .click()
+    const field = page.getByRole('spinbutton', { name: `${side} seconds per move` })
     await page.waitForFunction((el) => el === document.activeElement, await field.elementHandle())
     await page.keyboard.type(seconds)
     await page.keyboard.press('Enter')
@@ -582,6 +586,27 @@ async function setUpMatch(page: Page): Promise<void> {
     [await time('White').innerText(), await time('Black').innerText(), await games.inputValue()],
     ['0.15s per move', '0.1s per move', '7']
   )
+  // An engine can also have a clock for the whole game, with extra seconds for each move.
+  await time('White').click()
+  await page
+    .getByRole('group', { name: 'Clock for the game' })
+    .getByRole('option', { name: 'Custom…' })
+    .click()
+  const minutes = page.getByRole('spinbutton', { name: 'White minutes' })
+  await page.waitForFunction((el) => el === document.activeElement, await minutes.elementHandle())
+  await page.keyboard.type('2')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('30')
+  await page.keyboard.press('Enter')
+  assert.equal(await time('White').innerText(), '2 + 30')
+  await button('Start match').click()
+  await page.getByText('Stockfish 19 (2 + 30)', { exact: true }).first().waitFor()
+  // It thinks for some seconds, then gets 30 more. Its opponent has no clock.
+  await page.getByText(/^1:5\d$/).waitFor()
+  await page.locator('.ph-moves [aria-current="true"]').waitFor({ timeout: 30_000 })
+  await page.getByText(/^2:[0-2]\d$/).waitFor()
+  assert.equal(await page.locator('.ph-time').count(), 1)
+  await button('Stop match').click()
 }
 
 /** Pieces come from the trays or move on the board, with the mouse or with clicks. */

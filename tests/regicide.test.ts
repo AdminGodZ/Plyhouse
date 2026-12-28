@@ -120,6 +120,17 @@ test('strength levels cap depth and nodes; analysis deepens until cancelled', ()
   assert.equal(regicideGoCommand(checkers({ moveTime: 800, elo: 3200 })), 'go movetime 800')
 })
 
+test('with a clock, a checkers engine gets a share of the time its own side has left', () => {
+  const clock = { w: { left: 600_000, increment: 0 }, b: { left: 60_000, increment: 5000 } }
+  const go = (fen: string): string => regicideGoCommand(checkers({ fen, clock }))
+  assert.equal(go('B:W21,22,23:B1,2'), 'go movetime 7000')
+  assert.equal(go('W:W21,22,23:B1,2'), 'go movetime 30000')
+  assert.equal(
+    regicideGoCommand(checkers({ fen: 'B:W21,22,23:B1,2', clock, elo: 1000 })),
+    'go movetime 7000 nodes 838 depth 4'
+  )
+})
+
 test('engine options become set commands; the database folder is optional', () => {
   assert.deepEqual(regicideSetup({}), ['set threads 1', 'set hash 64'])
   assert.deepEqual(

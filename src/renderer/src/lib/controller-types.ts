@@ -32,6 +32,8 @@ export interface MatchState {
   startFen: string
   /** Zero-based index of the game being played. */
   game: number
+  /** Milliseconds left in this game, for a player with a clock. */
+  clocks: Record<Side, number>
   scoreA: number
   scoreB: number
   results: string[]

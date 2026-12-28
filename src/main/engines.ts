@@ -236,15 +236,17 @@ export class EngineManager {
     const game = request.game ?? 'chess'
     assertEnginePlays(profile, game)
     // Compiling bundled Stockfish's WASM on each move costs more than many searches.
-    // Keep at most one worker per interactive channel. Custom chess engines retain their
-    // process-per-search isolation. Reviews continue to own a separate process.
+    // Keep at most one worker per interactive channel. Your own chess engines get a new process for
+    // each search, except as a player at full strength, who plans a whole game. Reviews continue to
+    // own a separate process.
     // Live analysis follows one game, so its engine also keeps its hash table from move to move
     // and carries on where it was instead of starting over. So does a player at full strength.
     // A weaker one must not know what a stronger search found. Your own checkers engine has no
     // levels, and may need a while to load its database.
     const keepsHash = request.channel === 'live' || request.elo === undefined
     const reusableId =
-      (profile.bundled && isBundledChessEngineId(profile.id)) || (keepsHash && game === 'checkers')
+      (profile.bundled && isBundledChessEngineId(profile.id)) ||
+      (keepsHash && (game === 'checkers' || request.channel === 'play'))
         ? profile.id
         : undefined
     const previous = this.session(request.channel, reusableId)

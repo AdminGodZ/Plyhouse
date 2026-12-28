@@ -9,7 +9,9 @@ import type {
   LibraryEntry,
   Mode,
   MoveReview,
+  MatchPlayer,
   Preferences,
+  RunningClock,
   Side
 } from '../../../shared/types'
 import { DEFAULT_POSITION } from 'chess.js'
@@ -63,6 +65,7 @@ const DEFAULT_MATCH: MatchState = {
   settings: { ...DEFAULT_MATCH_SETUP, fromCurrent: false },
   startFen: DEFAULT_POSITION,
   game: 0,
+  clocks: { w: 0, b: 0 },
   scoreA: 0,
   scoreB: 0,
   results: []
@@ -75,6 +78,8 @@ const DRAW_ACCEPT_CP = 30
 /** Floor per match move so the slide animation stays readable at short move times. */
 const MATCH_MOVE_MIN_MS = 350
 const MATCH_NEXT_GAME_MS = 2500
+/** An engine that says nothing for this long after a request must be thinking by then. */
+const ENGINE_START_MS = 2000
 /**
  * A match's eval bar follows one engine, the analysis engine, searching each position to this
  * depth and showing only the finished search. The players' own scores would make it swing at every
@@ -533,6 +538,8 @@ export function usePlyhouse(): PlyhouseController {
   const beginMatchGame = useCallback(
     (m: MatchState, index: number) => {
       const next: MatchState = { ...m, status: 'running', game: index }
+      const start = (side: Side): number => (matchPlayer(next, side).clock?.minutes ?? 0) * 60_000
+      next.clocks = { w: start('w'), b: start('b') }
       const white = matchLabel(engines, m.settings, matchPlayer(next, 'w'))
       const black = matchLabel(engines, m.settings, matchPlayer(next, 'b'))
       const base = rulesFor(m.kind ?? 'chess').createGame(m.startFen, `${white} vs ${black}`)
@@ -616,11 +623,54 @@ export function usePlyhouse(): PlyhouseController {
     const m = matchRef.current
     const g = gameRef.current
     if (g.currentId !== currentId || outcomeOf(g)) return
-    const player = matchPlayer(m, turnOf(g))
+    const side = turnOf(g)
+    const player = matchPlayer(m, side)
     const id = uid()
     const started = Date.now()
     let timer: ReturnType<typeof setTimeout> | undefined
     matchIdRef.current = id
+
+    // The clock of the player to move, if it has one.
+    const { clock } = player
+    const before = m.clocks[side]
+    const setClock = (left: number): void => {
+      const last = matchRef.current
+      const next = { ...last, clocks: { ...last.clocks, [side]: left } }
+      // The clock shows whole seconds.
+      if (Math.ceil(left / 1000) === Math.ceil(last.clocks[side] / 1000)) matchRef.current = next
+      else setMatch(next)
+    }
+    /** False when the time is up, which ends the game. */
+    const spend = (ms: number): boolean => {
+      setClock(Math.max(0, before - ms))
+      if (ms < before) return true
+      finishMatchGame(
+        rulesFor(g).result(side === 'w' ? 'b' : 'w'),
+        side === 'w' ? 'Black wins on time' : 'White wins on time'
+      )
+      return false
+    }
+    // Starting an engine is not its thinking time, so the clock runs from its first words.
+    let thinkingSince: number | undefined
+    const off = clock
+      ? api.onEngineUpdate((update) => {
+          if (update.id === id) thinkingSince ??= Date.now()
+        })
+      : noop
+    const ticking = clock
+      ? setInterval(() => {
+          if (thinkingSince !== undefined) spend(Date.now() - thinkingSince)
+          else if (Date.now() - started > ENGINE_START_MS) thinkingSince = Date.now()
+        }, 100)
+      : undefined
+    const stopClock = (): void => {
+      off()
+      clearInterval(ticking)
+    }
+    const running = ({ clock }: MatchPlayer, left: number): RunningClock | undefined =>
+      clock && { left, increment: clock.increment * 1000 }
+    const own = running(player, before)
+    const opponent: Side = side === 'w' ? 'b' : 'w'
     api
       .search({
         id,
@@ -630,7 +680,15 @@ export function usePlyhouse(): PlyhouseController {
         fen,
         depth: 30,
         multiPV: 1,
-        moveTime: player.moveTime,
+        // An opponent without a clock counts as one with the same time.
+        ...(own
+          ? {
+              clock: {
+                [side]: own,
+                [opponent]: running(matchPlayer(m, opponent), m.clocks[opponent]) ?? own
+              } as Record<Side, RunningClock>
+            }
+          : { moveTime: player.moveTime }),
         history: historyOf(g),
         ...(player.elo === null ? {} : { elo: player.elo })
       })
@@ -638,8 +696,10 @@ export function usePlyhouse(): PlyhouseController {
         (result) => {
           if (matchIdRef.current !== id) return
           matchIdRef.current = null
+          stopClock()
           if (gameRef.current.currentId !== currentId || matchRef.current.status !== 'running')
             return
+          if (clock && !spend(result.elapsedMs ?? Date.now() - started)) return
           const move = result.bestMove
           if (!move || move === '(none)' || move === '0000') {
             setError(`${result.engineName} returned no move; the match was stopped.`)
@@ -652,6 +712,7 @@ export function usePlyhouse(): PlyhouseController {
             () => {
               if (gameRef.current.currentId !== currentId) return
               if (matchRef.current.status !== 'running') return
+              if (clock) setClock(matchRef.current.clocks[side] + clock.increment * 1000)
               applyMove(move)
             },
             Math.max(0, MATCH_MOVE_MIN_MS - (Date.now() - started))
@@ -660,12 +721,14 @@ export function usePlyhouse(): PlyhouseController {
         (e: unknown) => {
           if (matchIdRef.current !== id) return
           matchIdRef.current = null
+          stopClock()
           if (isCancelled(e)) return
           reportError(e)
           resetMatch()
         }
       )
     return () => {
+      stopClock()
       clearTimeout(timer)
       if (matchIdRef.current === id) cancelMatchSearch()
     }
@@ -677,6 +740,8 @@ export function usePlyhouse(): PlyhouseController {
     currentId,
     applyMove,
     cancelMatchSearch,
+    finishMatchGame,
+    setMatch,
     resetMatch,
     reportError,
     engineRevision

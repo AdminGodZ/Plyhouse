@@ -45,6 +45,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { pieceImage, useBoardAppearance } from '@/components/chess/piece-theme'
+import { matchPlayer } from '@/lib/match'
 import type { PlyhouseController } from '@/lib/controller-types'
 import { mainline, pathTo } from '../../../../shared/game'
 import {
@@ -364,6 +365,14 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
   // Nobody is to move once the game has ended here (a mate, or no pieces left to move).
   const over = !inPlay && !inMatch && rulesFor(c.game).outcome(c.game) !== null
   const opponent: Side = side === 'w' ? 'b' : 'w'
+  // The time left, null without a clock in a game, and undefined where there is none to show.
+  const left = inPlay
+    ? c.play.settings.clocks[side].minutes
+      ? c.play[side === 'w' ? 'whiteMs' : 'blackMs']
+      : null
+    : c.mode === 'match' && c.match.status !== 'idle' && matchPlayer(c.match, side).clock
+      ? c.match.clocks[side]
+      : undefined
   return (
     <div className={`ph-clock ${running && turn === side ? 'ph-clock-active' : ''}`}>
       <span className="flex min-w-0 items-center gap-2">
@@ -403,11 +412,13 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
           </span>
         ) : null}
       </span>
-      <span className={inPlay ? 'ph-time' : thinking ? 'ph-turn ph-shimmer' : 'ph-turn'}>
-        {inPlay
-          ? c.play.settings.clocks[side].minutes
-            ? clockText(side === 'w' ? c.play.whiteMs : c.play.blackMs)
-            : '∞'
+      <span
+        className={left !== undefined ? 'ph-time' : thinking ? 'ph-turn ph-shimmer' : 'ph-turn'}
+      >
+        {left !== undefined
+          ? left === null
+            ? '∞'
+            : clockText(left)
           : turn !== side || over
             ? ''
             : inMatch

@@ -169,9 +169,14 @@ test('each game’s last engine match comes back, unless it makes no sense', () 
   }
   assert.deepEqual(restore(undefined), { chess: undefined, checkers: undefined })
   assert.deepEqual(restore({ checkers: match }), { chess: undefined, checkers: match })
+  const onTime = { ...match, a: { ...match.a, clock: { minutes: 3, increment: 2 } } }
+  assert.deepEqual(restore({ checkers: onTime }), { chess: undefined, checkers: onTime })
   for (const broken of [
     { a: { ...match.a, moveTime: 99 } },
     { b: { ...match.b, moveTime: 600_001 } },
+    { a: { ...match.a, clock: { minutes: 0, increment: 5 } } },
+    { a: { ...match.a, clock: { minutes: 5 } } },
+    { b: { ...match.b, clock: { minutes: 5, increment: 61 } } },
     { games: 0 },
     { games: 1001 },
     { games: 2.5 },

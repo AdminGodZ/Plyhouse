@@ -2110,7 +2110,7 @@ body:has(.ph-setup-drag) {
   cursor: text;
 }
 .ph-player-clock input,
-.ph-move-time input {
+.ph-match-time input {
   field-sizing: content;
   min-width: 1ch;
   font-variant-numeric: tabular-nums;
@@ -2122,7 +2122,7 @@ body:has(.ph-setup-drag) {
   text-align: center;
 }
 .ph-player-clock input:focus-visible,
-.ph-move-time input:focus-visible {
+.ph-match-time input:focus-visible {
   outline: none;
 }
 .ph-player-clock > label:focus-within {
@@ -2554,18 +2554,19 @@ textarea.ph-fen {
 .ph-match-player [data-slot='select-trigger'][data-state='open'] {
   background: var(--hover);
 }
-.ph-move-time {
+.ph-match-time {
   display: grid;
 }
-.ph-move-time > * {
+.ph-match-time > * {
   grid-area: 1 / 1;
 }
-.ph-move-time[data-typing='true'] > button {
+.ph-match-time[data-typing='true'] > button {
   visibility: hidden;
 }
-.ph-move-time > label {
+.ph-match-time > div {
   display: flex;
   align-items: center;
+  gap: 4px;
   padding-inline: 11px 8px;
   border-radius: var(--r-lg);
   font-size: 14px;
