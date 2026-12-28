@@ -1,9 +1,11 @@
 import { validateStoredMateEvidence } from './review-mate-evidence'
 import { mkdir, readFile, writeFile, rename, unlink, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { writeFileSync, renameSync } from 'node:fs'
+import { renameSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import type {
   BootstrapData,
+  EngineOption,
   EngineProfile,
   GameDocument,
   LibraryEntry,
@@ -11,6 +13,7 @@ import type {
 } from '../shared/types'
 import {
   defaultPreferences,
+  isId,
   parseGameJson,
   safeId,
   validateGame as validateGameBase,
@@ -23,8 +26,39 @@ import { REGICIDE_DEFAULT_OPTIONS, REGICIDE_OPTIONS } from './regicide'
 const validateGame = (value: unknown): GameDocument =>
   validateStoredMateEvidence(validateGameBase(value))
 
-async function readGame(file: string): Promise<GameDocument> {
-  return validateStoredMateEvidence(parseGameJson(await readFile(file, 'utf8')))
+/** A study has at most 10 million characters, and none takes more than three bytes. */
+const MAX_FILE_SIZE = 30_000_000
+
+/** Refuses what would never end or fill the memory: pipes, devices and huge files. */
+async function fileInfo(file: string): Promise<{ mtimeMs: number; size: number }> {
+  const info = await stat(file)
+  if (!info.isFile() || info.size > MAX_FILE_SIZE)
+    throw new Error('This is not a file of Plyhouse.')
+  return info
+}
+
+async function readText(file: string): Promise<string> {
+  await fileInfo(file)
+  return readFile(file, 'utf8')
+}
+
+const parseGame = (text: string): GameDocument => validateStoredMateEvidence(parseGameJson(text))
+
+const errorCode = (error: unknown): unknown => (error as { code?: unknown } | undefined)?.code
+
+/**
+ * Writes a file that must not be there yet, so it can't lead somewhere else. One left behind by a
+ * crash goes first.
+ */
+async function writeNew(file: string, text: string): Promise<void> {
+  const write = (): Promise<void> => writeFile(file, text, { encoding: 'utf8', flag: 'wx' })
+  try {
+    await write()
+  } catch (error) {
+    if (errorCode(error) !== 'EEXIST') throw error
+    await unlink(file)
+    await write()
+  }
 }
 
 interface State {
@@ -42,8 +76,75 @@ interface IndexedGame {
   size: number
   entry: LibraryEntry
 }
+function isIndexed(value: unknown): value is IndexedGame {
+  const { modified, size, entry } = (value ?? {}) as IndexedGame
+  return (
+    typeof modified === 'number' &&
+    typeof size === 'number' &&
+    !!entry &&
+    [entry.id, entry.title, entry.updatedAt, entry.white, entry.black, entry.result].every(
+      (text) => typeof text === 'string'
+    ) &&
+    typeof entry.moves === 'number' &&
+    (entry.fen === undefined || typeof entry.fen === 'string') &&
+    (entry.kind === undefined || entry.kind === 'chess' || entry.kind === 'checkers')
+  )
+}
 /** Raise the version when LibraryEntry changes, so every game is read again. */
 const INDEX_VERSION = 2
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+/** The usable ones of stored engine options, or nothing. */
+function storedOptions(value: unknown): EngineProfile['options'] | undefined {
+  if (!isObject(value)) return undefined
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, string | number | boolean] =>
+      ['string', 'number', 'boolean'].includes(typeof entry[1])
+    )
+  )
+}
+
+const isAvailableOption = (value: unknown): value is EngineOption =>
+  isObject(value) &&
+  typeof value.name === 'string' &&
+  ['spin', 'check', 'combo', 'string', 'button'].includes(String(value.type)) &&
+  (value.default === undefined || typeof value.default === 'string') &&
+  (value.values === undefined ||
+    (Array.isArray(value.values) && value.values.every((choice) => typeof choice === 'string')))
+
+/** One of the user's own engines as it was stored, or nothing if it can't be used. */
+function storedEngine(value: unknown): EngineProfile[] {
+  if (
+    !isObject(value) ||
+    value.bundled ||
+    !isId(value.id) ||
+    isBundledEngineId(value.id) ||
+    typeof value.name !== 'string' ||
+    typeof value.path !== 'string'
+  )
+    return []
+  const { availableOptions, games, scoreSide } = value
+  const engine = { ...value, bundled: false, options: storedOptions(value.options) ?? {} }
+  return [
+    {
+      ...(engine as unknown as EngineProfile),
+      // The engine names its options again when it starts.
+      availableOptions: Array.isArray(availableOptions)
+        ? availableOptions.filter(isAvailableOption)
+        : undefined,
+      games:
+        Array.isArray(games) && games.every((game) => game === 'chess' || game === 'checkers')
+          ? games
+          : undefined,
+      scoreSide:
+        scoreSide === 'mover' || scoreSide === 'black' || scoreSide === 'white'
+          ? scoreSide
+          : undefined
+    }
+  ]
+}
 
 const bundledEngine: EngineProfile = {
   id: bundledEngines[0].id,
@@ -72,7 +173,7 @@ export class Storage {
   ) {}
   private async atomic(path: string, data: unknown): Promise<void> {
     const temp = path + '.tmp'
-    await writeFile(temp, JSON.stringify(data), 'utf8')
+    await writeNew(temp, JSON.stringify(data))
     await rename(temp, path)
   }
   private locked<T>(fn: () => Promise<T>): Promise<T> {
@@ -82,32 +183,40 @@ export class Storage {
   }
   async initialize(): Promise<void> {
     await mkdir(join(this.directory, 'games'), { recursive: true })
+    const state = await this.readState()
+    let preferences = { ...defaultPreferences }
     try {
-      const state = JSON.parse(await readFile(join(this.directory, 'state.json'), 'utf8')) as State
-      let preferences = { ...defaultPreferences }
-      try {
-        preferences = validatePreferences(state.preferences)
-      } catch {
-        /* Reset only the preferences; keep engines, their options and the last study. */
-      }
-      this.state = {
-        lastId: state.lastId,
-        preferences,
-        engines: Array.isArray(state.engines)
-          ? state.engines.filter(
-              (e) => !e.bundled && typeof e.path === 'string' && !isBundledEngineId(e.id)
-            )
-          : [],
-        bundledOptions: state.bundledOptions || { ...bundledEngine.options },
-        bundledLiteOptions: state.bundledLiteOptions || { Hash: bundledEngines[1].hash },
-        ...(state.regicideOptions ? { regicideOptions: state.regicideOptions } : {})
-      }
-      // Earlier development builds also bundled Cake; whoever chose it gets Regicide.
-      if (preferences.checkersEngineId === 'cake') preferences.checkersEngineId = REGICIDE_ID
+      preferences = validatePreferences(state.preferences!)
     } catch {
-      /* First launch or damaged settings: recover studies independently. */
+      /* Reset only the preferences; keep engines, their options and the last study. */
+    }
+    // Earlier development builds also bundled Cake; whoever chose it gets Regicide.
+    if (preferences.checkersEngineId === 'cake') preferences.checkersEngineId = REGICIDE_ID
+    const regicideOptions = storedOptions(state.regicideOptions)
+    this.state = {
+      lastId: state.lastId ?? null,
+      preferences,
+      engines: Array.isArray(state.engines) ? state.engines.flatMap(storedEngine) : [],
+      bundledOptions: storedOptions(state.bundledOptions) ?? { ...bundledEngine.options },
+      bundledLiteOptions: storedOptions(state.bundledLiteOptions) ?? {
+        Hash: bundledEngines[1].hash
+      },
+      ...(regicideOptions && { regicideOptions })
     }
     this.entries = await this.readLibrary()
+  }
+  private async readState(): Promise<Partial<State>> {
+    const file = join(this.directory, 'state.json')
+    try {
+      const state: unknown = JSON.parse(await readText(file))
+      if (isObject(state)) return state
+    } catch (error) {
+      // First launch.
+      if (errorCode(error) === 'ENOENT') return {}
+    }
+    // The next changed setting writes a new file. Keep what is in the damaged one.
+    await rename(file, file + '.damaged').catch(() => undefined)
+    return {}
   }
   /** Lists the games without opening them all: only files the index does not know are read. */
   private async readLibrary(): Promise<LibraryEntry[]> {
@@ -116,11 +225,15 @@ export class Storage {
     const known = await this.readIndex()
     const games = new Map<string, IndexedGame>()
     const changed: { file: string; modified: number; size: number }[] = []
+    const copies: { file: string; game: GameDocument }[] = []
     await Promise.all(
       files.map(async (file) => {
-        const { mtimeMs: modified, size } = await stat(join(directory, file))
+        const info = await fileInfo(join(directory, file)).catch(() => null)
+        if (!info) return
+        const { mtimeMs: modified, size } = info
         const game = known.get(file)
-        if (game?.modified === modified && game.size === size) games.set(file, game)
+        if (game?.modified === modified && game.size === size && file === `${game.entry.id}.json`)
+          games.set(file, game)
         else changed.push({ file, modified, size })
       })
     )
@@ -130,17 +243,29 @@ export class Storage {
       // Leave malformed files on disk for recovery.
       await Promise.allSettled(
         changed.slice(i, i + batchSize).map(async ({ file, modified, size }) => {
-          const entry = toLibraryEntry(await readGame(join(directory, file)))
-          games.set(file, { modified, size, entry })
+          const game = parseGame(await readFile(join(directory, file), 'utf8'))
+          if (file === `${game.id}.json`)
+            games.set(file, { modified, size, entry: toLibraryEntry(game) })
+          else copies.push({ file, game })
         })
       )
-    if (known.size !== games.size || changed.some(({ file }) => games.has(file)))
+    // Someone copied or renamed the file of a study. Without a name of its own, deleting one of them
+    // would delete the other.
+    for (const { file, game } of copies)
       try {
-        const index = { version: INDEX_VERSION, games: Object.fromEntries(games) }
-        await this.atomic(this.indexPath, index)
+        game.id = randomUUID()
+        const own = `${game.id}.json`
+        await rename(join(directory, file), join(directory, own))
+        await this.atomic(join(directory, own), game)
+        const { mtimeMs: modified, size } = await stat(join(directory, own))
+        games.set(own, { modified, size, entry: toLibraryEntry(game) })
+        files.push(own)
       } catch {
-        /* Without an index, the next start only takes longer. */
+        /* It is not listed, and the next start tries again. */
       }
+    if (known.size !== games.size || copies.length || changed.some(({ file }) => games.has(file)))
+      // Without an index, the next start only takes longer.
+      await this.writeIndex(games).catch(() => undefined)
     // Preserve directory order for ties.
     return files.flatMap((file) => games.get(file)?.entry ?? [])
   }
@@ -149,12 +274,23 @@ export class Storage {
   }
   private async readIndex(): Promise<Map<string, IndexedGame>> {
     try {
-      const index = JSON.parse(await readFile(this.indexPath, 'utf8'))
-      if (index.version === INDEX_VERSION) return new Map(Object.entries(index.games))
+      const index = JSON.parse(await readText(this.indexPath))
+      if (index.version === INDEX_VERSION)
+        return new Map(
+          Object.entries(index.games).filter((game): game is [string, IndexedGame] =>
+            isIndexed(game[1])
+          )
+        )
     } catch {
       /* First launch or damaged index: read every game. */
     }
     return new Map()
+  }
+  private writeIndex(games: Map<string, IndexedGame>): Promise<void> {
+    return this.atomic(this.indexPath, {
+      version: INDEX_VERSION,
+      games: Object.fromEntries(games)
+    })
   }
   private saveState(): Promise<void> {
     return this.atomic(join(this.directory, 'state.json'), this.state)
@@ -162,7 +298,8 @@ export class Storage {
   checkpoint(value: GameDocument): void {
     const game = validateGame(value)
     const path = join(this.directory, 'checkpoint.json')
-    writeFileSync(path + '.tmp', JSON.stringify(game), 'utf8')
+    rmSync(path + '.tmp', { force: true })
+    writeFileSync(path + '.tmp', JSON.stringify(game), { encoding: 'utf8', flag: 'wx' })
     renameSync(path + '.tmp', path)
   }
   private recoverCheckpoint(): Promise<void> {
@@ -173,14 +310,16 @@ export class Storage {
     return this.recovery
   }
   private async restoreCheckpoint(): Promise<void> {
-    let game: GameDocument
+    const file = join(this.directory, 'checkpoint.json')
     try {
-      game = await readGame(join(this.directory, 'checkpoint.json'))
+      const game = parseGame(await readText(file))
+      const saved = this.entries.find(({ id }) => id === game.id)
+      // An old one is left over from a start that could not save it.
+      if (!saved || saved.updatedAt <= game.updatedAt) await this.saveGame(game)
+      await unlink(file)
     } catch {
-      return
+      /* Nothing to restore, or no space on the disk. Then the next start tries again. */
     }
-    await this.saveGame(game)
-    await unlink(join(this.directory, 'checkpoint.json'))
   }
   engines(): EngineProfile[] {
     const regicide: EngineProfile = {
@@ -241,16 +380,23 @@ export class Storage {
     })
   }
   async loadGame(id: string): Promise<GameDocument> {
-    return readGame(join(this.directory, 'games', safeId(id) + '.json'))
+    return parseGame(await readText(join(this.directory, 'games', safeId(id) + '.json')))
   }
   deleteGame(id: string): Promise<void> {
     safeId(id)
-    return this.locked(async () => {
+    const deleted = this.locked(async () => {
       await unlink(join(this.directory, 'games', id + '.json'))
       this.entries = this.entries.filter((entry) => entry.id !== id)
       if (this.state.lastId === id) this.state.lastId = null
       await this.saveState()
     })
+    // The index holds the title and the players as well. Nobody has to wait for that.
+    void this.locked(async () => {
+      const index = await this.readIndex()
+      if (index.delete(id + '.json'))
+        await this.writeIndex(index).catch(() => unlink(this.indexPath))
+    }).catch(() => undefined)
+    return deleted
   }
   savePreferences(value: Preferences): Promise<void> {
     const preferences = validatePreferences(value)

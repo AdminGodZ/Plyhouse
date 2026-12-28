@@ -32,6 +32,7 @@ import {
   regicideBinaryPath,
   regicideUnavailable
 } from './bundled-engines'
+import { MAX_GAME_TEXT } from '../shared/game-file'
 import type {
   EngineProfile,
   GameDocument,
@@ -152,7 +153,7 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
       if (size > 50_000_000) throw new Error('Choose a picture smaller than 50 MB.')
       return new Uint8Array(await readFile(file))
     }
-    if (size > 2_000_000) throw new Error('Choose a game or position file smaller than 2 MB.')
+    if (size > MAX_GAME_TEXT) throw new Error('Choose a game or position file smaller than 2 MB.')
     return readFile(file, 'utf8')
   })
   handle('export-file', async (text: string, title: string, format: unknown = 'PGN') => {

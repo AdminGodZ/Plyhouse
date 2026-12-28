@@ -8,6 +8,15 @@
  * Regicide's match runner writes) and stores them in the first form.
  */
 import { CHECKERS_SQUARES, readDrawings, writeDrawings } from '../../drawings'
+import {
+  MAX_GAME_TEXT,
+  MAX_MOVE_TEXT,
+  commentIn,
+  gameTokens,
+  isAnnotation,
+  quoted,
+  writeMoves
+} from '../../game-file'
 import type { Arrow } from '../../types'
 import { START_FEN, parseFen, toFen, type CheckersPosition } from './board'
 import { applyMove, findMove, type CheckersMove } from './moves'
@@ -97,7 +106,9 @@ function checkersChild(game: CheckersGame, move: CheckersMove | string): Checker
   const position = parseFen(parent.fen)
   const legal = findMove(position, move)
   if (!legal)
-    throw new Error(`Illegal or ambiguous move: ${typeof move === 'string' ? move : move.text}`)
+    throw new Error(
+      `Illegal or ambiguous move: ${quoted(typeof move === 'string' ? move : move.text)}`
+    )
   const existing = parent.children.find((child) => game.nodes[child].move === legal.text)
   if (existing) return game.nodes[existing]
   return {
@@ -132,7 +143,7 @@ export function gamePositions(game: CheckersGame, nodeId = game.currentId): Chec
  * (`11x18x25`) or by their two ends (`11x25`) when that is unambiguous. Throws on errors.
  */
 export function importPdn(input: string): CheckersGame {
-  if (input.length > 2_000_000) throw new Error('PDN exceeds the 2 MB limit.')
+  if (input.length > MAX_GAME_TEXT) throw new Error('PDN exceeds the 2 MB limit.')
   const text = input.trim()
   if (!text) throw new Error('Paste a PDN game or FEN position.')
   if (/^[BW]\s*:/i.test(text) && !text.includes('[')) return createCheckersGame(text)
@@ -146,20 +157,21 @@ export function importPdn(input: string): CheckersGame {
     body = body.slice(match[0].length)
   }
   if (headers.GameType && !/^21(?:\D|$)/.test(headers.GameType.trim()))
-    throw new Error(`Unsupported PDN game type ${headers.GameType}: only American checkers (21).`)
+    throw new Error(
+      `Unsupported PDN game type ${quoted(headers.GameType)}: only American checkers (21).`
+    )
   const game = createCheckersGame(headers.FEN || START_FEN)
   // The file's tags in their order, then the defaults it lacks.
   game.headers = { ...headers, ...game.headers, ...headers }
   game.headers.Result = normalizeResult(game.headers.Result)
-  const tokens = body.match(/\{[^}]*\}|;[^\n]*|\(|\)|\$\d+|[^\s(){}]+/g) || []
+  const tokens = gameTokens(body)
   const stack: string[] = []
   let moves = 0
   let finished = false
   /** Comments read after "(" but before the variation's first move. */
   let leading: string[] | null = null
   const annotate = (nodeId: string, token: string): void => {
-    const comment = token.startsWith('{') ? token.slice(1, -1) : token.slice(1)
-    const { text, drawings } = readDrawings(comment, CHECKERS_SQUARES)
+    const { text, drawings } = readDrawings(commentIn(token), CHECKERS_SQUARES)
     const node = game.nodes[nodeId]
     node.arrows.push(...drawings)
     node.comment = [node.comment, text].filter(Boolean).join(' ')
@@ -183,8 +195,10 @@ export function importPdn(input: string): CheckersGame {
       for (const comment of leading ?? []) annotate(game.currentId, comment)
       leading = null
       game.currentId = currentId
-    } else if (token.startsWith('$')) game.nodes[game.currentId].nags.push(Number(token.slice(1)))
-    else if (Object.hasOwn(RESULTS, token)) {
+    } else if (token.startsWith('$')) {
+      const nag = Number(token.slice(1))
+      if (isAnnotation(nag)) game.nodes[game.currentId].nags.push(nag)
+    } else if (Object.hasOwn(RESULTS, token)) {
       if (!stack.length) {
         game.headers.Result = normalizeResult(token)
         finished = true
@@ -192,6 +206,7 @@ export function importPdn(input: string): CheckersGame {
     } else if (token !== '...') {
       if (finished && !stack.length) throw new Error('Import one game at a time.')
       if (++moves > 10000) throw new Error('Game exceeds the 10,000 move limit.')
+      if (token.length > MAX_MOVE_TEXT) throw new Error(`Invalid PDN move: ${quoted(token)}`)
       const suffix = token.match(/[!?]+$/)?.[0] ?? ''
       try {
         // This tree is private until parsing succeeds. Avoid copying every node for each move.
@@ -202,7 +217,7 @@ export function importPdn(input: string): CheckersGame {
         }
         game.currentId = node.id
       } catch {
-        throw new Error(`Invalid PDN move: ${token}`)
+        throw new Error(`Invalid PDN move: ${quoted(token)}`)
       }
       const nag = (
         { '!': 1, '?': 2, '!!': 3, '??': 4, '!?': 5, '?!': 6 } as Record<string, number>
@@ -240,42 +255,22 @@ export function exportPdn(game: CheckersGame): string {
     [node.comment.replace(/[{}]/g, '').trim(), writeDrawings(node.arrows, CHECKERS_SQUARES)]
       .filter(Boolean)
       .join(' ')
-  // `number` is the move number of the parent position, `black` whether Black is to move there.
-  const render = (
-    nodeId: string,
-    number: number,
-    black: boolean,
-    first: boolean,
-    siblings: boolean
-  ): string => {
-    const node = game.nodes[nodeId]
-    const parent = game.nodes[node.parentId!]
-    let text = (black ? `${number}. ` : first ? `${number}... ` : '') + node.move
-    if (node.nags.length) text += ' ' + node.nags.map((n) => `$${n}`).join(' ')
-    const comment = commentText(node)
-    if (comment) text += ` {${comment}}`
-    const variations = siblings ? parent.children.slice(1) : []
-    for (const sibling of variations) text += ` (${render(sibling, number, black, true, false)})`
+  const blackFirst = root.fen.startsWith('B')
+  const moves = writeMoves(game, (node, _, ply, numbered) => {
+    const black = blackFirst === (ply % 2 === 0)
+    const number = Math.floor((ply + (blackFirst ? 0 : 1)) / 2) + 1
     // A White move after a comment or variation needs its own move number ("2... 22-18").
-    if (node.children.length)
-      text +=
-        ' ' +
-        render(
-          node.children[0],
-          black ? number : number + 1,
-          !black,
-          !!comment || variations.length > 0,
-          true
-        )
-    return text
-  }
-  const first = root.children[0]
+    return [
+      (black ? `${number}. ` : numbered ? `${number}... ` : '') + node.move,
+      commentText(node)
+    ]
+  })
   const rootComment = commentText(root)
   return (
     tags +
     '\n\n' +
     (rootComment ? `{${rootComment}} ` : '') +
-    (first ? render(first, 1, root.fen.startsWith('B'), true, true) + ' ' : '') +
+    (moves && moves + ' ') +
     headers.Result
   )
 }

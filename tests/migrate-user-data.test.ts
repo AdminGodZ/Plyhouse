@@ -53,6 +53,23 @@ test('an existing Plyhouse library is never overwritten', async () => {
   }
 })
 
+test('a failed move is tried again while the new library holds nothing', async () => {
+  const root = await appData()
+  try {
+    const [old, library] = ['chessium', 'plyhouse'].map((name) => join(root, name, 'library'))
+    await mkdir(join(old, 'games'), { recursive: true })
+    await writeFile(join(old, 'games', 'a.json'), '{}')
+    await mkdir(join(library, 'games'), { recursive: true })
+    await writeFile(join(library, 'games', 'b.json'), '{}')
+    assert.equal(migrateUserData(root, join(root, 'plyhouse')), 'none')
+    await rm(join(library, 'games', 'b.json'))
+    assert.equal(migrateUserData(root, join(root, 'plyhouse')), 'moved-library')
+    assert.equal(existsSync(join(library, 'games', 'a.json')), true)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('nothing happens without an old library', async () => {
   const root = await appData()
   try {

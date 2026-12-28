@@ -1,16 +1,22 @@
 import { Chess, validateFen } from 'chess.js'
 import type {
+  Arrow,
+  Classification,
   Clock,
+  EngineLine,
   EngineProfile,
   GameDocument,
   GameKind,
   MatchPlayer,
   MatchSetup,
+  MoveReview,
   NewGame,
   Preferences,
+  ReviewReport,
   SearchRequest
 } from './types'
 import { LineBoard, setupPosition } from './game'
+import { isAnnotation } from './game-file'
 import { applyMove, parseFen, toFen } from './games/checkers'
 import {
   DEFAULT_BOARD_STYLE,
@@ -23,20 +29,35 @@ import {
 
 /** Longest comment a saved study may hold on one position. */
 export const MAX_COMMENT_LENGTH = 100_000
+export const MAX_TITLE_LENGTH = 200
+const MAX_STUDY_LENGTH = 10_000_000
+/** The date of a study whose own date is unreadable: older than all others, so it comes last. */
+const NO_DATE = new Date(0).toISOString()
+/** A chess move in UCI: `e2e4`, `e7e8q`. */
+const CHESS_MOVE = /^[a-h][1-8][a-h][1-8][qrbn]?$/
+/** Checkers move text as Regicide writes and reads it: `11-15`, `9x18x27` (also `X` or `:`). */
+const CHECKERS_MOVE = /^\d{1,2}(?:[-xX:]\d{1,2})+$/
 
-const isId = (id: unknown): id is string =>
+export const isId = (id: unknown): id is string =>
   typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id)
 export function safeId(id: unknown): string {
   if (!isId(id)) throw new Error('Invalid identifier.')
   return id
 }
 export function validateGame(value: unknown): GameDocument {
-  return validateOwnedGame(structuredClone(value))
+  const game = validateOwnedGame(structuredClone(value))
+  if (JSON.stringify(game).length > MAX_STUDY_LENGTH)
+    throw new Error('Study exceeds the 10 MB limit.')
+  return game
 }
 
 /** JSON.parse already gives us an isolated snapshot, unlike a document passed by a caller. */
 export function parseGameJson(text: string): GameDocument {
-  return validateOwnedGame(JSON.parse(text))
+  const game = validateOwnedGame(JSON.parse(text))
+  // Written again, the study is only that long if the file is.
+  if (text.length > MAX_STUDY_LENGTH && JSON.stringify(game).length > MAX_STUDY_LENGTH)
+    throw new Error('Study exceeds the 10 MB limit.')
+  return game
 }
 
 function validateChessFen(fen: string): void {
@@ -52,22 +73,24 @@ function validateOwnedGame(value: unknown): GameDocument {
   if (game.kind !== undefined && game.kind !== 'chess' && game.kind !== 'checkers')
     throw new Error('Unknown game type.')
   const checkPosition = game.kind === 'checkers' ? parseFen : validateChessFen
+  const movePattern = game.kind === 'checkers' ? CHECKERS_MOVE : CHESS_MOVE
   if (
     !game.nodes ||
     typeof game.nodes !== 'object' ||
-    !game.nodes[game.rootId] ||
-    !game.nodes[game.currentId]
+    !Object.hasOwn(game.nodes, game.rootId) ||
+    !Object.hasOwn(game.nodes, game.currentId)
   )
     throw new Error('Game has an invalid move tree.')
-  if (typeof game.title !== 'string' || game.title.length > 200)
+  if (typeof game.title !== 'string' || game.title.length > MAX_TITLE_LENGTH)
     throw new Error('Study title must be at most 200 characters.')
-  if (
-    !game.headers ||
-    Object.values(game.headers).some((value) => typeof value !== 'string' || value.length > 2000)
-  )
+  if (!game.headers || Object.values(game.headers).some((value) => typeof value !== 'string'))
     throw new Error('Invalid PGN headers.')
+  if (Object.values(game.headers).some((value) => value.length > 2000))
+    throw new Error('A tag of a game has at most 2,000 characters.')
   if (Object.keys(game.headers).some((key) => !/^[A-Za-z0-9_]+$/.test(key)))
     throw new Error('Invalid PGN header name.')
+  if (typeof game.updatedAt !== 'string' || Number.isNaN(Date.parse(game.updatedAt)))
+    game.updatedAt = NO_DATE
   const nodeCount = Object.keys(game.nodes).length
   if (nodeCount > 10001) throw new Error('Study exceeds 10,000 moves.')
   const visited = new Set<string>()
@@ -84,13 +107,20 @@ function validateOwnedGame(value: unknown): GameDocument {
       typeof node.fen !== 'string' ||
       typeof node.san !== 'string' ||
       typeof node.uci !== 'string' ||
+      // Reviews hand the moves to the engine. The start position has none.
+      (nodeId === game.rootId ? node.uci !== '' : !movePattern.test(node.uci)) ||
       typeof node.comment !== 'string' ||
-      node.comment.length > MAX_COMMENT_LENGTH ||
       !Array.isArray(node.nags) ||
       !Array.isArray(node.arrows)
     )
       throw new Error('Invalid move node.')
+    if (node.comment.length > MAX_COMMENT_LENGTH)
+      throw new Error('A comment has at most 100,000 characters.')
     checkPosition(node.fen)
+    // What only decorates a move is dropped when it is damaged. The moves are worth more.
+    const { nags, arrows }: { nags: unknown[]; arrows: unknown[] } = node
+    if (!nags.every(isAnnotation)) node.nags = nags.filter(isAnnotation)
+    if (!arrows.every(isArrow)) node.arrows = arrows.filter(isArrow)
     for (const child of node.children) {
       if (!game.nodes[child] || game.nodes[child].parentId !== nodeId)
         throw new Error('Move tree has a broken parent link.')
@@ -99,8 +129,65 @@ function validateOwnedGame(value: unknown): GameDocument {
   }
   if (visited.size !== nodeCount || game.nodes[game.rootId].parentId !== null)
     throw new Error('Move tree contains disconnected positions.')
-  if (JSON.stringify(game).length > 10_000_000) throw new Error('Study exceeds the 10 MB limit.')
+  if (game.review !== undefined && !isReview(game.review, game)) delete game.review
   return game
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object'
+
+const isArrow = (value: unknown): value is Arrow =>
+  isObject(value) && typeof value.from === 'string' && typeof value.to === 'string'
+
+const CLASSIFICATIONS: Record<Classification, true> = {
+  brilliant: true,
+  great: true,
+  best: true,
+  excellent: true,
+  good: true,
+  book: true,
+  inaccuracy: true,
+  mistake: true,
+  miss: true,
+  blunder: true,
+  forced: true
+}
+
+function isLine(value: unknown): value is EngineLine {
+  return (
+    isObject(value) &&
+    typeof value.cp === 'number' &&
+    (value.mate == null || typeof value.mate === 'number') &&
+    Array.isArray(value.pv) &&
+    value.pv.every((move) => typeof move === 'string')
+  )
+}
+
+/** Whether a review holds everything that the window reads from it. */
+function isReview(value: unknown, game: GameDocument): value is ReviewReport {
+  const accuracy = (value: unknown): boolean => value == null || typeof value === 'number'
+  const isMove = (move: unknown): move is MoveReview =>
+    isObject(move) &&
+    typeof move.nodeId === 'string' &&
+    Object.hasOwn(game.nodes, move.nodeId) &&
+    typeof move.classification === 'string' &&
+    Object.hasOwn(CLASSIFICATIONS, move.classification) &&
+    typeof move.bestMove === 'string' &&
+    isLine(move.before) &&
+    isLine(move.after) &&
+    (move.verification == null ||
+      (isObject(move.verification) &&
+        (move.verification.remainingReasons == null ||
+          Array.isArray(move.verification.remainingReasons))))
+  return (
+    isObject(value) &&
+    Array.isArray(value.moves) &&
+    value.moves.every(isMove) &&
+    typeof value.engineName === 'string' &&
+    typeof value.depth === 'number' &&
+    accuracy(value.whiteAccuracy) &&
+    accuracy(value.blackAccuracy)
+  )
 }
 /** The games an engine plays: engines stored before checkers existed play chess. */
 export function engineGames(engine: Pick<EngineProfile, 'games'>): GameKind[] {
@@ -115,11 +202,6 @@ export function assertEnginePlays(
   if (!engineGames(engine).includes(game))
     throw new Error(`${engine.name} does not play ${GAME_NAMES[game]}. Choose another engine.`)
 }
-/** A chess move in UCI: `e2e4`, `e7e8q`. */
-const CHESS_MOVE = /^[a-h][1-8][a-h][1-8][qrbn]?$/
-/** Checkers move text as Regicide writes and reads it: `11-15`, `9x18x27` (also `X` or `:`). */
-const CHECKERS_MOVE = /^\d{1,2}(?:[-xX:]\d{1,2})+$/
-
 /**
  * Checks a search request with the rules of its game. With `engine`, also checks that the engine
  * plays that game.

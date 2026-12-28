@@ -1,21 +1,44 @@
 import { Chess, DEFAULT_POSITION, type Color, type Square } from 'chess.js'
 import { CHESS_SQUARES, readDrawings, writeDrawings } from './drawings'
+import {
+  MAX_GAME_TEXT,
+  MAX_MOVE_TEXT,
+  commentIn,
+  gameTokens,
+  isAnnotation,
+  quoted,
+  writeMoves
+} from './game-file'
 import type { GameDocument, GameNode, LibraryEntry } from './types'
 
 const id = (): string => crypto.randomUUID()
 /**
  * Checks a starting position beyond chess.js: it accepts a FEN whose side not to
- * move is in check (Stockfish crashes on it) and castling rights without the
- * king and rook at home (it then generates a castle that moves the king alone).
- * Returns the FEN with impossible castling rights dropped.
+ * move is in check (Stockfish crashes on it), castling rights without the
+ * king and rook at home (it then generates a castle that moves the king alone)
+ * and an en passant square that no pawn passed (it then fails to list the moves).
+ * Returns the FEN with impossible castling rights and en passant squares dropped.
  */
 export function setupPosition(fen: string): string {
-  const board = new Chess(fen)
-  const fields = board.fen().split(' ')
+  let board = new Chess(fen)
   const has = (square: Square, type: string, color: Color): boolean => {
     const piece = board.get(square)
     return piece?.type === type && piece.color === color
   }
+  const given = fen.trim().split(/\s+/)
+  if (given[3] && given[3] !== '-') {
+    // The square is empty, like the one the pawn came from, and the pawn is just past it.
+    const [file] = given[3]
+    const [from, to, color]: [string, string, Color] =
+      board.turn() === 'w' ? ['7', '5', 'b'] : ['2', '4', 'w']
+    const passed =
+      !board.get(given[3] as Square) &&
+      !board.get((file + from) as Square) &&
+      has((file + to) as Square, 'p', color)
+    // Loaded again, because fen() already tries the capture and leaves an impossible one behind.
+    if (!passed) board = new Chess(given.with(3, '-').join(' '))
+  }
+  const fields = board.fen().split(' ')
   fields[2] =
     [...fields[2]]
       .filter((right) => {
@@ -27,10 +50,17 @@ export function setupPosition(fen: string): string {
       .join('') || '-'
   const position = new Chess(fields.join(' '))
   const mover = position.turn()
-  const waiting = position
+  const pieces = position
     .board()
     .flat()
-    .find((piece) => piece?.type === 'k' && piece.color !== mover)
+    .filter((piece) => piece !== null)
+  // Stockfish refuses them too, and dozens of queens keep the window busy for seconds.
+  for (const color of ['w', 'b'])
+    if (pieces.filter((piece) => piece.color === color).length > 16)
+      throw new Error(
+        `Illegal position: ${color === 'w' ? 'White' : 'Black'} has more than 16 pieces.`
+      )
+  const waiting = pieces.find((piece) => piece.type === 'k' && piece.color !== mover)
   if (waiting && position.isAttacked(waiting.square, mover))
     throw new Error(
       `Illegal position: ${mover === 'w' ? 'Black' : 'White'} is in check but it is not their move.`
@@ -200,7 +230,7 @@ export function promoteVariation(game: GameDocument, nodeId: string): GameDocume
   return changed ? { ...game, nodes, review: undefined, updatedAt: new Date().toISOString() } : game
 }
 export function importPgn(input: string): GameDocument {
-  if (input.length > 2_000_000) throw new Error('PGN exceeds the 2 MB limit.')
+  if (input.length > MAX_GAME_TEXT) throw new Error('PGN exceeds the 2 MB limit.')
   const text = input.trim()
   if (!text) throw new Error('Paste a PGN game or FEN position.')
   if (/^[rnbqkpRNBQKP1-8/]+\s+[wb](?:\s|$)/.test(text)) {
@@ -223,15 +253,14 @@ export function importPgn(input: string): GameDocument {
     headers.White && headers.Black ? `${headers.White} vs ${headers.Black}` : 'Imported game'
   )
   game.headers = { ...game.headers, ...headers }
-  const tokens = body.match(/\{[^}]*\}|;[^\n]*|\(|\)|\$\d+|[^\s(){}]+/g) || []
+  const tokens = gameTokens(body)
   const stack: string[] = []
   let moves = 0
   let finished = false
   /** Comments read after "(" but before the variation's first move. */
   let leading: string[] | null = null
   const annotate = (node: GameNode, token: string): void => {
-    const comment = token.startsWith('{') ? token.slice(1, -1) : token.slice(1)
-    const { text, drawings } = readDrawings(comment, CHESS_SQUARES)
+    const { text, drawings } = readDrawings(commentIn(token), CHESS_SQUARES)
     node.arrows.push(...drawings)
     node.comment = [node.comment, text].filter(Boolean).join(' ')
   }
@@ -257,8 +286,10 @@ export function importPgn(input: string): GameDocument {
       for (const comment of leading ?? []) annotate(game.nodes[game.currentId], comment)
       leading = null
       game.currentId = currentId
-    } else if (token.startsWith('$')) game.nodes[game.currentId].nags.push(Number(token.slice(1)))
-    else if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(token)) {
+    } else if (token.startsWith('$')) {
+      const nag = Number(token.slice(1))
+      if (isAnnotation(nag)) game.nodes[game.currentId].nags.push(nag)
+    } else if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(token)) {
       if (!stack.length) {
         game.headers.Result = token
         finished = true
@@ -266,6 +297,7 @@ export function importPgn(input: string): GameDocument {
     } else if (token !== '...' && token !== 'e.p.') {
       if (finished && !stack.length) throw new Error('Import one game at a time.')
       if (++moves > 10000) throw new Error('Game exceeds the 10,000 move limit.')
+      if (token.length > MAX_MOVE_TEXT) throw new Error(`Invalid PGN move: ${quoted(token)}`)
       try {
         const node = chessChild(game, token)
         if (!game.nodes[node.id]) {
@@ -281,7 +313,7 @@ export function importPgn(input: string): GameDocument {
           : undefined
         if (annotation) game.nodes[game.currentId].nags.push(annotation)
       } catch {
-        throw new Error(`Invalid PGN move: ${token}`)
+        throw new Error(`Invalid PGN move: ${quoted(token)}`)
       }
       // A comment that opens a variation describes it, not the move it branches from.
       for (const comment of leading ?? []) annotate(game.nodes[game.currentId], comment)
@@ -296,6 +328,8 @@ export function importPgn(input: string): GameDocument {
 export function exportPgn(game: GameDocument): string {
   const initial = game.nodes[game.rootId].fen
   const headers = { ...game.headers }
+  // It is also written behind the moves, where any other text would read as more of them.
+  if (!/^(?:1-0|0-1|1\/2-1\/2)$/.test(headers.Result)) headers.Result = '*'
   if (initial !== DEFAULT_POSITION) {
     headers.SetUp = '1'
     headers.FEN = initial
@@ -307,30 +341,19 @@ export function exportPgn(game: GameDocument): string {
     [node.comment.replace(/[{}]/g, ''), writeDrawings(node.arrows, CHESS_SQUARES)]
       .filter(Boolean)
       .join(' ')
-  const render = (nodeId: string, first: boolean, siblings: boolean): string => {
-    const node = game.nodes[nodeId]
-    const parent = game.nodes[node.parentId!]
+  const moves = writeMoves(game, (node, parent, _, numbered) => {
     const fields = parent.fen.split(' ')
-    const prefix = fields[1] === 'w' ? `${fields[5]}. ` : first ? `${fields[5]}... ` : ''
-    let text = prefix + node.san
-    if (node.nags.length) text += ' ' + node.nags.map((n) => `$${n}`).join(' ')
-    const annotation = annotationText(node)
-    if (annotation) text += ` {${annotation}}`
-    const variations = siblings ? parent.children.slice(1) : []
-    for (const sibling of variations) text += ` (${render(sibling, true, false)})`
     // A Black move after a comment or variation needs its own move number ("2... Nc6").
-    if (node.children.length)
-      text += ' ' + render(node.children[0], !!annotation || variations.length > 0, true)
-    return text
-  }
-  const first = game.nodes[game.rootId].children[0]
+    const number = fields[1] === 'w' ? `${fields[5]}. ` : numbered ? `${fields[5]}... ` : ''
+    return [number + node.san, annotationText(node)]
+  })
   const initialComment = annotationText(game.nodes[game.rootId])
   return (
     tags +
     '\n\n' +
     (initialComment ? `{${initialComment}} ` : '') +
-    (first ? render(first, true, true) + ' ' : '') +
-    (headers.Result || '*')
+    (moves && moves + ' ') +
+    headers.Result
   )
 }
 export function toLibraryEntry(game: GameDocument): LibraryEntry {

@@ -98,7 +98,7 @@ export function readDrawings(
 ): { text: string; drawings: Arrow[] } {
   const drawings: Arrow[] = []
   const text = comment
-    .replace(/\[%c([sa])l\s+([^\]]*)\]/g, (_, kind: string, list: string) => {
+    .replace(/\[%c([sa])l\s([^\][]*)\]/g, (_, kind: string, list: string) => {
       for (const entry of list.split(',')) {
         const [, letter, from, to = from] = entry.trim().match(/^([GRBY])(..)(..)?$/) ?? []
         if (!letter || (kind === 's') !== (from === to)) continue
