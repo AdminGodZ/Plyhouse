@@ -1,17 +1,14 @@
-## What's new in 1.5
+## What's new in 1.6
 
-Checkers now has nearly everything chess has, and the engines can use your whole computer.
+Every player and every engine can have its own time now, nothing freezes anymore when you paste a screenshot, and updates are signed.
 
-- **Checkers screenshots.** Paste a picture of a checkers board, for example from a live stream, and its position opens with the engine running. Plyhouse sees by itself whether it is chess or checkers, and names squares that were hard to read. The board has to be 8 × 8 and seen from straight above.
-- **Your own checkers engines.** Add an engine made for CheckerBoard, such as KingsRow, Cake or GuiNN, or another build of Regicide. It analyzes and plays, and in **Match** you can pair any two. KingsRow and Cake only exist for Windows.
-- **Checkers reviews** have the same grades as chess now, with **Brilliant**, **Great**, **Miss** and **Book**. The board shows the grade on the piece that moved.
-- **Fairer grades in lost games.** A move that gives material away there is a **Mistake** now, no longer **Excellent**, in chess and checkers. Checkers reviews also say how many pieces it gave away. Choose **Review again** to regrade an older game.
-- **Full strength.** In the engine settings, let an engine use every processor core and far more memory, and choose how long it thinks about each move. The usual settings stay easy on your computer.
-- **Evaluation bar.** It moves calmly instead of jumping with every new depth. When the engine has found a mate, the bar keeps it from move to move.
-- **Drawing.** Right-click a square to mark it, or drag with the right button to draw an arrow, on both boards. PGN and PDN files keep your drawings.
-- **Sounds.** Chess pieces sound like soft wood now.
-
-Popups fade out when you close them, Home stays in place when you switch games, and the grade icons sit exactly in the middle of their circles.
+- **Your own times.** In a new game, **Custom** gives each player their own minutes and extra seconds, or no clock. A rematch swaps the clocks along with the colors.
+- **Engine matches.** Each engine has a card with its own level and its own time: per move, or a clock for the whole game with extra seconds. Type in any time and up to 1,000 games. **Set up board** lets a match start from any position. Both engines play at full strength unless you choose otherwise.
+- **Faster.** Pasting a screenshot used to freeze the window for about a third of a second. Now you don't notice it, and the position opens sooner. The first board after a start, large studies and engine settings react faster too. Unlimited analysis rests while the window is minimized.
+- **Signed updates.** From this version on, Plyhouse only offers a new version that its owner signed.
+- **Your own engines ask first.** An engine that has never run on this computer starts only after you say yes. After this update, Plyhouse asks once for each engine you have added.
+- **Safer with files from others.** Very large or damaged PGN and PDN files no longer freeze the app, and one damaged study no longer keeps the rest of the library from opening. If saving fails, for example on a full disk, Plyhouse asks before you lose anything.
+- **Newer Electron**, with the latest security fixes.
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 
