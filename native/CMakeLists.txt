@@ -10,7 +10,8 @@ find_package(Threads REQUIRED)
 add_executable(checkerboard-host checkerboard-host.cpp)
 target_link_libraries(checkerboard-host PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 if(NOT MSVC)
-  target_compile_options(checkerboard-host PRIVATE -Wall -Wextra)
+  # An engine that writes past the board ends the host, instead of going on with damaged data.
+  target_compile_options(checkerboard-host PRIVATE -Wall -Wextra -fstack-protector-strong)
 endif()
 
 # An engine for the tests of the program. It is not part of Plyhouse.

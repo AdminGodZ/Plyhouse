@@ -70,13 +70,15 @@ async function main(): Promise<void> {
           throw new Error('Backend asset changed since primary review')
       }
     }
-    engine = new UciEngine(job.profile, job.bundledPath, job.runtime, (event) => {
+    const observe = (event: UciTraceEvent): void => {
       outputBytes += Buffer.byteLength(event.text)
       if (outputBytes <= 1048576) {
         trace.push(event)
         send({ type: 'trace', event })
       } else abort('adverse-output-limit')
-    })
+    }
+    // The controller ends the group of this process, so the engine stays in it.
+    engine = new UciEngine(job.profile, job.bundledPath, job.runtime, observe, false)
     send({
       type: 'engine-spawn',
       enginePid: engine.processId(),

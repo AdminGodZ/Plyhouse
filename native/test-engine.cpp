@@ -3,6 +3,7 @@
 // Windows it saves its setting for all programs, as real engines do.
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -22,6 +23,12 @@ constexpr int WHITE = 1, BLACK = 2, MAN = 4;
 int hash = 64;
 
 int number(int x, int y) { return 4 * y + 4 - x / 2; }
+
+// While the library loads: an engine that hangs there.
+const bool loaded = [] {
+    while (std::getenv("TEST_ENGINE_HANGS")) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    return true;
+}();
 }  // namespace
 
 EXPORT int enginecommand(const char* command, char* reply) {

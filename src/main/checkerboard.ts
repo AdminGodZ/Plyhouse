@@ -17,11 +17,10 @@
  * Whether a score is good for the side to move or for one color is up to the engine. inspect()
  * finds that out with two positions and the engine's profile keeps it.
  */
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createInterface } from 'node:readline'
 import { basename } from 'node:path'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
 import { MAX_THREADS, maxHash } from './engine-limits'
+import { EngineProcess } from './engine-process'
 import {
   parseFen,
   piece,
@@ -49,6 +48,9 @@ const EXACT_TIME = 2
 const NO_LIMIT = 86_400
 /** How long an engine may go on after it was told to move. */
 const STOP_MS = 10_000
+/** CheckerBoard's interface: enginecommand(char command[256], char reply[1024]). */
+const MAX_COMMAND = 255
+const MAX_STATUS = 1024
 /** How long the host may take to end. */
 const QUIT_MS = 2_000
 /** Scores beyond every material advantage mean that the engine sees the end of the game. */
@@ -112,7 +114,7 @@ export function engineMove(
 export function gameHistory(request: Pick<SearchRequest, 'fen' | 'history'>): string {
   let position = parseFen(request.history?.initialFen ?? request.fen)
   let start = position
-  let moves: string[] = []
+  let moves: CheckersMove[] = []
   for (const text of request.history?.moves ?? []) {
     const move = findMove(position, text)
     if (!move) throw new Error('Position history contains an illegal move.')
@@ -121,9 +123,13 @@ export function gameHistory(request: Pick<SearchRequest, 'fen' | 'history'>): st
     if (man || move.captures.length) {
       start = position
       moves = []
-    } else moves.push(`${move.from}-${move.to}`)
+    } else moves.push(move)
   }
-  return ['set gamehist', toFen(start), ...moves].join(' ')
+  const command = (): string =>
+    ['set gamehist', toFen(start), ...moves.map(({ from, to }) => `${from}-${to}`)].join(' ')
+  // Engines may keep a command in 256 characters. Then the oldest moves go.
+  while (command().length > MAX_COMMAND) start = playMove(start, moves.shift()!)
+  return command()
 }
 
 // ---- The status line ------------------------------------------------------------------------------
@@ -226,7 +232,7 @@ interface ActiveSearch {
 }
 
 export class CheckerBoardEngine {
-  private child: ChildProcessWithoutNullStreams
+  private process: EngineProcess
   private active: ActiveSearch | null = null
   private replies: ((reply: string | null) => void)[] = []
   private searches = 0
@@ -239,14 +245,30 @@ export class CheckerBoardEngine {
   private configured = ''
   private book: string | null | undefined
   private game: { initialFen: string; plies: number } | null = null
-  private diagnostics = ''
   name: string
   constructor(host: string, path: string) {
     this.name = basename(path)
-    this.child = spawn(host, [path], { stdio: 'pipe', windowsHide: true, shell: false })
-    this.child.stdin.on('error', () => {})
-    this.child.stderr.on('data', (data) => {
-      this.diagnostics = (this.diagnostics + String(data)).slice(-2048)
+    let ready: () => void = () => {}
+    this.process = new EngineProcess(host, [path], {
+      line: (line) => {
+        const [word] = line.split(' ', 1)
+        const rest = line.slice(word.length + 1)
+        if (word === 'ready') ready()
+        else if (word === 'error')
+          // A Mac lists every folder it looked in.
+          this.fail(new Error(`${this.name} could not be loaded. ${unescape(rest).slice(0, 300)}`))
+        else if (word === 'reply')
+          this.replies.shift()?.(rest.startsWith('1') ? unescape(rest.slice(2)).trim() : null)
+        else if (word === 'info') this.onInfo(unescape(rest))
+        else if (word === 'done') this.onDone(rest)
+      },
+      error: (error) => this.fail(new Error(`${this.name} could not start: ${error.message}`)),
+      exit: (said) =>
+        this.fail(
+          new Error(
+            `${this.name} stopped unexpectedly.${said ? ` ${said}` : ''} Start again to restart it.`
+          )
+        )
     })
     this.started = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(
@@ -257,37 +279,16 @@ export class CheckerBoardEngine {
         clearTimeout(timer)
         reject(error)
       })
-      createInterface({ input: this.child.stdout }).on('line', (line) => {
-        const [word] = line.split(' ', 1)
-        const rest = line.slice(word.length + 1)
-        if (word === 'ready') {
-          clearTimeout(timer)
-          resolve()
-        } else if (word === 'error')
-          // A Mac lists every folder it looked in.
-          this.fail(new Error(`${this.name} could not be loaded. ${unescape(rest).slice(0, 300)}`))
-        else if (word === 'reply')
-          this.replies.shift()?.(rest.startsWith('1') ? unescape(rest.slice(2)).trim() : null)
-        else if (word === 'info') this.onInfo(unescape(rest))
-        else if (word === 'done') this.onDone(rest)
-      })
+      ready = () => {
+        clearTimeout(timer)
+        resolve()
+      }
     })
     // Whoever waits for a search hears about it. Nobody may be waiting for the start.
     this.started.catch(() => {})
-    this.child.on('error', (error) =>
-      this.fail(new Error(`${this.name} could not start: ${error.message}`))
-    )
-    this.child.on('exit', () => {
-      const said = this.diagnostics.trim()
-      this.fail(
-        new Error(
-          `${this.name} stopped unexpectedly.${said ? ` ${said}` : ''} Start again to restart it.`
-        )
-      )
-    })
   }
   processId(): number | undefined {
-    return this.child.pid
+    return this.process.child.pid
   }
   isClosed(): boolean {
     return this.closed !== null
@@ -296,7 +297,7 @@ export class CheckerBoardEngine {
     return this.searches > 0
   }
   private send(line: string): void {
-    if (!this.closed) this.child.stdin.write(line + '\n')
+    if (!this.closed) this.process.send(line)
   }
   private fail(error: Error): void {
     if (this.closed) return
@@ -304,8 +305,8 @@ export class CheckerBoardEngine {
     for (const timer of this.active?.timers ?? []) clearTimeout(timer)
     this.active = null
     // The host ends at once and tidies up. If Plyhouse itself ends first, the host notices that too.
-    this.child.stdin.end('quit\n')
-    setTimeout(() => this.child.kill('SIGKILL'), QUIT_MS).unref()
+    this.process.child.stdin.end('quit\n')
+    setTimeout(() => this.process.kill('SIGKILL'), QUIT_MS).unref()
     for (const notify of this.onClosed.splice(0)) notify(error)
   }
   /** Waits for an answer of the engine, or fails when the engine ends first. */
@@ -322,18 +323,22 @@ export class CheckerBoardEngine {
   /** The engine's reply to a CheckerBoard command, or null when it does not know the command. */
   private command(text: string): Promise<string | null> {
     if (/[\r\n\0]/.test(text)) throw new Error('Invalid engine option.')
+    if (Buffer.byteLength(text) > MAX_COMMAND)
+      throw new Error(`${this.name} cannot read a setting this long. Choose a shorter folder.`)
     return this.answer((resolve) => {
       this.replies.push(resolve)
       this.send(`cmd ${text}`)
     })
   }
   private onInfo(text: string): void {
-    const status = parseStatus(text)
+    const status = parseStatus(text.slice(0, MAX_STATUS))
     if (status) this.active?.onStatus(status)
   }
   private onDone(text: string): void {
     const active = this.active
     if (!active) return
+    if (!/^-?\d+ [bBwW.]{32} \d+ \d+ (?:-|\d+(?:,\d+)*)$/.test(text))
+      return this.fail(new Error(`${this.name} gave an unreadable answer.`))
     this.active = null
     for (const timer of active.timers) clearTimeout(timer)
     const [, board, from, to, captured] = text.split(' ')
@@ -379,6 +384,17 @@ export class CheckerBoardEngine {
   /** The engine's name, the options it has, and how it gives its scores. */
   async inspect(): Promise<{ name: string; options: EngineOption[]; scoreSide: ScoreSide }> {
     await this.started
+    const timer = setTimeout(
+      () => this.fail(new Error(`${this.name} did not answer in time.`)),
+      BUNDLED_ENGINE_START_MS
+    )
+    return this.describe().finally(() => clearTimeout(timer))
+  }
+  private async describe(): Promise<{
+    name: string
+    options: EngineOption[]
+    scoreSide: ScoreSide
+  }> {
     this.name = (await this.command('name'))?.split('\n')[0].trim() || this.name
     const game = await this.command('get gametype')
     if (game && /^\d+$/.test(game) && game !== '21')

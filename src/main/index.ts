@@ -16,6 +16,7 @@ import { setTimeout as setTimeoutAsync } from 'node:timers/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { Storage } from './storage'
 import { checkEngineFile } from './engine-file'
+import { EngineApprovals } from './engine-approvals'
 import { EngineManager } from './engines'
 import { mateEvidenceUtilityPath } from './mate-evidence-paths'
 import { migrateUserData } from './migrate-user-data'
@@ -47,6 +48,7 @@ let mainWindow: BrowserWindow | null = null
 let storage: Storage
 let storageReady = false
 let engines: EngineManager
+let approvals: EngineApprovals
 let closeAuthorized = false
 let quitRequested = false
 let restartToUpdate = false
@@ -215,6 +217,7 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
       options: {},
       ...(checkers ? { games: ['checkers' as const] } : {})
     }
+    approvals.allow(path)
     const inspected = await engines.inspect(engine)
     return storage.updateEngine(inspected)
   })
@@ -291,6 +294,21 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
   handle('check-for-updates', () => updates.check())
   handle('update-notice', () => updates.notice)
   handle('get-update', getUpdate)
+}
+
+/** Asks about an engine of the library that nobody has chosen on this computer. */
+async function askToStart(path: string): Promise<boolean> {
+  // Signs that can't be seen could make the path look like another one.
+  const shown = path.replace(/\p{C}/gu, '�')
+  const { response } = await dialog.showMessageBox(mainWindow!, {
+    type: 'question',
+    message: `Start ${basename(shown)}?`,
+    detail: `This library uses it as an engine:\n${shown}\n\nStart it only if you added it yourself. Plyhouse asks once.`,
+    buttons: ['Start', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1
+  })
+  return response === 0
 }
 
 /** Restarts into the downloaded update, or opens the download in the browser. */
@@ -419,13 +437,19 @@ app
     const enginePath = app.isPackaged
       ? join(process.resourcesPath, 'engine', bundledEngines[0].file)
       : join(app.getAppPath(), 'node_modules/stockfish/bin', bundledEngines[0].file)
+    approvals = new EngineApprovals(
+      join(app.getPath('userData'), 'engines-allowed.json'),
+      askToStart
+    )
     engines = new EngineManager(
       storage,
       enginePath,
       {
         utilityPath: mateEvidenceUtilityPath(app.isPackaged, process.resourcesPath, __dirname)
       },
-      regicidePath
+      regicidePath,
+      undefined,
+      (path) => approvals.check(path)
     )
     installIPC(initialized, regicidePath)
     installMenu(showAbout)

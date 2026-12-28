@@ -79,7 +79,9 @@ export function engineDisplayName(profile: EngineProfile, identity: string): str
   if (profile.bundled)
     return bundledEngines.find((engine) => engine.id === profile.id)?.name ?? identity
   // Someone's own copy of a Stockfish that also comes with Plyhouse.
-  return bundledEngines.some((engine) => engine.name === identity) ? `Your ${identity}` : identity
+  if (bundledEngines.some((engine) => engine.name === identity)) return `Your ${identity}`
+  // The names of two engines and their levels have to fit into the title of a study.
+  return identity.length > 80 ? `${identity.slice(0, 79)}…` : identity
 }
 
 export function nativeReviewBackend(

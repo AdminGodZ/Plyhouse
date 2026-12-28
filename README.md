@@ -159,6 +159,8 @@ Open a board of the game, then **Engine settings → Add your own engine**. The 
 
 The engine must be made for your system. KingsRow and Cake come for Windows, so there you can pair them with Regicide. Choose the 64-bit file, usually the one with 64 in its name, and leave it in the folder it came in: it finds its book and databases there. CheckerBoard's engines always play at full strength, and Regicide keeps reviewing the games.
 
+An engine is a program, so Plyhouse only starts those you added on this computer. If a library names another one, for example because you copied the library from elsewhere, Plyhouse asks once whether it may start.
+
 <details>
 <summary><strong>Custom engines, playing strength and endgame databases</strong></summary>
 

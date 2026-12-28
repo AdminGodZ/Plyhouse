@@ -788,7 +788,7 @@ test(
 
       let depth = 0
       const live = manager
-        .search(checkers({ channel: 'live', depth: 14 }), (update) => {
+        .search(checkers({ channel: 'live', depth: 0 }), (update) => {
           depth = Math.max(depth, update.line.depth)
         })
         .then(

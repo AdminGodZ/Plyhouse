@@ -110,6 +110,13 @@ function hostSmokeTest(binary: string, engine: string): void {
     throw new Error(
       `The built host did not run an engine.\n${result.stdout ?? ''}${result.stderr ?? ''}`
     )
+  // An engine that hangs while it loads must not keep the host from ending.
+  const hanging = spawnSync(binary, [engine], {
+    input: 'quit\n',
+    env: { ...process.env, TEST_ENGINE_HANGS: '1' },
+    timeout: 20000
+  })
+  if (hanging.status !== 0) throw new Error('The built host did not end while its engine hung.')
   // The engine saves its setting in the registry. Outside of the host nobody may see it.
   if (platform !== 'win32') return
   const key = ['query', 'HKCU\\Software\\PlyhouseTestEngine']

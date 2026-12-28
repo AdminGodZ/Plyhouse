@@ -40,6 +40,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -130,7 +131,11 @@ std::mutex queueMutex;
 std::condition_variable queued;
 std::deque<std::string> commands;
 
+std::atomic<bool> reading = false;
+
 void readCommands() {
+    reading = true;
+    reading.notify_one();
     std::string line;
     while (std::getline(std::cin, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -375,6 +380,9 @@ void takeOutput() {
 
 int main(int argc, char** argv) {
     takeOutput();
+    // Before the engine loads: one that hangs there must still end with Plyhouse.
+    std::thread(readCommands).detach();
+    reading.wait(false);
     std::filesystem::path file = engineFile(argc, argv);
     // Windows does not find an engine's own libraries for a path with slashes.
     file.make_preferred();
@@ -385,7 +393,6 @@ int main(int argc, char** argv) {
     }
     protectSettings();
     say("ready");
-    std::thread(readCommands).detach();
     for (;;) {
         const std::string line = nextCommand();
         std::istringstream words(line);

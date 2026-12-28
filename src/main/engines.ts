@@ -3,7 +3,14 @@ import { basename, resolve } from 'node:path'
 import { UciEngine } from './uci'
 import { CheckerBoardEngine } from './checkerboard'
 import { checkEngineFile } from './engine-file'
-import { RegicideEngine, REGICIDE_DEFAULT_OPTIONS, regicideDatabaseFolder } from './regicide'
+import { killOwnEngines } from './engine-process'
+import { paced } from './paced'
+import {
+  REGICIDE_DEFAULT_OPTIONS,
+  REGICIDE_KIND,
+  RegicideEngine,
+  regicideDatabaseFolder
+} from './regicide'
 import { annotateFinalBookMoves } from './annotate-final-book'
 import { reviewCheckersMoves } from './checkers-review'
 import { reviewEngineCount, reviewMoves, reviewStretches } from './chess-review'
@@ -30,7 +37,6 @@ import { assertEnginePlays, validateGame, validateSearch, safeId } from '../shar
 import type { Storage } from './storage'
 import type {
   EngineProfile,
-  EngineLine,
   GameDocument,
   GameNode,
   EngineUpdate,
@@ -77,6 +83,8 @@ export class EngineManager {
   private reviewId: string | null = null
   private reviewToken: symbol | null = null
   private reviewAbort: AbortController | null = null
+  /** The searches that wait for the user to allow their engine. */
+  private asking = new Map<SearchRequest['channel'], string>()
   private confirmationJobs = new Map<string, MateEvidenceController>()
   private ownedConfirmations = new Set<MateEvidenceController>()
   /** What each engine said about itself, and the file it had then. */
@@ -87,8 +95,33 @@ export class EngineManager {
     private evidenceOptions?: { utilityPath: string; runtime?: string },
     private regicidePath = defaultRegicidePath(),
     /** How many engines share a review. */
-    private reviewEngines = reviewEngineCount
+    private reviewEngines = reviewEngineCount,
+    /** Whether a program of the user may start on this computer (see engine-approvals.ts). */
+    private mayStart: (path: string) => boolean | Promise<boolean> = () => true
   ) {}
+  /**
+   * Someone's own engine starts only when the user allowed it. Undefined when that is settled, which
+   * it is for the bundled ones. Comes before anything else touches the file.
+   */
+  private approval({ bundled, path }: EngineProfile): Promise<void> | undefined {
+    const answer = bundled || this.mayStart(path!)
+    if (answer === true) return undefined
+    return Promise.resolve(answer).then((yes) => {
+      if (!yes)
+        throw new Error(`${basename(path!)} may not start. To allow it, add the engine again.`)
+    })
+  }
+  /** Waits for the user's answer, unless the search `id` is cancelled or replaced meanwhile. */
+  private async approved(
+    channel: SearchRequest['channel'],
+    id: string,
+    approval: Promise<void>
+  ): Promise<void> {
+    this.asking.set(channel, id)
+    await approval
+    if (this.asking.get(channel) !== id) throw new Error('Search cancelled')
+    this.asking.delete(channel)
+  }
   /** Why an engine cannot run here, or undefined. Only the bundled checkers engine can be missing. */
   availability(profile: EngineProfile): string | undefined {
     if (isRegicide(profile)) return regicideUnavailable(this.regicidePath)
@@ -118,7 +151,7 @@ export class EngineManager {
       throw new Error(
         `The endgame database folder ${folder} does not exist. Choose another folder in Regicide's settings, or clear it.`
       )
-    return new RegicideEngine(path)
+    return new RegicideEngine(path, REGICIDE_KIND, !profile.bundled)
   }
   /** Ends the engines at work for a channel. */
   private end(channel: SearchRequest['channel']): void {
@@ -129,6 +162,7 @@ export class EngineManager {
     this.channels.delete(channel)
   }
   cancel(channel: SearchRequest['channel']): void {
+    this.asking.delete(channel)
     this.end(channel)
     if (channel === 'play') this.unpark()
     if (channel === 'review') {
@@ -148,10 +182,11 @@ export class EngineManager {
     this.cancel('play')
   }
   cancelReview(id: string): void {
-    if (this.reviewId === id) this.cancel('review')
+    if (this.reviewId === id || this.asking.get('review') === id) this.cancel('review')
   }
   /** Starts an engine to ask for its name and options. */
   async inspect(profile: EngineProfile): Promise<EngineProfile> {
+    await this.approval(profile)
     const file = fileVersion(profile)
     const found = await this.ask(profile)
     this.inspected.set(profile.id, { file, profile: found })
@@ -159,6 +194,7 @@ export class EngineManager {
   }
   /** What the engine said when it was last inspected. Only starts it when its file is another one. */
   async describe(profile: EngineProfile): Promise<EngineProfile> {
+    await this.approval(profile)
     const known = this.inspected.get(profile.id)
     if (!known?.file || known.file !== fileVersion(profile)) return this.inspect(profile)
     return { ...known.profile, options: profile.options }
@@ -257,6 +293,9 @@ export class EngineManager {
     const profile = this.storage.engine(request.engineId)
     const game = request.game ?? 'chess'
     assertEnginePlays(profile, game)
+    this.asking.delete(request.channel)
+    const approval = this.approval(profile)
+    if (approval) await this.approved(request.channel, request.id, approval)
     // Compiling bundled Stockfish's WASM on each move costs more than many searches.
     // Keep at most one worker per interactive channel. Your own chess engines get a new process for
     // each search, except as a player at full strength, who plans a whole game. Reviews continue to
@@ -288,13 +327,14 @@ export class EngineManager {
     this.channels.set(request.channel, session)
     const current = (): boolean => this.channels.get(request.channel) === session
     try {
-      const update = (line: EngineLine): void => {
+      const updates = paced((line) => {
         if (current()) emit({ id: request.id, channel: request.channel, line })
-      }
-      const result =
+      })
+      const result = await (
         engine instanceof UciEngine
-          ? await engine.search(request, profile, update, { current, newGame: !keepsHash })
-          : await engine.search(request, profile, update)
+          ? engine.search(request, profile, updates.next, { current, newGame: !keepsHash })
+          : engine.search(request, profile, updates.next)
+      ).finally(updates.end)
       if (!current()) throw new Error('Search cancelled')
       if (reusableId) {
         session.idle = setTimeout(() => {
@@ -345,6 +385,8 @@ export class EngineManager {
     }
     const stretches = reviewStretches(game, nodes)
     this.cancel('review')
+    const approval = this.approval(profile)
+    if (approval) await this.approved('review', value.id, approval)
     const token = Symbol(value.id)
     this.reviewToken = token
     const reviewAbort = new AbortController()
@@ -570,6 +612,8 @@ export class EngineManager {
     clearTimeout(this.parked?.idle)
     this.parked?.engine.hardTerminate()
     this.parked = null
+    // Also those that still had time to end by themselves, or were only asked for their name.
+    killOwnEngines()
     this.reviewId = null
     this.reviewToken = null
   }
