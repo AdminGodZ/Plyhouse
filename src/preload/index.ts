@@ -5,6 +5,16 @@ import type { PlyhouseAPI, EngineUpdate, ReviewProgress, UpdateNotice } from '..
 const library: ReturnType<PlyhouseAPI['bootstrap']> = ipcRenderer.invoke('plyhouse:bootstrap')
 library.catch(() => {})
 
+// Listens from the start and for good, so a page that never started or broke can still be closed.
+let beforeClose: (() => Promise<void>) | undefined
+ipcRenderer.on('plyhouse:request-close', () => {
+  ipcRenderer.send('plyhouse:close-heard')
+  void Promise.resolve(beforeClose?.()).then(
+    () => ipcRenderer.send('plyhouse:close-ready'),
+    () => ipcRenderer.send('plyhouse:close-cancelled')
+  )
+})
+
 const api: PlyhouseAPI = {
   platform: process.platform,
   checkpointGame: (game) => {
@@ -12,15 +22,9 @@ const api: PlyhouseAPI = {
     if (!result?.ok) throw new Error(result?.error || 'Could not save the last position.')
   },
   onCloseRequested: (callback) => {
-    const listener = (): void => {
-      void callback().then(
-        () => ipcRenderer.send('plyhouse:close-ready'),
-        () => ipcRenderer.send('plyhouse:close-cancelled')
-      )
-    }
-    ipcRenderer.on('plyhouse:request-close', listener)
+    beforeClose = callback
     return () => {
-      ipcRenderer.removeListener('plyhouse:request-close', listener)
+      if (beforeClose === callback) beforeClose = undefined
     }
   },
   bootstrap: () => library,

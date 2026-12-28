@@ -227,10 +227,12 @@ async function selfUpdate(installed: Installed): Promise<void> {
 async function offersDownload(file: string): Promise<void> {
   const page = await open(resolve(executable))
   // Answers for GitHub and the browser.
-  await app!.evaluate(({ net, shell }, version) => {
+  await app!.evaluate(({ session, shell }, version) => {
     const seen: string[] = []
-    Object.assign(globalThis, { seen })
-    net.fetch = async () => new Response(JSON.stringify({ tag_name: `v${version}` }))
+    // The connection that Plyhouse uses (network() in confine-page.ts).
+    const network = session.fromPartition('electron-updater', { cache: false })
+    Object.assign(globalThis, { seen, network })
+    network.fetch = async () => new Response(JSON.stringify({ tag_name: `v${version}` }))
     shell.openExternal = async (url) => void seen.push(url)
   }, VERSION)
   await app!.evaluate(({ Menu }) => {

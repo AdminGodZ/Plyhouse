@@ -1,13 +1,14 @@
-import { app, net } from 'electron'
+import { app } from 'electron'
 import { accessSync, constants, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AppImageUpdater, NsisUpdater } from 'electron-updater'
+import { network } from './confine-page'
 import type { PackageKind, UpdateInstaller } from './updates'
 
 const LATEST = 'https://api.github.com/repos/AdminGodZ/Plyhouse/releases/latest'
 
 export async function latestVersion(): Promise<string> {
-  const response = await net.fetch(LATEST, {
+  const response = await network().fetch(LATEST, {
     headers: { Accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(20_000)
   })
