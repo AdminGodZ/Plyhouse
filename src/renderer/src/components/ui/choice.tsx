@@ -14,7 +14,8 @@ export function Choice({
   label,
   items,
   className,
-  disabled
+  disabled,
+  onCloseAutoFocus
 }: {
   value: string
   onChange: (value: string) => void
@@ -22,13 +23,14 @@ export function Choice({
   items: { value: string; label: string }[]
   className?: string
   disabled?: boolean
+  onCloseAutoFocus?: React.ComponentProps<typeof SelectContent>['onCloseAutoFocus']
 }): React.JSX.Element {
   return (
     <Select value={value || undefined} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger aria-label={label} className={className}>
         <SelectValue placeholder={label} />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent onCloseAutoFocus={onCloseAutoFocus}>
         {items.map((item) => (
           <SelectItem value={item.value} key={item.value}>
             {item.label}

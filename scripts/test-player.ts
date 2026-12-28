@@ -412,7 +412,8 @@ async function checkEngines(page: Page): Promise<void> {
   await button('Start match').click()
   await page.getByText('White is thinking…').waitFor()
   await page.locator('.ph-status.ph-shimmer').waitFor()
-  assert.equal(await page.getByText('Stockfish 19', { exact: true }).count(), 2)
+  // Beside the board and in the score, for both players.
+  assert.equal(await page.getByText('Stockfish 19', { exact: true }).count(), 4)
   await button('Stop match').click()
   await button('Plyhouse home').click()
   await button('Checkers').click()
@@ -481,9 +482,10 @@ async function addCheckersEngine(page: Page, app: ElectronApplication): Promise<
   // It has no levels to choose from.
   assert.ok(await page.getByRole('combobox', { name: 'Black strength' }).isDisabled())
   assert.ok(await page.getByRole('combobox', { name: 'White strength' }).isEnabled())
-  await button('0.1s').click()
+  await page.getByRole('combobox', { name: 'White time per move' }).click()
+  await page.getByRole('option', { name: '0.1s per move' }).click()
   await button('Start match').click()
-  await page.getByText('Test Engine 1.0', { exact: true }).first().waitFor()
+  await page.getByText('Test Engine 1.0 (0.5s)', { exact: true }).first().waitFor()
   await page.locator('.ph-moves [aria-current="true"]').filter({ hasText: /-/ }).waitFor()
   await button('Stop match').click()
   await openSettings()
@@ -499,39 +501,55 @@ async function setUpMatch(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
     page.getByRole('button', { name, exact: typeof name === 'string' })
   const dialog = page.getByRole('dialog', { name: 'Set up a position' })
-  const time = page.getByRole('textbox', { name: 'Custom time per move' })
-  const games = page.getByRole('textbox', { name: 'Custom number of games' })
-  const chosen = (name: string): Promise<string | null> => button(name).getAttribute('aria-pressed')
+  const games = page.getByRole('spinbutton', { name: 'Number of games' })
+  const from = page.getByRole('combobox', { name: 'Start from' })
+  const pick = async (list: Locator, option: string): Promise<void> => {
+    await list.click()
+    await page.getByRole('option', { name: option, exact: true }).click()
+  }
+  const time = (side: string): Locator =>
+    page.getByRole('combobox', { name: `${side} time per move` })
+  const typeTime = async (side: string, seconds: string): Promise<void> => {
+    await pick(time(side), 'Custom…')
+    const field = page.getByRole('spinbutton', { name: `${side} time per move in seconds` })
+    await page.waitForFunction((el) => el === document.activeElement, await field.elementHandle())
+    await page.keyboard.type(seconds)
+    await page.keyboard.press('Enter')
+    await field.waitFor({ state: 'hidden' })
+  }
   const square = (name: string): Locator => page.locator(`[data-square="${name}"]`)
   await button('Chess').click()
   await button(/^Engine match/).click()
   const setup = page.getByRole('region', { name: 'Engine match' })
   await setup.waitFor()
+  for (const side of ['White', 'Black'])
+    assert.equal(
+      await page.getByRole('combobox', { name: `${side} strength` }).innerText(),
+      'Full strength'
+    )
   const height = await setup.evaluate((el) => (el as HTMLElement).offsetHeight)
-  await time.click()
-  await page.keyboard.type('0,15')
+  await typeTime('White', '0,15')
+  await typeTime('Black', '0')
+  assert.equal(await time('Black').innerText(), '0.1s per move')
+  await typeTime('Black', '0.15')
   await games.click()
   await page.keyboard.type('5000')
   await page.keyboard.press('Enter')
   // More than it can play becomes the most it can play. A new number replaces the old one.
-  assert.deepEqual([await time.inputValue(), await games.inputValue()], ['0.15s', '1000'])
+  assert.equal(await games.inputValue(), '1000')
   await games.click()
   await page.keyboard.type('7')
   await page.keyboard.press('Enter')
   assert.equal(await games.inputValue(), '7')
-  // With the starting position on the board there is something to set up first.
-  await button('Position on the board').click()
-  await dialog.getByRole('button', { name: 'Close' }).click()
-  await dialog.waitFor({ state: 'hidden' })
-  assert.equal(await chosen('Starting position'), 'true')
+  assert.equal(await from.innerText(), 'Starting position')
   // Whoever moves a piece wants to start from there.
   await square('e2').click()
   await square('e4').click()
   await page.getByText('Black to move').waitFor()
-  assert.equal(await chosen('Position on the board'), 'true')
+  assert.equal(await from.innerText(), 'Position on the board')
   // Nothing can be played from mate.
   const setUp = async (fen: string): Promise<void> => {
-    await button('Set up board').click()
+    await pick(from, 'Set up a board…')
     await dialog.getByRole('textbox', { name: 'FEN' }).fill(fen)
     await dialog.getByRole('button', { name: 'Use for the match' }).click()
     await dialog.waitFor({ state: 'hidden' })
@@ -540,7 +558,7 @@ async function setUpMatch(page: Page): Promise<void> {
   await setup.getByText(/^This game is over/).waitFor()
   assert.ok(await button('Start match').isDisabled())
   await setUp('4k3/4p3/8/8/8/8/4P3/4K2R w K - 0 1')
-  assert.equal(await chosen('Position on the board'), 'true')
+  assert.equal(await from.innerText(), 'Position on the board')
   assert.equal(await setup.evaluate((el) => (el as HTMLElement).offsetHeight), height)
   await button('Start match').click()
   await page.getByText('Game 1 of 7 · 0.15s/move').waitFor()
@@ -550,22 +568,20 @@ async function setUpMatch(page: Page): Promise<void> {
   await page.getByText('Moves will appear here.').or(page.locator('.ph-moves')).first().waitFor()
   await page.locator('[data-square="h1"] [data-chess-piece]').waitFor()
   assert.equal(await page.locator('.ph-moves [aria-current="true"]').count(), 0)
-  assert.equal(await chosen('Position on the board'), 'true')
+  assert.equal(await from.innerText(), 'Position on the board')
   // Each engine can have a time of its own, which then tells them apart.
-  const shared = page.getByRole('switch', { name: 'Same for both' })
-  await shared.click()
-  const black = page.getByRole('group', { name: 'Black time per move' })
-  await black.getByRole('button', { name: '0.1s' }).click()
+  await pick(time('Black'), '0.1s per move')
   await button('Start match').click()
   await page.getByText('Game 1 of 7', { exact: true }).waitFor()
   await page.getByText('Stockfish 19 (0.15s)', { exact: true }).first().waitFor()
-  await page.getByText('Stockfish 19 (2200, 0.1s)', { exact: true }).first().waitFor()
+  await page.getByText('Stockfish 19 (0.1s)', { exact: true }).first().waitFor()
   await button('Stop match').click()
-  assert.equal(await shared.getAttribute('aria-checked'), 'false')
-  await shared.click()
   await button('Plyhouse home').click()
   await button(/^Engine match/).click()
-  assert.deepEqual([await time.inputValue(), await games.inputValue()], ['0.15s', '7'])
+  assert.deepEqual(
+    [await time('White').innerText(), await time('Black').innerText(), await games.inputValue()],
+    ['0.15s per move', '0.1s per move', '7']
+  )
 }
 
 /** Pieces come from the trays or move on the board, with the mouse or with clicks. */
@@ -794,16 +810,22 @@ async function play(page: Page): Promise<void> {
   await page.getByRole('group', { name: 'Replay moves' }).waitFor()
   assert.deepEqual(await places(), checkersPlaces)
   await click(/^Play a friend/)
+  // The custom time takes the place of the others, so the dialog stays as it is.
+  const dialogHeight = await dialog.evaluate((el) => (el as HTMLElement).offsetHeight)
   await click('Custom')
-  await dialog.getByRole('spinbutton', { name: 'Minutes for each side' }).fill('25')
-  await click('Raise extra seconds for each side')
-  // Each player can have an own time, or none.
-  await dialog.getByRole('switch', { name: 'Same for both' }).click()
-  await dialog.getByRole('spinbutton', { name: 'Minutes for black' }).fill('0')
+  assert.equal(await dialog.evaluate((el) => (el as HTMLElement).offsetHeight), dialogHeight)
+  // The first field is ready to type in. Each player can have an own time, or none.
+  for (const text of ['25', '1', '0']) {
+    await page.keyboard.type(text)
+    await page.keyboard.press('Tab')
+  }
+  await click('Presets')
+  assert.equal(await button('Custom').getAttribute('aria-pressed'), 'true')
+  await click('Custom')
   for (const [name, value] of [
     ['Minutes for white', '25'],
     ['Extra seconds for white', '1'],
-    ['Extra seconds for black', '1']
+    ['Minutes for black', '∞']
   ])
     assert.equal(await dialog.getByRole('spinbutton', { name }).inputValue(), value)
   await click('Start game')

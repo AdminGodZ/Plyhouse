@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChartLine,
   Flag,
@@ -8,19 +8,17 @@ import {
   Plus,
   RotateCcw,
   Square,
-  SquarePen,
   Swords,
   Undo2
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import type { PlyhouseController } from '@/lib/controller-types'
 import { DEFAULT_MATCH_SETUP, matchLabel, matchPlayer, secondsText } from '@/lib/match'
 import type { Clock, EngineProfile, MatchPlayer, MatchSetup, Side } from '../../../../shared/types'
 import { Choice } from '@/components/ui/choice'
-import { SegmentedThumb } from '@/components/ui/segmented'
-import { segmentedProps } from '@/lib/segmented'
+import { NumberField } from '@/components/ui/number-field'
+import { Stepper } from '@/components/ui/stepper'
 import { enginePlays, engineIdFor, gameKind, hasLevels, rulesFor } from '../../../../shared/games'
 import {
   MAX_MATCH_GAMES,
@@ -30,7 +28,6 @@ import {
 
 const STRENGTHS = [600, 800, 1000, 1200, 1500, 1800, 2200, 2600, 3000]
 const MOVE_TIMES = [100, 500, 1000, 2000, 5000]
-const GAME_COUNTS = [1, 2, 4, 10, 20]
 const CONFIRM_MS = 3000
 
 const sideName = (side: Side): string => (side === 'w' ? 'White' : 'Black')
@@ -237,90 +234,56 @@ export function PlayPanel({
   )
 }
 
-/** A few numbers to pick from as one segmented control. Its last part takes any other number. */
-function NumberChoice({
+/** An engine's time per move, from the list or typed in after "Custom". */
+function MoveTimeChoice({
   label,
   value,
-  options,
-  min,
-  max,
-  unit = '',
-  decimals = false,
   onChange
 }: {
   label: string
   value: number
-  options: number[]
-  min: number
-  max: number
-  unit?: string
-  decimals?: boolean
   onChange: (value: number) => void
 }): React.JSX.Element {
-  // What is being typed. It may be empty or out of range until the field is left.
-  const [draft, setDraft] = useState<string | null>(null)
-  const custom = !!draft || !options.includes(value)
-  const parse = (text: string): number => {
-    const number = Number(text.replace(',', '.')) || 0
-    return decimals ? Math.round(number * 100) / 100 : Math.round(number)
-  }
-  const leave = (): void => {
-    if (draft) onChange(Math.max(min, Math.min(max, parse(draft))))
-    setDraft(null)
-  }
+  const [typing, setTyping] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const times = [...new Set([...MOVE_TIMES, value])].sort((a, b) => a - b)
   return (
-    <div
-      className="ph-segmented w-full"
-      role="group"
-      aria-label={label}
-      {...segmentedProps(
-        options.length + 1,
-        custom ? options.length : options.indexOf(value),
-        'sm'
-      )}
-    >
-      <SegmentedThumb />
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          aria-pressed={!custom && option === value}
-          onClick={() => {
-            setDraft(null)
-            onChange(option)
-          }}
-        >
-          {option}
-          {unit}
-        </button>
-      ))}
-      <input
-        type="text"
-        inputMode={decimals ? 'decimal' : 'numeric'}
-        aria-label={`Custom ${label.toLowerCase()}`}
-        title={`From ${min}${unit} to ${max}${unit}`}
-        placeholder="Custom"
-        autoComplete="off"
-        data-chosen={custom}
-        value={draft ?? (custom ? `${value}${unit}` : '')}
-        onMouseDown={(event) => {
-          // The first click selects the old number, so that typing replaces it.
-          if (document.activeElement === event.currentTarget) return
+    <div className="ph-move-time" data-typing={typing}>
+      <Choice
+        label={label}
+        value={String(value)}
+        onChange={(time) => (time === 'custom' ? setTyping(true) : onChange(Number(time)))}
+        // Closing the list hands the keyboard to the field instead of back to the list.
+        onCloseAutoFocus={(event) => {
+          if (!inputRef.current) return
           event.preventDefault()
-          event.currentTarget.focus()
+          inputRef.current.focus()
         }}
-        onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => {
-          const text = event.target.value.replace(decimals ? /[^\d.,]/g : /\D/g, '')
-          setDraft(text)
-          const number = parse(text)
-          if (text && number >= min && number <= max) onChange(number)
-        }}
-        onBlur={leave}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
+        items={[
+          ...times.map((ms) => ({ value: String(ms), label: `${secondsText(ms)} per move` })),
+          { value: 'custom', label: 'Custom…' }
+        ]}
       />
+      {typing && (
+        <label
+          // A click on the unit stays in the field.
+          onMouseDown={(event) => event.target !== inputRef.current && event.preventDefault()}
+          onBlur={() => setTyping(false)}
+        >
+          <NumberField
+            ref={inputRef}
+            autoFocus
+            label={`${label} in seconds`}
+            title={`From ${MIN_MATCH_MOVE_MS / 1000} to ${MAX_MATCH_MOVE_MS / 1000} seconds`}
+            value={value / 1000}
+            min={MIN_MATCH_MOVE_MS / 1000}
+            max={MAX_MATCH_MOVE_MS / 1000}
+            step={0.1}
+            onChange={(seconds) => onChange(Math.round(seconds * 1000))}
+          />
+          s per move
+        </label>
+      )}
     </div>
   )
 }
@@ -331,8 +294,8 @@ function atLevel(engines: EngineProfile[], player: MatchPlayer): MatchPlayer {
   return engine && !hasLevels(engine) ? { ...player, elo: null } : player
 }
 
-/** One player of a match: their colour in the first game, engine and strength. */
-function PlayerRow({
+/** One player of a match: their color in the first game, engine, strength and time. */
+function MatchPlayerCard({
   c,
   side,
   player,
@@ -364,9 +327,14 @@ function PlayerRow({
         disabled={engine && !hasLevels(engine)}
         onChange={(value) => onChange({ ...player, elo: value === 'full' ? null : Number(value) })}
         items={[
-          { value: 'full', label: 'Full' },
-          ...STRENGTHS.map((elo) => ({ value: String(elo), label: String(elo) }))
+          { value: 'full', label: 'Full strength' },
+          ...STRENGTHS.map((elo) => ({ value: String(elo), label: `Level ${elo}` }))
         ]}
+      />
+      <MoveTimeChoice
+        label={`${sideName(side)} time per move`}
+        value={player.moveTime}
+        onChange={(moveTime) => onChange({ ...player, moveTime })}
       />
     </div>
   )
@@ -395,14 +363,6 @@ function MatchForm({
   const change = (next: Partial<MatchSetup>): void =>
     c.setPreferences({ matches: { ...c.preferences.matches, [kind]: { ...setup, ...next } } })
 
-  /** Changes one engine's time per move, or both. */
-  const setTime = (moveTime: number, key?: 'a' | 'b'): void =>
-    change(
-      key
-        ? { [key]: { ...setup[key], moveTime } }
-        : { a: { ...setup.a, moveTime }, b: { ...setup.b, moveTime } }
-    )
-
   const atStart = fen === rules.startFen
   // Whoever changes the board wants to start from it.
   const [chosen, setChosen] = useState({ fen, board: !atStart && c.match.settings.fromCurrent })
@@ -410,7 +370,6 @@ function MatchForm({
   const fromBoard = chosen.board && !atStart
   const over = useMemo(() => !!rules.outcome(rules.createGame(fen)), [rules, fen])
 
-  const [each, setEach] = useState(setup.a.moveTime !== setup.b.moveTime)
   // Player A takes White in the first game; list the side that moves first on top.
   const rows = [
     { side: 'w' as Side, key: 'a' as const },
@@ -422,7 +381,7 @@ function MatchForm({
       <h2 className="text-sm font-medium">Engine match</h2>
       <div className="ph-match-players">
         {rows.map(({ side, key }) => (
-          <PlayerRow
+          <MatchPlayerCard
             key={key}
             c={c}
             side={side}
@@ -430,93 +389,40 @@ function MatchForm({
             onChange={(player) => change({ [key]: player })}
           />
         ))}
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <Label htmlFor="match-swap" className="text-xs font-normal text-muted-foreground">
-            Swap colors after each game
-          </Label>
+      </div>
+      <div className="ph-match-options">
+        <div>
+          Games
+          <Stepper
+            label="Number of games"
+            value={setup.games}
+            min={1}
+            max={MAX_MATCH_GAMES}
+            onChange={(games) => change({ games })}
+          />
+        </div>
+        <label>
+          Swap colors after each game
           <Switch
-            id="match-swap"
             checked={setup.swapColors}
             onCheckedChange={(swapColors) => change({ swapColors })}
           />
-        </div>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <div className="ph-match-start">
-          <span className="text-xs text-muted-foreground">Time per move</span>
-          <label>
-            Same for both
-            <Switch
-              checked={!each}
-              onCheckedChange={(same) => {
-                setEach(!same)
-                if (same) setTime(setup[rows[0].key].moveTime)
-              }}
-            />
-          </label>
-        </div>
-        <div className="ph-match-time" data-each={each}>
-          {(each ? rows : rows.slice(0, 1)).map(({ side, key }) => (
-            <Fragment key={key}>
-              {each ? (
-                <span className="ph-match-side" data-side={side}>
-                  {sideName(side)}
-                </span>
-              ) : null}
-              <NumberChoice
-                label={each ? `${sideName(side)} time per move` : 'Time per move'}
-                value={setup[key].moveTime / 1000}
-                options={MOVE_TIMES.map((ms) => ms / 1000)}
-                min={MIN_MATCH_MOVE_MS / 1000}
-                max={MAX_MATCH_MOVE_MS / 1000}
-                unit="s"
-                decimals
-                onChange={(seconds) => setTime(Math.round(seconds * 1000), each ? key : undefined)}
-              />
-            </Fragment>
-          ))}
-        </div>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted-foreground">Games</span>
-        <NumberChoice
-          label="Number of games"
-          value={setup.games}
-          options={GAME_COUNTS}
-          min={1}
-          max={MAX_MATCH_GAMES}
-          onChange={(games) => change({ games })}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <div className="ph-match-start">
-          <span className="text-xs text-muted-foreground">Start from</span>
-          <button type="button" onClick={onSetUpBoard}>
-            <SquarePen aria-hidden="true" /> Set up board
-          </button>
-        </div>
-        <div
-          className="ph-segmented w-full"
-          role="group"
-          aria-label="Start from"
-          {...segmentedProps(2, fromBoard ? 1 : 0, 'sm')}
-        >
-          <SegmentedThumb />
-          <button
-            type="button"
-            aria-pressed={!fromBoard}
-            onClick={() => setChosen({ fen, board: false })}
-          >
-            Starting position
-          </button>
-          <button
-            type="button"
-            aria-pressed={fromBoard}
-            // The starting position is on the board, so there is nothing to pick yet.
-            onClick={() => (atStart ? onSetUpBoard() : setChosen({ fen, board: true }))}
-          >
-            Position on the board
-          </button>
+        </label>
+        <div>
+          Start from
+          <Choice
+            label="Start from"
+            value={fromBoard ? 'board' : 'start'}
+            onChange={(from) =>
+              from === 'setup' ? onSetUpBoard() : setChosen({ fen, board: from === 'board' })
+            }
+            items={[
+              { value: 'start', label: 'Starting position' },
+              // Until something has moved, that is the starting position.
+              ...(atStart ? [] : [{ value: 'board', label: 'Position on the board' }]),
+              { value: 'setup', label: 'Set up a board…' }
+            ]}
+          />
         </div>
       </div>
       <Button

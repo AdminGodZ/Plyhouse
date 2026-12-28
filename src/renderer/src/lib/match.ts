@@ -4,7 +4,7 @@ import type { MatchState } from './controller-types'
 /** The first match, before you change anything. Empty engines stand for the preferred one. */
 export const DEFAULT_MATCH_SETUP: MatchSetup = {
   a: { engineId: '', elo: null, moveTime: 500 },
-  b: { engineId: '', elo: 2200, moveTime: 500 },
+  b: { engineId: '', elo: null, moveTime: 500 },
   games: 2,
   swapColors: true
 }

@@ -292,21 +292,6 @@
 .ph-segmented > button:disabled {
   opacity: 0.5;
 }
-/* A part to type in looks like the others until it is used. */
-.ph-segmented > input {
-  width: 100%;
-  min-width: 0;
-  text-align: center;
-  outline: none;
-}
-.ph-segmented > input::placeholder {
-  color: inherit;
-  opacity: 1;
-}
-.ph-segmented > input:focus::placeholder {
-  opacity: 0;
-}
-.ph-segmented > input[data-chosen='true'],
 .ph-segmented > :not(.ph-segmented-thumb):enabled:hover,
 .ph-segmented > [data-state='active'],
 .ph-segmented > [aria-pressed='true'] {
@@ -314,9 +299,6 @@
 }
 .ph-segmented > :not(.ph-segmented-thumb):focus-visible {
   box-shadow: 0 0 0 2px var(--ring);
-}
-.ph-segmented > input:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--ring);
 }
 
 /* A single toolbar also holds the window drag region on macOS. */
@@ -2054,39 +2036,97 @@ body:has(.ph-setup-drag) {
   flex-direction: column;
   gap: 20px;
 }
-/* Both players' own times fit into the smallest window, too. */
-@media (max-height: 760px) {
-  .ph-game-setup:has(.ph-custom-time) {
-    gap: 9px;
-  }
-  .ph-game-setup > .ph-quiet-footer {
-    position: sticky;
-    bottom: -24px;
-    min-height: 0;
-    margin-bottom: -24px;
-    padding-block: 11px 24px;
-    background: var(--popover);
-  }
-}
-.ph-custom-time {
+/* The tiles and the players' clocks lie on top of each other, and one of them shows. */
+.ph-times {
   display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: 8px 22px;
-  padding-top: 5px;
 }
-.ph-custom-time > label {
+.ph-times > * {
+  grid-area: 1 / 1;
+  transition: opacity 0.16s;
+}
+.ph-times > [inert] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.16s,
+    visibility 0s 0.16s;
+}
+.ph-choice > h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ph-choice > h3 > button {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-}
-.ph-custom-time > span {
-  justify-self: center;
+  gap: 3px;
+  margin: -4px -8px;
+  padding: 4px 8px 4px 5px;
+  border-radius: var(--r-md);
   font-size: 13px;
+  font-weight: 500;
   color: var(--muted-foreground);
 }
-.ph-custom-time > b {
+.ph-choice > h3 > button:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.ph-choice > h3 svg {
+  width: 15px;
+  height: 15px;
+}
+/* Two players side by side, like the two faces of a chess clock. */
+.ph-clocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ph-player-clock {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: space-between;
+  gap: 0 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--secondary);
+}
+.ph-player-clock > b {
+  grid-column: 1 / -1;
+  padding-left: 2px;
   font-weight: 500;
+  line-height: 18px;
+}
+/* The number and its unit read as one, in the middle of the field. */
+.ph-player-clock > label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 36px;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  font-size: 13px;
+  color: var(--muted-foreground);
+  cursor: text;
+}
+.ph-player-clock input,
+.ph-move-time input {
+  field-sizing: content;
+  min-width: 1ch;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.ph-player-clock input {
+  font-size: 16px;
+  font-weight: 550;
+  text-align: center;
+}
+.ph-player-clock input:focus-visible,
+.ph-move-time input:focus-visible {
+  outline: none;
+}
+.ph-player-clock > label:focus-within {
+  box-shadow: 0 0 0 2px var(--ring);
 }
 
 /* A static board: in the library, on the start page and where a game is picked. */
@@ -2303,7 +2343,7 @@ textarea.ph-fen {
 }
 @media (max-height: 760px) {
   .ph-game-setup {
-    gap: 14px;
+    gap: 18px;
   }
   .ph-engine,
   .ph-card,
@@ -2481,50 +2521,6 @@ textarea.ph-fen {
   gap: 14px;
   border-bottom: 1px solid var(--border);
 }
-.ph-match-setup .ph-segmented > :is(button, input) {
-  padding-inline: 1px;
-  font-size: 12px;
-}
-.ph-match-start {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.ph-match-start > label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-block: -2px;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-/* A time for each engine, next to its color. */
-.ph-match-time {
-  display: grid;
-  grid-template-columns: 1fr;
-  align-items: center;
-  gap: 6px 10px;
-}
-.ph-match-time[data-each='true'] {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-.ph-match-start > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: -5px -8px;
-  padding: 5px 8px;
-  border-radius: var(--r-md);
-  font-size: 12px;
-  font-weight: 500;
-}
-.ph-match-start > button:hover {
-  background: var(--accent);
-}
-.ph-match-start svg {
-  width: 14px;
-  height: 14px;
-}
 /* A long match scrolls its results instead of pushing the moves away. */
 .ph-match-results {
   display: flex;
@@ -2533,30 +2529,76 @@ textarea.ph-fen {
   max-height: 116px;
   overflow-y: auto;
 }
+/* Each engine's card holds everything about it. */
 .ph-match-players {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ph-match-player {
+  display: grid;
+  align-content: start;
+  padding: 4px;
   border-radius: var(--r-xl);
   border: 1px solid var(--border);
   background: var(--raised);
 }
-.ph-match-player {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 84px;
-  align-items: center;
-  gap: 8px;
-}
 .ph-match-player [data-slot='select-trigger'] {
   width: 100%;
+  height: 36px;
+  padding-inline: 10px 8px;
+  border-color: transparent;
+  background: none;
+}
+.ph-match-player [data-slot='select-trigger']:enabled:hover,
+.ph-match-player [data-slot='select-trigger'][data-state='open'] {
+  background: var(--hover);
+}
+.ph-move-time {
+  display: grid;
+}
+.ph-move-time > * {
+  grid-area: 1 / 1;
+}
+.ph-move-time[data-typing='true'] > button {
+  visibility: hidden;
+}
+.ph-move-time > label {
+  display: flex;
+  align-items: center;
+  padding-inline: 11px 8px;
+  border-radius: var(--r-lg);
+  font-size: 14px;
+  color: var(--muted-foreground);
+  box-shadow: inset 0 0 0 2px var(--ring);
+  cursor: text;
+}
+.ph-match-options {
+  display: grid;
+  gap: 6px;
+}
+.ph-match-options > * {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  font-size: 13px;
+}
+.ph-match-options [data-slot='select-trigger'] {
+  height: 34px;
+  border-color: transparent;
+  background: var(--secondary);
+}
+.ph-match-options [data-slot='select-trigger']:hover {
+  background: var(--accent);
 }
 .ph-match-side {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--muted-foreground);
+  gap: 8px;
+  padding: 9px 10px 7px;
+  font-size: 13px;
+  font-weight: 500;
 }
 .ph-match-side::before {
   content: '';
