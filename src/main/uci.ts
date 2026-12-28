@@ -1,11 +1,10 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { createInterface } from 'node:readline'
 import { EventEmitter } from 'node:events'
 import { Chess } from 'chess.js'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
 import { engineLimit } from './engine-limits'
+import { EngineProcess } from './engine-process'
 import type {
   EngineLine,
   EngineOption,
@@ -16,6 +15,8 @@ import type {
 
 /** A custom engine that stays silent is probably not an engine, so it gets less time. */
 const CUSTOM_ENGINE_START_MS = 15000
+/** No engine has more options than this. */
+const MAX_OPTIONS = 1000
 
 const INFO_NUMBERS = {
   depth: /\bdepth (\d+)/,
@@ -112,7 +113,7 @@ export class UciEngine {
     args: string[]
     electronRunAsNode: boolean
   }
-  private child: ChildProcessWithoutNullStreams
+  private process: EngineProcess
   private events = new EventEmitter()
   private startMs: number
   private bundled: boolean
@@ -132,17 +133,20 @@ export class UciEngine {
     update: (line: EngineLine) => void
   } | null = null
   private closed = false
+  /** Whether it has given its name and options. */
+  private introduced = false
   private queue: Promise<unknown> = Promise.resolve()
   private configuredOptions = new Map<string, string>()
   private gameRoot: string | null = null
-  private diagnostics = ''
   name: string
   options: EngineOption[] = []
   constructor(
     profile: EngineProfile,
     bundledPath: string,
     runtime = process.execPath,
-    trace?: (event: UciTraceEvent) => void
+    trace?: (event: UciTraceEvent) => void,
+    /** False inside of a process whose whole group is ended from outside. */
+    ownGroup = true
   ) {
     this.name = profile.name
     this.trace = trace
@@ -152,30 +156,25 @@ export class UciEngine {
       args: transport.args,
       electronRunAsNode: profile.bundled
     }
-    this.child = spawn(transport.executable, [...transport.execArgv, ...transport.args], {
-      stdio: 'pipe',
-      windowsHide: true,
-      shell: false,
-      env: transport.env
-    })
+    this.process = new EngineProcess(
+      transport.executable,
+      [...transport.execArgv, ...transport.args],
+      {
+        line: (line) => this.onLine(line),
+        stderr: (text) => this.observe('stderr', text),
+        error: (error) => this.fail(new Error(`Engine could not start: ${error.message}`)),
+        exit: (said) =>
+          this.fail(
+            new Error(
+              `Engine stopped unexpectedly.${said ? ' ' + said : ''} Start analysis again to restart it.`
+            )
+          )
+      },
+      { env: transport.env, group: ownGroup && !profile.bundled }
+    )
+    const { child } = this.process
     this.closePromise = new Promise((resolve) =>
-      this.child.once('close', (code, signal) => resolve({ pid: this.child.pid, code, signal }))
-    )
-    this.child.stdin.on('error', () => {})
-    this.child.stderr.on('data', (data) => {
-      this.observe('stderr', String(data))
-      this.diagnostics = (this.diagnostics + String(data)).slice(-2048)
-    })
-    createInterface({ input: this.child.stdout }).on('line', (line) => this.onLine(line))
-    this.child.on('error', (error) =>
-      this.fail(new Error(`Engine could not start: ${error.message}`))
-    )
-    this.child.on('exit', () =>
-      this.fail(
-        new Error(
-          `Engine stopped unexpectedly.${this.diagnostics.trim() ? ' ' + this.diagnostics.trim() : ''} Start analysis again to restart it.`
-        )
-      )
+      child.once('close', (code, signal) => resolve({ pid: child.pid, code, signal }))
     )
     this.bundled = profile.bundled
     this.startMs = profile.bundled ? BUNDLED_ENGINE_START_MS : CUSTOM_ENGINE_START_MS
@@ -220,7 +219,7 @@ export class UciEngine {
     })
   }
   processId(): number | undefined {
-    return this.child.pid
+    return this.process.child.pid
   }
   transportInfo(): {
     pid?: number
@@ -228,7 +227,7 @@ export class UciEngine {
     args: string[]
     electronRunAsNode: boolean
   } {
-    return { pid: this.child.pid, ...this.transportDescription }
+    return { pid: this.processId(), ...this.transportDescription }
   }
   waitClosed(): Promise<{
     pid?: number
@@ -238,7 +237,7 @@ export class UciEngine {
     return this.closePromise
   }
   hardTerminate(): void {
-    this.child.kill('SIGKILL')
+    this.process.kill('SIGKILL')
   }
   async closeGracefully(): Promise<{
     pid?: number
@@ -251,7 +250,7 @@ export class UciEngine {
   private send(command: string): void {
     if (!this.closed) {
       this.observe('in', command)
-      this.child.stdin.write(command + '\n')
+      this.process.send(command)
     }
   }
   private fail(error: Error): void {
@@ -265,7 +264,7 @@ export class UciEngine {
     }
     // A protocol failure can leave the process alive. End it before another
     // queued search can consume output from the failed search.
-    this.child.kill()
+    this.process.end()
   }
   private onLine(line: string): void {
     this.observe('out', line)
@@ -274,15 +273,26 @@ export class UciEngine {
       return
     }
     if (line.startsWith('id name ')) this.name = line.slice(8)
-    const option = parseOption(line)
-    if (option) this.options.push(option)
+    if (!this.introduced) {
+      const option = parseOption(line)
+      // Some engines empty the file of this name. Nobody needs a log written from here.
+      if (option && !(option.type === 'string' && /log/i.test(option.name)))
+        this.options.push(option)
+      if (this.options.length > MAX_OPTIONS)
+        return this.fail(new Error('Engine has too many options.'))
+      this.introduced = line === 'uciok'
+    }
     if (line === 'uciok' || line === 'readyok') this.events.emit(line)
     if (!this.active) return
     const searchedNodes = line.startsWith('info ') ? line.match(/\bnodes (\d+)\b/) : null
     if (searchedNodes)
       this.active.searchedNodes = Math.max(this.active.searchedNodes, Number(searchedNodes[1]))
     const info = parseInfo(line, this.active.request.fen)
-    if (info && this.active.legalMoves.has(info.pv[0])) {
+    if (
+      info &&
+      info.multipv <= this.active.request.multiPV &&
+      this.active.legalMoves.has(info.pv[0])
+    ) {
       this.active.lines.set(info.multipv, info)
       const iteration = this.active.iterations.get(info.depth) ?? new Map<number, EngineLine>()
       iteration.set(info.multipv, info)

@@ -26,11 +26,10 @@
  * side that wins), positive when White wins, with `cp` = ±(100000 − |mate|) from White's point of
  * view, as uci.ts does. A database win sets `proof: 'database'` and its distance is at least 1.
  */
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { homedir } from 'node:os'
-import { createInterface } from 'node:readline'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
 import { MAX_THREADS, maxHash } from './engine-limits'
+import { EngineProcess } from './engine-process'
 import { parseFen, toFen, type CheckersPosition } from '../shared/games/checkers/board'
 import { findMove, legalMoves, playMove } from '../shared/games/checkers/moves'
 import type {
@@ -261,7 +260,7 @@ interface ActiveSearch {
 }
 
 export class RegicideEngine {
-  private child: ChildProcessWithoutNullStreams
+  private process: EngineProcess
   private active: ActiveSearch | null = null
   /** Searches that have not ended, including those waiting for their turn. */
   private searches = 0
@@ -270,45 +269,46 @@ export class RegicideEngine {
   private configured: string[] = []
   private book = true
   private gameRoot: string | null = null
-  private diagnostics = ''
   private banner: Promise<void>
   name: string
   options: EngineOption[] = REGICIDE_OPTIONS
   constructor(
     executable: string,
-    private kind: CheckersEngineKind = REGICIDE_KIND
+    private kind: CheckersEngineKind = REGICIDE_KIND,
+    /** Whether it is someone's own program and not the one that comes with Plyhouse. */
+    own = false
   ) {
     this.name = kind.name
     // Plyhouse's engine settings are the only source of the database folder.
     const env = { ...process.env }
     delete env.REGICIDE_EGDB
-    this.child = spawn(executable, [], { stdio: 'pipe', windowsHide: true, shell: false, env })
-    this.child.stdin.on('error', () => {})
-    this.child.stderr.on('data', (data) => {
-      this.diagnostics = (this.diagnostics + String(data)).slice(-2048)
-    })
     let announced: () => void = () => {}
     this.banner = new Promise<void>((resolve) => (announced = resolve))
-    createInterface({ input: this.child.stdout }).on('line', (line) => {
-      if (this.kind.banner.test(line)) {
-        this.name = line.replace(/\s*\(.*$/, '')
-        announced()
-      }
-      this.onLine(line)
-    })
-    this.child.on('error', (error) =>
-      this.fail(new Error(`${this.kind.name} could not start: ${error.message}`))
-    )
-    this.child.on('exit', () =>
-      this.fail(
-        new Error(
-          `${this.kind.name} stopped unexpectedly.${this.diagnostics.trim() ? ' ' + this.diagnostics.trim() : ''} Start analysis again to restart it.`
-        )
-      )
+    this.process = new EngineProcess(
+      executable,
+      [],
+      {
+        line: (line) => {
+          if (this.kind.banner.test(line)) {
+            this.name = line.split('(')[0].trim()
+            announced()
+          }
+          this.onLine(line)
+        },
+        error: (error) =>
+          this.fail(new Error(`${this.kind.name} could not start: ${error.message}`)),
+        exit: (said) =>
+          this.fail(
+            new Error(
+              `${this.kind.name} stopped unexpectedly.${said ? ' ' + said : ''} Start analysis again to restart it.`
+            )
+          )
+      },
+      { env, group: own }
     )
   }
   processId(): number | undefined {
-    return this.child.pid
+    return this.process.child.pid
   }
   isClosed(): boolean {
     return this.closed
@@ -317,7 +317,7 @@ export class RegicideEngine {
     return this.searches > 0
   }
   private send(command: string): void {
-    if (!this.closed) this.child.stdin.write(command + '\n')
+    if (!this.closed) this.process.send(command)
   }
   private fail(error: Error): void {
     if (this.closed) return
@@ -328,7 +328,7 @@ export class RegicideEngine {
       this.active = null
     }
     // Regicide reads no command while it searches: only ending the process stops a search.
-    this.child.kill('SIGKILL')
+    this.process.kill('SIGKILL')
   }
   /** The engine's name from its banner, proving the executable runs. */
   async inspect(
@@ -338,10 +338,10 @@ export class RegicideEngine {
     const failed = new Promise<never>((_, reject) => {
       const name = this.kind.name
       timer = setTimeout(() => reject(new Error(`${name} did not respond in time.`)), startMs)
-      this.child.once('error', (error) =>
+      this.process.child.once('error', (error) =>
         reject(new Error(`${name} could not start: ${error.message}`))
       )
-      this.child.once('exit', () => reject(new Error(`${name} stopped unexpectedly.`)))
+      this.process.child.once('exit', () => reject(new Error(`${name} stopped unexpectedly.`)))
     })
     try {
       await Promise.race([this.banner, failed])
@@ -494,7 +494,7 @@ export class RegicideEngine {
   }
   hardTerminate(): void {
     this.dispose()
-    this.child.kill('SIGKILL')
+    this.process.kill('SIGKILL')
   }
 }
 

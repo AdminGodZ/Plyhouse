@@ -12,6 +12,7 @@ import type {
   MatchPlayer,
   Preferences,
   RunningClock,
+  SearchResult,
   Side
 } from '../../../shared/types'
 import { DEFAULT_POSITION } from 'chess.js'
@@ -91,6 +92,12 @@ const MATCH_EVAL_DEPTH = 14
 /** How long the computer thinks about a move at the levels below full strength. */
 const LEVEL_MOVE_MS = 800
 const noop = (): void => undefined
+
+/** What is wrong with an answer that gives no move, or one against the rules. */
+const badMove = ({ engineName, bestMove }: SearchResult): string =>
+  !bestMove || bestMove === '(none)' || bestMove === '0000'
+    ? `${engineName} returned no move.`
+    : `${engineName} made an illegal move: ${bestMove.slice(0, 40)}.`
 
 function getApi(): PlyhouseAPI | undefined {
   if (typeof window === 'undefined') return undefined
@@ -515,9 +522,10 @@ export function usePlyhouse(): PlyhouseController {
           if (gameRef.current.currentId !== currentId || playRef.current.status !== 'running')
             return
           lastPlayLineRef.current = result.lines[0]
-          const move = result.bestMove
-          if (!move || move === '(none)' || move === '0000') return
-          playMove(move)
+          // Its time can also be up.
+          if (playMove(result.bestMove) || playRef.current.status !== 'running') return
+          setError(`${badMove(result)} The game was stopped.`)
+          resetPlay()
         },
         (e: unknown) => {
           if (playIdRef.current !== id) return
@@ -539,6 +547,7 @@ export function usePlyhouse(): PlyhouseController {
     currentId,
     playMove,
     cancelPlaySearch,
+    resetPlay,
     reportError,
     engineRevision
   ])
@@ -708,12 +717,6 @@ export function usePlyhouse(): PlyhouseController {
           if (gameRef.current.currentId !== currentId || matchRef.current.status !== 'running')
             return
           if (clock && !spend(result.elapsedMs ?? Date.now() - started)) return
-          const move = result.bestMove
-          if (!move || move === '(none)' || move === '0000') {
-            setError(`${result.engineName} returned no move; the match was stopped.`)
-            resetMatch()
-            return
-          }
           // Without an analysis engine the bar shows the score of the engine that just moved.
           if (result.lines[0] && !matchEvaluatingRef.current) setMatchEval(result.lines[0])
           timer = setTimeout(
@@ -721,7 +724,9 @@ export function usePlyhouse(): PlyhouseController {
               if (gameRef.current.currentId !== currentId) return
               if (matchRef.current.status !== 'running') return
               if (clock) setClock(matchRef.current.clocks[side] + clock.increment * 1000)
-              applyMove(move)
+              if (applyMove(result.bestMove)) return
+              setError(`${badMove(result)} The match was stopped.`)
+              resetMatch()
             },
             Math.max(0, MATCH_MOVE_MIN_MS - (Date.now() - started))
           )

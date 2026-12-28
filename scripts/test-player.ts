@@ -1,6 +1,6 @@
 /** Launch the built desktop app with a disposable library and use the player controls. */
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -517,6 +517,74 @@ async function addCheckersEngine(page: Page, app: ElectronApplication): Promise<
   await dialog.getByRole('button', { name: 'Done' }).click()
 }
 
+/**
+ * An engine of a library from elsewhere starts only when the user says so, and an engine that
+ * doesn't keep to the rules ends the game.
+ */
+async function askAboutEngine(folder: string): Promise<void> {
+  // Windows does not read the first line of a script.
+  if (process.platform === 'win32') return
+  const path = join(folder, 'strange')
+  await writeFile(
+    path,
+    `#!${process.execPath}
+    require('node:fs').writeFileSync(__dirname + '/started', '')
+    require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+      if (line === 'uci') console.log('id name Strange Engine\\nuciok')
+      if (line === 'isready') console.log('readyok')
+      if (line === 'quit') process.exit()
+      if (line.startsWith('go')) console.log('bestmove e2e5')
+    })`,
+    { mode: 0o755 }
+  )
+  await mkdir(join(folder, 'library'))
+  const engine = { id: 'strange', name: 'Strange', path, bundled: false, options: {} }
+  await writeFile(join(folder, 'library', 'state.json'), JSON.stringify({ engines: [engine] }))
+  await withApp(folder, async (page, app) => {
+    const button = (name: string | RegExp): Locator =>
+      page.getByRole('button', { name, exact: typeof name === 'string' })
+    const settings = page.getByRole('dialog', { name: 'Engine', exact: true })
+    const started = (): Promise<boolean> =>
+      readFile(join(folder, 'started')).then(
+        () => true,
+        () => false
+      )
+    await app.evaluate(({ dialog }, path) => {
+      const asked: string[] = []
+      Object.assign(globalThis, { asked })
+      dialog.showMessageBox = (async (_: unknown, options: { message: string }) => {
+        asked.push(options.message)
+        return { response: 1, checkboxChecked: false }
+      }) as typeof dialog.showMessageBox
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+    }, path)
+    const asked = (): Promise<string[]> =>
+      app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked)
+    await button('New board').click()
+    await button('Settings').click()
+    await button('Engine settings').click()
+    await settings.getByRole('radio', { name: /^Strange/ }).click()
+    await settings.getByText('strange may not start. To allow it, add the engine again.').waitFor()
+    assert.deepEqual(await asked(), ['Start strange?'])
+    assert.equal(await started(), false)
+    // Whoever chooses it in the system's own window has said yes.
+    await settings.getByRole('button', { name: /^Add your own engine/ }).click()
+    await settings.getByText('Strange Engine').waitFor()
+    assert.equal((await asked()).length, 1)
+    assert.equal(await started(), true)
+    await settings.getByRole('button', { name: 'Done' }).click()
+    await button('Play').click()
+    await button('Start game').click()
+    await page.locator('[data-square="e2"]').click()
+    await page.locator('[data-square="e4"]').click()
+    await page
+      .getByRole('alert')
+      .getByText('Strange Engine made an illegal move: e2e5. The game was stopped.')
+      .waitFor()
+    await button('New game').waitFor()
+  })
+}
+
 /** An engine match takes any time and number of games, and starts from the board you set up. */
 async function setUpMatch(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
@@ -996,6 +1064,7 @@ async function main(): Promise<void> {
   const library = await mkdtemp(join(tmpdir(), 'plyhouse-player-'))
   const pictures = await mkdtemp(join(tmpdir(), 'plyhouse-pictures-'))
   const sounds = await mkdtemp(join(tmpdir(), 'plyhouse-sounds-'))
+  const foreign = await mkdtemp(join(tmpdir(), 'plyhouse-foreign-'))
   try {
     await withApp(pictures, readScreenshots)
     await withApp(pictures, drawOnBoards)
@@ -1003,6 +1072,7 @@ async function main(): Promise<void> {
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
     await withApp(sounds, addCheckersEngine)
+    await askAboutEngine(foreign)
     await withApp(sounds, setUpMatch)
     await withApp(sounds, checkVersion)
     await withApp(sounds, keepWayOut)
@@ -1032,12 +1102,13 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engines that need a yes, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
     await rm(pictures, { recursive: true, force: true, maxRetries: 5 })
     await rm(sounds, { recursive: true, force: true, maxRetries: 5 })
+    await rm(foreign, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 void main().catch((error) => {

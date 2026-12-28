@@ -106,6 +106,21 @@ test('an engine hears about the king moves since the last capture or man move', 
   )
 })
 
+test('a long game fits into the command that engines have room for', () => {
+  // Two kings of each side wander between the same squares.
+  const initialFen = 'B:WK29,K30:BK1,K2'
+  const round = ['1-5', '30-26', '5-1', '26-30']
+  const moves = Array.from({ length: 78 }, (_, ply) => round[ply % 4])
+  const command = gameHistory({ fen: '', history: { initialFen, moves } })
+  assert.ok(command.length <= 255 && command.length > 240, String(command.length))
+  // What is left still leads from its position to the one on the board.
+  const [fen, ...left] = command.slice('set gamehist '.length).split(' ')
+  const play = (from: string, played: string[]): string =>
+    toFen(played.reduce((position, move) => applyMove(position, move), parseFen(from)))
+  assert.deepEqual(left, moves.slice(-left.length))
+  assert.equal(play(fen, left), play(initialFen, moves))
+})
+
 test('an engine for another system or processor is refused with a hint', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-engine-file-'))
   const file = async (name: string, bytes: Buffer): Promise<string> => {
