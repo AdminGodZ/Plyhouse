@@ -1,11 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  bookNumber,
-  checkersBookMoves,
-  openCheckersBook,
-  packNumbers
-} from '../src/main/checkers-book'
+import { CheckersBook, checkersBookMoves, packCheckersBook } from '../src/main/checkers-book'
 import { START_FEN, applyMove, legalMoves, parseFen, toFen } from '../src/shared/games/checkers'
 
 /** The positions of a game, from its moves. */
@@ -18,18 +13,28 @@ function positions(moves: string, from = START_FEN): string[] {
 const bookMoves = (moves: string, from?: string): Promise<number> =>
   checkersBookMoves(positions(moves, from))
 
-test('a packed book tells its positions, and the bad moves to them, from everything else', () => {
-  const texts = Array.from({ length: 500 }, (_, i) => `position ${i}`)
-  const { has, isBook } = openCheckersBook({
-    positions: packNumbers([
-      ...[0, 1, 127, 128, 300, 2 ** 31, 2 ** 32 - 1],
-      ...texts.map(bookNumber)
-    ]),
-    exceptions: packNumbers([bookNumber('bad position 3')])
-  })
-  for (const text of texts) assert.ok(has(text) && isBook('good', text))
-  assert.ok(!has('position 500') && !isBook('good', 'position 500'))
-  assert.ok(!isBook('bad', 'position 3') && isBook('bad', 'position 4'))
+test('a packed book keeps every move and the position it leads to', () => {
+  // The third position is reached twice, and the last ones have no moves.
+  const book = [
+    [
+      { move: 0, to: 1 },
+      { move: 14, to: 2 }
+    ],
+    [
+      { move: 3, to: 2 },
+      { move: 5, to: 3 }
+    ],
+    ...Array.from({ length: 600 }, (_, i) => [{ move: i % 15, to: i + 4 }]),
+    [{ move: 1, to: 2 }],
+    [],
+    []
+  ]
+  const opened = new CheckersBook(packCheckersBook(book))
+  assert.deepEqual(
+    book.map((_, position) => opened.moves(position)),
+    book
+  )
+  assert.deepEqual(opened.moves(book.length), [])
 })
 
 /** The three-move deck of the American Checker Federation, without the barred openings. */
