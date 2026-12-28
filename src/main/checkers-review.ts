@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { checkersBookMoves } from './checkers-book'
 import type { RegicideEngine } from './regicide'
 import { GAMES } from '../shared/games'
 import { checkersOutcome } from '../shared/games/checkers-document'
 import { legalMoves, parseFen, playMove, toFen } from '../shared/games/checkers'
 import { sideScore } from '../shared/analysis'
 import {
-  BALLOT_PLIES,
-  checkersBookMoves,
   checkersExpectedPoints,
   checkersResultLine,
   classifyCheckersMove,
@@ -66,31 +65,6 @@ export async function reviewCheckersMoves(
   const pool = new EnginePool(engines)
   const root = game.nodes[game.rootId]
   const played = nodes.map((node) => node.uci)
-  const search = async (
-    engine: RegicideEngine,
-    channel: 'review' | 'play',
-    fen: string,
-    moves: string[],
-    to: number
-  ): Promise<EngineLine | undefined> => {
-    check()
-    const result = await engine.search(
-      {
-        id: randomUUID(),
-        game: 'checkers',
-        engineId: profile.id,
-        channel,
-        fen,
-        depth: to,
-        multiPV: 1,
-        history: { initialFen: root.fen, moves }
-      },
-      profile,
-      () => {}
-    )
-    check()
-    return result.lines[0]
-  }
   const evaluate = async (
     order: number,
     fen: string,
@@ -100,21 +74,29 @@ export async function reviewCheckersMoves(
     // A side without a move has lost.
     if (!legalMoves(parseFen(fen)).length)
       return checkersResultLine(fen.startsWith('W') ? 0 : 1, depth)
-    const line = await pool.run(order, (engine) => search(engine, 'review', fen, moves, to))
-    if (!line) throw new Error('Engine returned no evaluation for this position.')
-    return line
+    const { lines } = await pool.run(order, (engine) => {
+      check()
+      return engine.search(
+        {
+          id: randomUUID(),
+          game: 'checkers',
+          engineId: profile.id,
+          channel: 'review',
+          fen,
+          depth: to,
+          multiPV: 1,
+          history: { initialFen: root.fen, moves }
+        },
+        profile,
+        () => {}
+      )
+    })
+    check()
+    if (!lines[0]) throw new Error('Engine returned no evaluation for this position.')
+    return lines[0]
   }
-  /** How many moves from the start on are in the opening book. */
-  const book = pool.run(0, async (engine) => {
-    const lookups: (EngineLine | undefined)[] = []
-    for (const [index, { fen }] of nodes.entries()) {
-      // Only players use the book. It answers with depth 0, and so does the endgame database.
-      const line = await search(engine, 'play', fen, played.slice(0, index + 1), 1)
-      lookups.push(line?.depth === 0 && !line.proof ? line : undefined)
-      if (checkersBookMoves(lookups) < index + 1 && index + 1 >= BALLOT_PLIES) break
-    }
-    return checkersBookMoves(lookups)
-  })
+  /** How many moves from the start on are Book. */
+  const book = checkersBookMoves([root, ...nodes].map(({ fen }) => fen))
   /**
    * The search after the best of the other moves, or after the first that is above the limit. None
    * if a glance is enough to rule them all out and the played move should not be `obvious`.

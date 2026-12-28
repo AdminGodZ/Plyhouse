@@ -9,7 +9,6 @@ import {
   CHECKERS_REVIEW_MODEL_VERSION,
   CHECKERS_SCORE_SCALE,
   checkersAverageAccuracy,
-  checkersBookMoves,
   checkersExpectedPoints,
   checkersResultLine,
   classifyCheckersMove,
@@ -403,18 +402,6 @@ test('Book: a known opening move costs nothing, whatever a short search thinks o
   )
 })
 
-test('the opening lasts as long as the book knows it and finds nothing wrong', () => {
-  const none = undefined
-  // The three drawn moves count together. The book knows the positions after them.
-  assert.equal(checkersBookMoves([none, none, line(8), line(8), line(-3), none, line(0)]), 5)
-  assert.equal(checkersBookMoves([none, none]), 0)
-  assert.equal(checkersBookMoves([none, none, none, line(0)]), 0)
-  assert.equal(checkersBookMoves([]), 0)
-  // A drawn opening that is all but lost, and a bad move that the book knows the answer to.
-  assert.equal(checkersBookMoves([none, none, line(80), line(80)]), 0)
-  assert.equal(checkersBookMoves([none, none, line(0), line(30), line(30)]), 3)
-})
-
 const realBinary = defaultRegicidePath()
 
 test(
@@ -467,7 +454,8 @@ test(
     const graded = (label: string): number[] =>
       alone.flatMap((move, index) => (move.classification === label ? [index + 1] : []))
     // 18x11 was the only legal move.
-    assert.deepEqual(graded('book'), [1, 2, 3, 4, 5, 7])
+    assert.equal(graded('forced')[0], 6)
+    assert.deepEqual(graded('book'), [1, 2, 3, 4, 5, 7, 8, 9, 10, 11])
     assert.ok(graded('brilliant').includes(24), JSON.stringify(graded('brilliant')))
     assert.ok(graded('great').length > 0)
   }
@@ -521,7 +509,7 @@ test(
       const summary = JSON.stringify(
         report.moves.map((move) => [move.classification, move.before.cp, move.after.cp])
       )
-      assert.ok(['best', 'excellent', 'good'].includes(labels[1]), summary)
+      assert.deepEqual(labels.slice(0, 2), ['book', 'book'], summary)
       assert.equal(labels[2], 'blunder', summary)
       assert.ok(report.moves[2].after.cp > 100, 'White is at least a man up after 12-16')
       assert.equal(labels[3], 'forced')
