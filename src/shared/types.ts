@@ -268,7 +268,9 @@ export interface UpdateNotice {
   action: 'restart' | 'download'
 }
 export type UpdateCheck =
-  { state: 'current' } | { state: 'downloading' | 'ready' | 'available'; version: string }
+  /** `unsigned`: the newest release does not come from Plyhouse's owner. */
+  | { state: 'current' | 'unsigned' }
+  | { state: 'downloading' | 'ready' | 'available'; version: string }
 /** What About Plyhouse says about this copy and this computer. */
 export interface AboutInfo {
   version: string

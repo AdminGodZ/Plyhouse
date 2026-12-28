@@ -26,7 +26,7 @@ import { confinePage } from './confine-page'
 import { isOwnLink, leadsTo } from './own-link'
 import { installMenu } from './menu'
 import { Updates, downloadUrl } from './updates'
-import { latestVersion, packageKind, updateInstaller } from './update-installer'
+import { latestRelease, packageKind, updateInstaller } from './update-installer'
 import {
   bundledEngines,
   isRegicide,
@@ -64,7 +64,7 @@ const updates = new Updates({
   installer: updateInstaller(packageKind(), (percent) =>
     mainWindow?.webContents.send('plyhouse:update-progress', percent)
   ),
-  latest: latestVersion,
+  latest: latestRelease,
   announce: (notice) => mainWindow?.webContents.send('plyhouse:update-notice', notice)
 })
 if (process.env.PLYHOUSE_USER_DATA) app.setPath('userData', process.env.PLYHOUSE_USER_DATA)
@@ -319,11 +319,12 @@ async function askToStart(path: string): Promise<boolean> {
 
 /** Restarts into the downloaded update, or opens the download in the browser. */
 async function getUpdate(): Promise<void> {
-  if (updates.notice?.action === 'restart') {
+  const { notice } = updates
+  if (notice?.action === 'restart') {
     // The window saves the open game first. The installer starts once the app really quits.
     restartToUpdate = true
     app.quit()
-  } else await shell.openExternal(downloadUrl(packageKind()))
+  } else if (notice) await shell.openExternal(downloadUrl(packageKind(), notice.version))
 }
 
 /** For the menu. About Plyhouse also looks for updates, so it answers "Check for updates" as well. */
