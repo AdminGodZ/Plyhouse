@@ -74,14 +74,17 @@ export function bundledEnginePath(fullPath: string, profile: EngineProfile): str
   return engine ? join(dirname(fullPath), engine.file) : fullPath
 }
 
+/** The names of two engines and their levels have to fit into the title of a study. */
+export const shortName = (name: string): string =>
+  name.length > 80 ? `${name.slice(0, 79)}…` : name
+
 export function engineDisplayName(profile: EngineProfile, identity: string): string {
   if (isRegicide(profile)) return REGICIDE_NAME
   if (profile.bundled)
     return bundledEngines.find((engine) => engine.id === profile.id)?.name ?? identity
   // Someone's own copy of a Stockfish that also comes with Plyhouse.
   if (bundledEngines.some((engine) => engine.name === identity)) return `Your ${identity}`
-  // The names of two engines and their levels have to fit into the title of a study.
-  return identity.length > 80 ? `${identity.slice(0, 79)}…` : identity
+  return shortName(identity)
 }
 
 export function nativeReviewBackend(

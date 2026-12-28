@@ -62,7 +62,9 @@ test('invalid saved preferences do not discard engines, engine options or the la
     const game = createGame()
     await mkdir(join(directory, 'games'), { recursive: true })
     await writeFile(join(directory, 'games', `${game.id}.json`), JSON.stringify(game))
-    const engine = { id: 'custom-engine', name: 'Custom', bundled: false, path: '/x', options: {} }
+    // The names of two engines have to fit into the title of a study.
+    const name = 'Custom'.repeat(40)
+    const engine = { id: 'custom-engine', name, bundled: false, path: '/x', options: {} }
     await writeFile(
       join(directory, 'state.json'),
       JSON.stringify({
@@ -77,6 +79,7 @@ test('invalid saved preferences do not discard engines, engine options or the la
     const storage = new Storage(directory)
     await storage.initialize()
     assert.equal(storage.engine('custom-engine').path, '/x')
+    assert.equal(storage.engine('custom-engine').name, name.slice(0, 79) + '…')
     assert.equal(storage.engine('stockfish').options.Hash, 96)
     assert.equal(storage.engine('stockfish-lite').options.Hash, 24)
     const data = await storage.bootstrap()

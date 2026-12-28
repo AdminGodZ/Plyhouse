@@ -7,11 +7,13 @@ import { join } from 'node:path'
 import { DEFAULT_POSITION } from 'chess.js'
 import { CheckerBoardEngine, parseStatus } from '../src/main/checkerboard'
 import { EngineApprovals } from '../src/main/engine-approvals'
+import { keepDepth } from '../src/main/engine-limits'
+import { killOwnEngines } from '../src/main/engine-process'
 import { EngineManager } from '../src/main/engines'
 import { paced } from '../src/main/paced'
 import { RegicideEngine } from '../src/main/regicide'
 import { Storage } from '../src/main/storage'
-import { UciEngine } from '../src/main/uci'
+import { UciEngine, parseInfo } from '../src/main/uci'
 import { addMove, createGame } from '../src/shared/game'
 import { START_FEN } from '../src/shared/games/checkers'
 import type { EngineLine, EngineProfile, SearchRequest } from '../src/shared/types'
@@ -276,6 +278,26 @@ test('no engine outlives Plyhouse, not even one that was only asked for its name
   })
 )
 
+test('an engine that has ended gets no more signals', { skip }, (t) =>
+  withFolder(async (directory) => {
+    const path = await program(join(directory, 'engine'), uci('', 'process.exit()'))
+    const engine = new UciEngine(own(path), 'unused')
+    await engine.inspect()
+    const rejected = assert.rejects(
+      engine.search(request, own(path), () => {}),
+      /stopped unexpectedly/
+    )
+    const signals: unknown[] = []
+    t.mock.method(process, 'kill', (pid: number, signal: string) => signals.push([pid, signal]))
+    await rejected
+    // Whatever it started ends with it. After that, its number can belong to another program.
+    assert.deepEqual(signals.splice(0), [[-engine.processId()!, 'SIGKILL']])
+    engine.hardTerminate()
+    killOwnEngines()
+    assert.deepEqual(signals, [])
+  })
+)
+
 // ---- What they say --------------------------------------------------------------------------------
 
 test('an answer or a list of options without an end ends the engine', { skip }, () =>
@@ -355,6 +377,39 @@ test('thousands of lines from an engine reach the window as a few', { skip }, ()
       assert.ok(depths.length < 100, `${depths.length} messages`)
     } finally {
       manager.dispose()
+    }
+  })
+)
+
+test('a search that goes deeper without end is not kept without end', () => {
+  const depths = new Map<number, string>()
+  for (let depth = 1; depth <= 100_000; depth++) keepDepth(depths, depth, `line ${depth}`)
+  // Saying more about a depth is not a new one.
+  keepDepth(depths, 100_000, 'last')
+  assert.equal(depths.size, 300)
+  assert.equal(depths.get(100_000), 'last')
+  assert.equal(depths.has(99_701), true)
+  const moves = 'e2e4 e7e5 '.repeat(5000)
+  const line = parseInfo(`info depth 1 score cp 1 pv ${moves}`, DEFAULT_POSITION)!
+  assert.equal(line.pv.length, 1000)
+})
+
+test('an engine may end its lines as it likes', { skip }, () =>
+  withFolder(async (directory) => {
+    for (const [index, end] of ['\\n', '\\r\\n', '\\r\\r\\n', ' \\n'].entries()) {
+      const path = await program(
+        join(directory, `engine${index}`),
+        uci(
+          `console.log = (text) => process.stdout.write((text + '\\n').replaceAll('\\n', '${end}'))`
+        )
+      )
+      const engine = new UciEngine(own(path), 'unused')
+      try {
+        assert.equal((await engine.search(request, own(path), () => {})).bestMove, 'e2e4', end)
+        assert.equal(engine.name, 'Own')
+      } finally {
+        engine.dispose()
+      }
     }
   })
 )

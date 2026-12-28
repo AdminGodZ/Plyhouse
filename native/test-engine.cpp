@@ -24,8 +24,9 @@ int hash = 64;
 
 int number(int x, int y) { return 4 * y + 4 - x / 2; }
 
-// While the library loads: an engine that hangs there.
+// While the library loads: an engine that looks at the input of the program, or hangs there.
 const bool loaded = [] {
+    if (std::getc(stdin) != EOF) std::abort();
     while (std::getenv("TEST_ENGINE_HANGS")) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     return true;
 }();

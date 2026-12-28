@@ -530,7 +530,11 @@ export function usePlyhouse(): PlyhouseController {
         (e: unknown) => {
           if (playIdRef.current !== id) return
           playIdRef.current = null
-          if (!isCancelled(e)) reportError(e)
+          if (isCancelled(e)) return
+          reportError(e)
+          // The game can go on once the engine works again.
+          playRef.current = { ...playRef.current, status: 'paused' }
+          setPlay(playRef.current)
         }
       )
     return () => {
@@ -677,7 +681,11 @@ export function usePlyhouse(): PlyhouseController {
     const ticking = clock
       ? setInterval(() => {
           if (thinkingSince !== undefined) spend(Date.now() - thinkingSince)
-          else if (Date.now() - started > ENGINE_START_MS) thinkingSince = Date.now()
+          else {
+            // It may still wait for the user's yes. Its answer tells how long it really thought.
+            const silent = Date.now() - started - ENGINE_START_MS
+            if (silent > 0) setClock(Math.max(0, before - silent))
+          }
         }, 100)
       : undefined
     const stopClock = (): void => {

@@ -13,6 +13,17 @@ export function maxHash(memoryBytes = totalmem()): number {
   return Math.min(4096, 2 ** Math.floor(Math.log2(Math.max(1, memoryBytes / 4 / MB))))
 }
 
+/** No line of a real engine is longer. */
+export const MAX_LINE_MOVES = 1000
+/** No real search gets deeper. Stockfish ends at 245. */
+const MAX_DEPTHS = 300
+
+/** Notes what an engine found at a depth. One that counts on for ever loses its oldest ones. */
+export function keepDepth<T>(depths: Map<number, T>, depth: number, found: T): void {
+  depths.set(depth, found)
+  if (depths.size > MAX_DEPTHS) depths.delete(depths.keys().next().value!)
+}
+
 /** The bundled Stockfish has 2 GB for everything, its network and its threads included. */
 const STOCKFISH_MAX_HASH = 1024
 

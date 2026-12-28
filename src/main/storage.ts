@@ -20,7 +20,13 @@ import {
   validatePreferences
 } from '../shared/validation'
 import { toLibraryEntry } from '../shared/game'
-import { REGICIDE_ID, REGICIDE_NAME, bundledEngines, isBundledEngineId } from './bundled-engines'
+import {
+  REGICIDE_ID,
+  REGICIDE_NAME,
+  bundledEngines,
+  isBundledEngineId,
+  shortName
+} from './bundled-engines'
 import { REGICIDE_DEFAULT_OPTIONS, REGICIDE_OPTIONS } from './regicide'
 
 const validateGame = (value: unknown): GameDocument =>
@@ -130,6 +136,7 @@ function storedEngine(value: unknown): EngineProfile[] {
   return [
     {
       ...(engine as unknown as EngineProfile),
+      name: shortName(value.name),
       // The engine names its options again when it starts.
       availableOptions: Array.isArray(availableOptions)
         ? availableOptions.filter(isAvailableOption)

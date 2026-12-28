@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
-import type { UpdateCheck } from '../src/shared/types'
+import type { PlyhouseAPI, UpdateCheck } from '../src/shared/types'
 
 const GAME = '1. e4 e5 2. Nf3 d6 3. d4 Bg4'
 
@@ -530,7 +530,8 @@ async function askAboutEngine(folder: string): Promise<void> {
     `#!${process.execPath}
     require('node:fs').writeFileSync(__dirname + '/started', '')
     require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
-      if (line === 'uci') console.log('id name Strange Engine\\nuciok')
+      if (line === 'uci')
+        console.log('id name Strange Engine\\noption name Hash type spin default 16 min 1 max 64\\nuciok')
       if (line === 'isready') console.log('readyok')
       if (line === 'quit') process.exit()
       if (line.startsWith('go')) console.log('bestmove e2e5')
@@ -538,7 +539,9 @@ async function askAboutEngine(folder: string): Promise<void> {
     { mode: 0o755 }
   )
   await mkdir(join(folder, 'library'))
-  const engine = { id: 'strange', name: 'Strange', path, bundled: false, options: {} }
+  // An older version of the engine had another option.
+  const options = { Contempt: 1, Hash: 16 }
+  const engine = { id: 'strange', name: 'Strange', path, bundled: false, options }
   await writeFile(join(folder, 'library', 'state.json'), JSON.stringify({ engines: [engine] }))
   await withApp(folder, async (page, app) => {
     const button = (name: string | RegExp): Locator =>
@@ -567,16 +570,28 @@ async function askAboutEngine(folder: string): Promise<void> {
     await settings.getByText('strange may not start. To allow it, add the engine again.').waitFor()
     assert.deepEqual(await asked(), ['Start strange?'])
     assert.equal(await started(), false)
+    await settings.getByRole('button', { name: 'Done' }).click()
+    // The game waits until the engine works.
+    await button('Play').click()
+    await button('Start game').click()
+    await page.locator('[data-square="e2"]').click()
+    await page.locator('[data-square="e4"]').click()
+    await page.getByRole('alert').getByText('strange may not start.').waitFor()
+    await page.getByText('Paused', { exact: true }).waitFor()
+    await button('Settings').click()
+    await button('Engine settings').click()
     // Whoever chooses it in the system's own window has said yes.
     await settings.getByRole('button', { name: /^Add your own engine/ }).click()
     await settings.getByText('Strange Engine').waitFor()
     assert.equal((await asked()).length, 1)
     assert.equal(await started(), true)
+    const saved = await page.evaluate((engine) => {
+      const { api } = window as unknown as { api: PlyhouseAPI }
+      return api.updateEngine({ ...engine, options: { ...engine.options, Hash: 32 } })
+    }, engine)
+    assert.deepEqual(saved.options, { Hash: 32 })
     await settings.getByRole('button', { name: 'Done' }).click()
-    await button('Play').click()
-    await button('Start game').click()
-    await page.locator('[data-square="e2"]').click()
-    await page.locator('[data-square="e4"]').click()
+    await button('Resume').click()
     await page
       .getByRole('alert')
       .getByText('Strange Engine made an illegal move: e2e5. The game was stopped.')

@@ -36,6 +36,7 @@
 #include <shellapi.h>
 #else
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -48,7 +49,6 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
-#include <iostream>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -80,6 +80,7 @@ constexpr auto POLL = std::chrono::milliseconds(50);
 // CheckerBoard promises 1024 characters for a text. Some engines write more.
 constexpr std::size_t TEXT = 8192;
 
+FILE* input = nullptr;
 FILE* output = nullptr;
 std::mutex outputMutex;
 
@@ -133,11 +134,18 @@ std::deque<std::string> commands;
 
 std::atomic<bool> reading = false;
 
+bool readLine(std::string& line) {
+    line.clear();
+    for (int letter; (letter = std::getc(input)) != EOF; line += char(letter))
+        if (letter == '\n') return true;
+    return !line.empty();
+}
+
 void readCommands() {
     reading = true;
     reading.notify_one();
     std::string line;
-    while (std::getline(std::cin, line)) {
+    while (readLine(line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line == "quit") leave(0);
         std::lock_guard lock(queueMutex);
@@ -361,25 +369,34 @@ std::filesystem::path engineFile([[maybe_unused]] int argc, [[maybe_unused]] cha
 #endif
 }
 
-// Standard output is for Plyhouse. What the engine prints goes to standard error.
-void takeOutput() {
+// Standard input and output are for Plyhouse. The engine finds an empty input, and what it prints goes
+// to standard error. On Windows, whoever only asks what the input is waits while somebody reads it,
+// and libraries do ask while they load.
+void takeStreams() {
 #ifdef _WIN32
-    const int own = _dup(1);
+    const int commandsIn = _dup(0), answersOut = _dup(1), nothing = _open("NUL", _O_RDONLY);
+    _dup2(nothing, 0);
+    _close(nothing);
     _dup2(2, 1);
+    SetStdHandle(STD_INPUT_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(0)));
     SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE));
-    _setmode(own, _O_BINARY);
-    output = _fdopen(own, "wb");
+    _setmode(answersOut, _O_BINARY);
+    input = _fdopen(commandsIn, "rb");
+    output = _fdopen(answersOut, "wb");
 #else
-    const int own = dup(STDOUT_FILENO);
+    const int commandsIn = dup(STDIN_FILENO), answersOut = dup(STDOUT_FILENO), nothing = open("/dev/null", O_RDONLY);
+    dup2(nothing, STDIN_FILENO);
+    close(nothing);
     dup2(STDERR_FILENO, STDOUT_FILENO);
-    output = fdopen(own, "w");
+    input = fdopen(commandsIn, "r");
+    output = fdopen(answersOut, "w");
 #endif
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    takeOutput();
+    takeStreams();
     // Before the engine loads: one that hangs there must still end with Plyhouse.
     std::thread(readCommands).detach();
     reading.wait(false);
