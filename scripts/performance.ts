@@ -87,18 +87,14 @@ async function prepare(folder: string): Promise<Checkout> {
   return { folder, library, samples: {} }
 }
 
-async function withApp(
-  checkout: Checkout,
-  run: (running: Running) => Promise<void>
-): Promise<void> {
-  const library = await mkdtemp(join(tmpdir(), 'plyhouse-performance-run-'))
-  await cp(checkout.library, library, { recursive: true })
+/** Once in a while, Electron's connection for tests dies before the window is there. */
+async function launch(checkout: Checkout, library: string, again = true): Promise<Running> {
   const env = { ...process.env, PLYHOUSE_USER_DATA: library } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
   const start = performance.now()
   const app = await _electron.launch({ args: ['.'], cwd: checkout.folder, env })
   try {
-    const page = await app.firstWindow()
+    const page = await app.firstWindow({ timeout: 15_000 })
     page.setDefaultTimeout(20_000)
     await page.getByRole('main', { name: 'Home' }).waitFor()
     add(checkout, 'start', performance.now() - start)
@@ -106,9 +102,32 @@ async function withApp(
     await page.evaluate('globalThis.__name = (value) => value')
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Performance.enable')
-    await run({ app, page, cdp })
+    return { app, page, cdp }
+  } catch (error) {
+    await close(app)
+    if (!again) throw error
+    console.warn(`Plyhouse did not open its window. Trying once more. ${error}`)
+    return launch(checkout, library, false)
+  }
+}
+
+async function close(app: ElectronApplication): Promise<void> {
+  const child = app.process()
+  const stuck = setTimeout(() => child.kill('SIGKILL'), 10_000)
+  await app.close()
+  clearTimeout(stuck)
+}
+
+async function withApp(
+  checkout: Checkout,
+  run: (running: Running) => Promise<void>
+): Promise<void> {
+  const library = await mkdtemp(join(tmpdir(), 'plyhouse-performance-run-'))
+  await cp(checkout.library, library, { recursive: true })
+  try {
+    const running = await launch(checkout, library)
+    await run(running).finally(() => close(running.app))
   } finally {
-    await app.close()
     await rm(library, { recursive: true, force: true })
   }
 }
