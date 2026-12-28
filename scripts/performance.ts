@@ -297,6 +297,32 @@ const SCENARIOS: ((checkout: Checkout) => Promise<void>)[] = [
       add(checkout, 'hiddenEngines', engines(running).length)
     })
   },
+  async function evaluationBar(checkout) {
+    await withApp(checkout, async ({ page }) => {
+      // React tells its developer tools about every redraw. Text, because the TypeScript runner's
+      // helper is missing in the new page.
+      await page.addInitScript(`
+        window.redraws = 0
+        window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+          supportsFiber: true,
+          inject: () => 1,
+          onCommitFiberRoot: () => window.redraws++
+        }`)
+      await page.reload()
+      await page.getByRole('main', { name: 'Home' }).waitFor()
+      await pasteText(page, '1. f3 e5 2. g4 Qh4#')
+      await page.getByRole('switch', { name: 'Live analysis' }).setChecked(false)
+      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
+      await wait(1000)
+      const redraws = async (): Promise<number> => Number(await page.evaluate('window.redraws'))
+      const before = await redraws()
+      await page.keyboard.press('ArrowRight')
+      await wait(1500)
+      const label = await page.locator('.ph-eval').getAttribute('aria-label')
+      if (!label?.endsWith('0-1')) throw new Error(`The bar shows no mate: ${label}`)
+      add(checkout, 'redraws', (await redraws()) - before)
+    })
+  },
   async function searchCheck(checkout) {
     const { validateSearch } = await source<typeof import('../src/shared/validation')>(
       checkout.folder,

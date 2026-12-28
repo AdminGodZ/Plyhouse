@@ -24,6 +24,12 @@ export const METRICS = {
   step: time('One step in a study with 1,600 moves', 1),
   letter: time('One letter in a note of that study', 1),
   analysis: time('One step with live analysis, work for the window', 5),
+  redraws: {
+    label: 'Redraws while the evaluation bar moves to a mate',
+    unit: '',
+    tolerance: 0.25,
+    floor: 5
+  },
   check: time('Check of a search at move 100', 0.3),
   setting: time('Change of an engine setting', 10),
   review: time('Review of 18 moves at depth 10', 150),
