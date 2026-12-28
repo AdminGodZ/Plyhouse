@@ -23,12 +23,7 @@ export function BoardOverlay({
         opacity={0.92}
       />
       {arrows.map(({ from, to, color, leaving }) => (
-        <BoardArrow
-          key={`${from}-${to}`}
-          points={path(from, to)}
-          color={color}
-          opacity={leaving ? 0.3 : 0.85}
-        />
+        <BoardArrow key={`${from}-${to}`} points={path(from, to)} color={color} leaving={leaving} />
       ))}
     </svg>
   )

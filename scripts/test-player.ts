@@ -135,12 +135,25 @@ async function drawOnBoards(page: Page): Promise<void> {
   const square = (name: string): Locator => page.locator(`[data-square="${name}"]`)
   const marks = page.locator('.ph-square-mark')
   const arrows = page.locator('.ph-board-overlay > g')
-  const draw = async (from: string, to = from): Promise<void> => {
-    await square(from).hover()
+  const shows = (...counts: [marks: number, arrows: number]): Promise<void> =>
+    waitUntil(async () => String([await marks.count(), await arrows.count()]) === String(counts))
+  const press = async (from: string, position?: { x: number; y: number }): Promise<void> => {
+    await square(from).hover({ position })
     await page.mouse.down({ button: 'right' })
+  }
+  const mark = async (name: string): Promise<void> => {
+    // A click may slip over the edge of its square.
+    const box = (await square(name).boundingBox())!
+    await press(name, { x: box.width / 2, y: 2 })
+    await page.mouse.move(box.x + box.width / 2, box.y - 4)
+    await page.mouse.up({ button: 'right' })
+  }
+  const draw = async (from: string, to: string): Promise<void> => {
+    const before = [await marks.count(), await arrows.count()]
+    await press(from)
     await square(to).hover()
-    // It shows before the button is up.
-    await (from === to ? marks : arrows).last().waitFor()
+    // Nothing shows before the button is up, also no mark on the first square.
+    assert.deepEqual([await marks.count(), await arrows.count()], before)
     await page.mouse.up({ button: 'right' })
   }
   for (const [game, from, to, empty] of [
@@ -151,22 +164,32 @@ async function drawOnBoards(page: Page): Promise<void> {
     await button('New board').first().click()
     // Its best move is an arrow, too.
     await page.getByRole('switch', { name: 'Live analysis' }).setChecked(false)
-    await arrows.waitFor({ state: 'detached' })
-    await draw(empty)
-    await draw(from)
+    await shows(0, 0)
+    await mark(empty)
+    await shows(1, 0)
+    await mark(from)
     await draw(from, to)
-    assert.deepEqual([await marks.count(), await arrows.count()], [2, 1])
-    await draw(from)
-    assert.deepEqual([await marks.count(), await arrows.count()], [1, 1])
+    await shows(2, 1)
+    // Drawn again, both fade. An arrow that comes back to its first square was never one.
+    await mark(from)
+    await page.locator(`[data-square="${from}"] .ph-square-mark[data-leaving]`).waitFor()
+    await draw(from, to)
+    await shows(1, 0)
+    await draw(from, to)
+    await press(from)
+    await square(to).hover()
+    await square(from).hover()
+    await page.mouse.up({ button: 'right' })
+    await shows(1, 1)
     // A move is no reason to wipe the board. The new position has drawings of its own.
     await square(from).click()
     await square(to).click()
-    await marks.waitFor({ state: 'detached' })
+    await shows(0, 0)
     await page.keyboard.press('ArrowLeft')
-    await marks.waitFor()
+    await shows(1, 1)
     await square(empty).click()
     await button('Clear drawings').waitFor({ state: 'detached' })
-    assert.deepEqual([await marks.count(), await arrows.count()], [0, 0])
+    await shows(0, 0)
     await button('Plyhouse home').click()
   }
 }

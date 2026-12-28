@@ -364,7 +364,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
             const mark = sq === selected ? undefined : drawing.marks.get(sq)
             let overlay: string | undefined
             if (sq === selected) overlay = 'var(--square-selected)'
-            else if (mark) overlay = undefined
+            else if (mark && !mark.leaving) overlay = undefined
             else if (sq === lmFrom || sq === lmTo) overlay = 'var(--square-last)'
             // A highlight lightens the square, so it takes the light squares' label colour.
             const coordColor =
@@ -386,7 +386,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
                 draggable={movable}
                 onClick={() => handleClick(sq)}
                 onDragStart={(e) => {
-                  if (!movable || drawing.active) {
+                  if (!movable || drawing.isDrawing()) {
                     e.preventDefault()
                     return
                   }
