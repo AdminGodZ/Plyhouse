@@ -25,6 +25,8 @@ Version 1.0 can't update itself, so please download this version once by hand. Y
 | Ubuntu 22.04, Debian 12 and newer | `plyhouse-linux-amd64.deb`       |
 | Other Linux systems               | `plyhouse-linux-x86_64.AppImage` |
 
+GitHub builds these files from this repository and notes that down. To check a download, use GitHub's command line tool: `gh attestation verify <file> --repo AdminGodZ/Plyhouse`.
+
 ## The first start
 
 The downloads aren't signed with a paid certificate, so your system asks once whether you trust them.

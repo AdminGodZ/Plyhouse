@@ -71,8 +71,9 @@ jobs:
         if: github.ref_type == 'tag'
         shell: bash
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      # Also in the pull request that prepares one (release-*): a tag that fails is a lost version.
       - name: Check that a release has a current Electron
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || startsWith(github.head_ref, 'release-')
         run: node scripts/check-electron.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

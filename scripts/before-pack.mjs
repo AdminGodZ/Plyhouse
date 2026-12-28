@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { defaultElectronGetCacheRoot } from 'app-builder-lib/out/util/electronGet.js'
+import {
+  defaultElectronGetCacheRoot,
+  resolveSeededChecksums
+} from 'app-builder-lib/out/util/electronGet.js'
 
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- plain JavaScript */
 const modules = join(import.meta.dirname, '..', 'node_modules')
@@ -27,7 +30,7 @@ export const BUNDLED = [
  * Electron's archive has to be the one that package-lock.json stands for. Otherwise electron-builder
  * would compare it with a list from the same place as the archive.
  */
-function pinElectron() {
+async function pinElectron() {
   const { version } = JSON.parse(read(modules, 'electron', 'package.json'))
   const checksums = JSON.parse(read(modules, 'electron', 'checksums.json'))
   const cache = defaultElectronGetCacheRoot()
@@ -38,7 +41,27 @@ function pinElectron() {
       .map(([file, sum]) => `${sum} *${file}\n`)
       .join('')
   )
+  // Another electron-builder could look elsewhere, and would then say nothing.
+  const [archive] = Object.keys(checksums)
+  if (!(await resolveSeededChecksums(cache, version, archive)))
+    throw new Error("electron-builder does not take Electron's checksums from package-lock.json.")
 }
+
+/** Some packages only name their license. This is the text of the MIT license after its author. */
+const MIT = `Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`
 
 /** The license texts of everything in the app that has no license file of its own there. */
 function collectLicenses() {
@@ -50,8 +73,12 @@ function collectLicenses() {
     const title = `${name} ${version}`
     if (texts.has(title)) return
     const file = readdirSync(folder).find((file) => /^licen[cs]e(\.\w+)?$/i.test(file))
-    const by = typeof author === 'object' ? author.name : author
-    texts.set(title, file ? read(folder, file).trim() : `${license}, ${by ?? 'no author named'}`)
+    const by = (typeof author === 'object' ? author.name : author) ?? 'its authors'
+    if (!file && license !== 'MIT') throw new Error(`${title} has no license text.`)
+    texts.set(
+      title,
+      file ? read(folder, file).trim() : `MIT License\n\nCopyright (c) ${by}\n\n${MIT}`
+    )
     for (const dependency of Object.keys(dependencies ?? {})) visit(dependency, folder)
   }
   for (const name of BUNDLED) visit(name, modules)
@@ -66,7 +93,7 @@ function collectLicenses() {
 }
 
 /** Called by electron-builder before it puts an app together. */
-export default function beforePack() {
-  pinElectron()
+export default async function beforePack() {
+  await pinElectron()
   collectLicenses()
 }
