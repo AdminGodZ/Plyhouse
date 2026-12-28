@@ -1,14 +1,13 @@
-## What's new in 1.6
+## What's new in 1.6.1
 
-Every player and every engine can have its own time now, nothing freezes anymore when you paste a screenshot, and updates are signed.
+Messages no longer push the page around, and errors say in plain words what went wrong and what to do.
 
-- **Your own times.** In a new game, **Custom** gives each player their own minutes and extra seconds, or no clock. A rematch swaps the clocks along with the colors.
-- **Engine matches.** Each engine has a card with its own level and its own time: per move, or a clock for the whole game with extra seconds. Type in any time and up to 1,000 games. **Set up board** lets a match start from any position. Both engines play at full strength unless you choose otherwise.
-- **Faster.** Pasting a screenshot used to freeze the window for about a third of a second. Now you don't notice it, and the position opens sooner. The first board after a start, large studies and engine settings react faster too. Unlimited analysis rests while the window is minimized.
-- **Signed updates.** From this version on, Plyhouse only offers a new version that its owner signed.
-- **Your own engines ask first.** An engine that has never run on this computer starts only after you say yes. After this update, Plyhouse asks once for each engine you have added.
-- **Safer with files from others.** Very large or damaged PGN and PDN files no longer freeze the app, and one damaged study no longer keeps the rest of the library from opening. If saving fails, for example on a full disk, Plyhouse asks before you lose anything.
-- **Newer Electron**, with the latest security fixes.
+- **A new version** shows as a small button beside the name on Home. It opens About Plyhouse, where you restart or download.
+- **Pasted screenshots** open without a bar on top. Whose turn it is, which side is at the bottom and **Correct the pieces** are beside the board, where the moves will be.
+- **Errors** are a small card above the page instead of a wide red bar. For example, a study that can't be saved says why and has a button to try again, and a pasted game with a mistake names the wrong move and where it is.
+- **Dialogs** keep their size when something goes wrong in them.
+
+Version 1.6 brought own times for every player and engine, faster screenshots and signed updates: [What's new in 1.6](https://github.com/AdminGodZ/Plyhouse/releases/tag/v1.6.0).
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 
