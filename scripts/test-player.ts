@@ -51,6 +51,13 @@ async function pasteText(page: Page, text: string): Promise<void> {
   }, text)
 }
 
+async function waitUntil(done: () => boolean | Promise<boolean>): Promise<void> {
+  for (const end = Date.now() + 10_000; Date.now() < end;)
+    if (await done()) return
+    else await new Promise((resolve) => setTimeout(resolve, 20))
+  throw new Error(`This never came true: ${done}`)
+}
+
 /** The picture is a stream, where the board fills a part of the screen. */
 async function readScreenshots(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
@@ -720,6 +727,73 @@ async function checkVersion(page: Page, app: ElectronApplication): Promise<void>
   await fadesOut(about, () => page.keyboard.press('Escape'))
 }
 
+/** Games that cannot be saved stay out, and a full disk keeps nobody in a study. */
+async function keepWayOut(page: Page, app: ElectronApplication): Promise<void> {
+  const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
+  const alert = page.getByRole('alert')
+  const home = page.getByRole('main', { name: 'Home' })
+  await pasteText(page, `[Event "${'x'.repeat(2001)}"]\n\n1. e4`)
+  await alert.getByText('A tag of a game has at most 2,000 characters.').waitFor()
+  await pasteText(page, 'x'.repeat(20_000))
+  await alert.getByText('Could not import: Invalid PGN move: xxx').waitFor()
+  assert.ok((await alert.boundingBox())!.height < 100)
+  await home.waitFor()
+
+  // No pawn passed a3, which the rules once took for a crash of the whole window.
+  await pasteText(page, '4k3/8/8/8/1p6/n7/8/4K3 b - a3 0 1')
+  const note = page.getByRole('textbox', { name: 'Note on this move' })
+  await note.waitFor()
+
+  await button('File').click()
+  await button('Import PGN or FEN').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('.ph-drop').evaluate((target) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File(['x'.repeat(3_000_000)], 'game.pgn'))
+    target.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+  })
+  await dialog.getByText('Choose a game or position file smaller than 2 MB.').waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+
+  const folder = await mkdtemp(join(tmpdir(), 'plyhouse-export-'))
+  try {
+    const file = join(folder, 'game.pgn')
+    await app.evaluate(({ ipcMain, dialog }, filePath) => {
+      ipcMain.removeHandler('plyhouse:save-game')
+      ipcMain.handle('plyhouse:save-game', () => Promise.reject(new Error('The disk is full.')))
+      dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath })
+    }, file)
+    await note.fill('Only here')
+    await alert.getByText('Could not save study: The disk is full.').waitFor()
+    await button('File').click()
+    await button('Export PGN').click()
+    await waitUntil(async () =>
+      (await readFile(file, 'utf8').catch(() => '')).includes('Only here')
+    )
+    const questions: string[] = []
+    const leave = async (accept: boolean): Promise<void> => {
+      page.once('dialog', (question) => {
+        questions.push(question.message())
+        void (accept ? question.accept() : question.dismiss())
+      })
+      await button('File').click()
+      await button('New study').click()
+      await waitUntil(() => questions.length === (accept ? 2 : 1))
+    }
+    await leave(false)
+    assert.equal(await note.inputValue(), 'Only here')
+    await leave(true)
+    await page.waitForFunction(
+      () => document.querySelector<HTMLTextAreaElement>('.ph-note')?.value === ''
+    )
+    assert.match(questions[1], /The disk is full\.\s+Leave anyway and lose the unsaved changes\?$/)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+  page.once('dialog', (question) => void question.accept())
+}
+
 async function play(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
     page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -921,6 +995,7 @@ async function main(): Promise<void> {
     await withApp(sounds, addCheckersEngine)
     await withApp(sounds, setUpMatch)
     await withApp(sounds, checkVersion)
+    await withApp(sounds, keepWayOut)
     await withApp(sounds, markMoves)
     await withApp(sounds, keepMates)
     await withApp(sounds, gradeCheckers)
@@ -947,7 +1022,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engine matches, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

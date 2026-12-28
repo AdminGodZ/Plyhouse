@@ -350,7 +350,7 @@ export default function App(): React.JSX.Element {
               role="alert"
               style={{ position: 'absolute', bottom: 12, left: 12, right: 12 }}
             >
-              <span className="text-sm">{c.error}</span>
+              <span className="max-h-40 overflow-y-auto text-sm">{c.error}</span>
               <Button size="icon" variant="ghost" aria-label="Dismiss" onClick={c.clearError}>
                 <X className="size-4" />
               </Button>

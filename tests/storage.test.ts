@@ -1,11 +1,26 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  truncate,
+  utimes,
+  writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Storage } from '../src/main/storage'
 import { createGame, importPgn } from '../src/shared/game'
 import { GAMES } from '../src/shared/games'
+import { execFileSync } from 'node:child_process'
 import { defaultPreferences } from '../src/shared/validation'
 
 test('startup validates every branch and keeps valid neighbors of damaged files', async () => {
@@ -129,4 +144,188 @@ test('startup reads only the games that changed since the last start', async () 
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+const isWindows = process.platform === 'win32'
+
+/** Runs `check` with a library that holds `studies`. */
+async function withLibrary(
+  studies: ReturnType<typeof createGame>[],
+  check: (directory: string, open: () => Promise<Storage>) => Promise<void>
+): Promise<void> {
+  const directory = await mkdtemp(join(tmpdir(), 'plyhouse-library-'))
+  try {
+    await mkdir(join(directory, 'games'), { recursive: true })
+    for (const game of studies)
+      await writeFile(join(directory, 'games', `${game.id}.json`), JSON.stringify(game))
+    await check(directory, async () => {
+      const storage = new Storage(directory)
+      await storage.initialize()
+      return storage
+    })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+test('nothing in the folder of the studies hides the other studies', async () => {
+  const good = createGame(undefined, 'Good')
+  const undated = { ...createGame(undefined, 'Without a date'), updatedAt: 5 as unknown as string }
+  await withLibrary([good, undated], async (directory, open) => {
+    const games = join(directory, 'games')
+    await mkdir(join(games, 'folder.json'))
+    await writeFile(join(games, 'huge.json'), '')
+    await truncate(join(games, 'huge.json'), 31_000_000)
+    if (!isWindows) {
+      await symlink(join(directory, 'nowhere'), join(games, 'link.json'))
+      execFileSync('mkfifo', [join(games, 'pipe.json')])
+    }
+    for (let start = 0; start < 2; start++) {
+      const { games } = await (await open()).bootstrap()
+      assert.deepEqual(
+        games.map(({ title }) => title),
+        ['Good', 'Without a date']
+      )
+    }
+  })
+})
+
+test('wrong entries of the index are read again from the study', async () => {
+  const game = createGame(undefined, 'From the study')
+  await withLibrary([game], async (directory, open) => {
+    await open()
+    const index = JSON.parse(await readFile(join(directory, 'index.json'), 'utf8'))
+    const known = index.games[`${game.id}.json`]
+    assert.equal(known.entry.title, 'From the study')
+    for (const wrong of [
+      null,
+      { ...known, entry: null },
+      { ...known, entry: { ...known.entry, title: 'Wrong', updatedAt: 5 } },
+      { ...known, entry: { ...known.entry, title: 'Wrong', id: 'another' } }
+    ]) {
+      index.games[`${game.id}.json`] = wrong
+      await writeFile(join(directory, 'index.json'), JSON.stringify(index))
+      const { games } = await (await open()).bootstrap()
+      assert.deepEqual(
+        games.map(({ id, title }) => [id, title]),
+        [[game.id, 'From the study']]
+      )
+    }
+  })
+})
+
+test('a copied study file becomes a study of its own', async () => {
+  const game = createGame(undefined, 'Opening notes')
+  await withLibrary([game], async (directory, open) => {
+    const games = join(directory, 'games')
+    await copyFile(join(games, `${game.id}.json`), join(games, `${game.id} copy.json`))
+    const listed = (await (await open()).bootstrap()).games
+    assert.deepEqual(
+      listed.map(({ title }) => title),
+      ['Opening notes', 'Opening notes']
+    )
+    const copy = listed.find(({ id }) => id !== game.id)!
+    const storage = await open()
+    assert.equal((await storage.loadGame(copy.id)).id, copy.id)
+    await storage.deleteGame(copy.id)
+    assert.equal((await storage.loadGame(game.id)).title, 'Opening notes')
+    assert.deepEqual(await readdir(games), [`${game.id}.json`])
+    assert.equal((await (await open()).bootstrap()).games.length, 1)
+  })
+})
+
+test('deleting a study also removes its title and players from the index', async () => {
+  const [kept, deleted] = ['Kept', 'Deleted'].map((title) => createGame(undefined, title))
+  await withLibrary([kept, deleted], async (directory, open) => {
+    const storage = await open()
+    const index = (): Promise<string> => readFile(join(directory, 'index.json'), 'utf8')
+    assert.match(await index(), /Deleted/)
+    await storage.deleteGame(deleted.id)
+    // Saving waits for everything before it.
+    await storage.savePreferences(defaultPreferences)
+    assert.doesNotMatch(await index(), /Deleted/)
+    assert.match(await index(), /Kept/)
+  })
+})
+
+test(
+  'a link under the name of a temporary file is not followed',
+  { skip: isWindows && 'Links need extra rights on Windows.' },
+  async () => {
+    const game = createGame()
+    await withLibrary([game], async (directory, open) => {
+      const victim = join(directory, 'victim.txt')
+      await writeFile(victim, 'untouched')
+      const files = ['index', 'state', 'checkpoint', join('games', game.id)]
+      for (const file of files) await symlink(victim, join(directory, `${file}.json.tmp`))
+      const storage = await open()
+      await storage.saveGame({ ...game, title: 'Saved' })
+      storage.checkpoint({ ...game, title: 'Unsaved' })
+      assert.equal(await readFile(victim, 'utf8'), 'untouched')
+      for (const file of files)
+        assert.ok((await lstat(join(directory, `${file}.json`))).isFile(), `${file} is a link`)
+      assert.equal((await (await open()).bootstrap()).current?.title, 'Unsaved')
+    })
+  }
+)
+
+test(
+  'a last change that cannot be restored waits for the next start',
+  { skip: (isWindows || process.getuid?.() === 0) && 'Folders cannot be made read-only here.' },
+  async () => {
+    const game = createGame(undefined, 'Saved')
+    await withLibrary([game], async (directory, open) => {
+      const games = join(directory, 'games')
+      const checkpoint = { ...game, title: 'Changed', updatedAt: '2030-01-01T00:00:00.000Z' }
+      ;(await open()).checkpoint(checkpoint)
+      await chmod(games, 0o500)
+      const titles = async (): Promise<string[]> =>
+        (await (await open()).bootstrap()).games.map(({ title }) => title)
+      assert.deepEqual(await titles(), ['Saved'])
+      await chmod(games, 0o700)
+      assert.deepEqual(await titles(), ['Changed'])
+
+      // One that is older than the study was left over, and must not undo later changes.
+      const storage = await open()
+      storage.checkpoint(checkpoint)
+      await storage.saveGame({ ...game, title: 'Later', updatedAt: '2031-01-01T00:00:00.000Z' })
+      assert.deepEqual(await titles(), ['Later'])
+      assert.deepEqual((await readdir(directory)).sort(), ['games', 'index.json', 'state.json'])
+    })
+  }
+)
+
+test('one unusable engine does not discard the others, and damaged settings are kept', async () => {
+  await withLibrary([createGame()], async (directory, open) => {
+    const file = join(directory, 'state.json')
+    const mine = {
+      id: 'mine',
+      name: 'Mine',
+      path: '/x',
+      bundled: false,
+      options: { Hash: 64, Wrong: {} },
+      availableOptions: [{ name: 'Hash', type: 'spin', default: '16', min: 1, max: 64 }, null],
+      games: ['chess', 'go']
+    }
+    const preferences = { ...defaultPreferences, theme: 'light' }
+    const engines = [null, 'x', { ...mine, id: {} }, { ...mine, name: 5 }, mine]
+    await writeFile(file, JSON.stringify({ lastId: null, preferences, engines }))
+    const data = await (await open()).bootstrap()
+    assert.equal(data.preferences.theme, 'light')
+    assert.deepEqual(
+      data.engines.filter(({ bundled }) => !bundled),
+      [
+        {
+          ...mine,
+          options: { Hash: 64 },
+          availableOptions: [mine.availableOptions[0]],
+          games: undefined,
+          scoreSide: undefined
+        }
+      ]
+    )
+    await writeFile(file, '{"engines":[')
+    assert.equal((await (await open()).bootstrap()).preferences.theme, defaultPreferences.theme)
+    assert.equal(await readFile(`${file}.damaged`, 'utf8'), '{"engines":[')
+  })
 })

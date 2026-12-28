@@ -4,6 +4,7 @@
  */
 import type { GameDocument, GameNode } from '../types'
 import { mainline } from '../game'
+import { quoted } from '../game-file'
 import {
   START_FEN,
   applyMove,
@@ -55,7 +56,7 @@ export function playCheckersMove(game: GameDocument, move: string): GameDocument
   const parent = game.nodes[game.currentId]
   const position = parseFen(parent.fen)
   const legal = findMove(position, move)
-  if (!legal) throw new Error(`Illegal or ambiguous move: ${move}`)
+  if (!legal) throw new Error(`Illegal or ambiguous move: ${quoted(move)}`)
   const existing = parent.children.find((child) => game.nodes[child].uci === legal.text)
   if (existing) return { ...game, currentId: existing }
   const nodeId = newId()

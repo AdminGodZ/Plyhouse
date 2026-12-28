@@ -6,12 +6,15 @@ import { Textarea } from '@/components/ui/textarea'
 import type { PlyhouseController } from '@/lib/controller-types'
 import { pictureIn } from '@/lib/screenshot-reader'
 import { movesText, resultText } from '@/lib/study-text'
-import { GAMES, detectKind, gameKind, rulesFor, type GameKind } from '../../../../shared/games'
+import { GAMES, gameKind, type GameKind } from '../../../../shared/games'
 import { mainline } from '../../../../shared/game'
+import { MAX_GAME_TEXT } from '../../../../shared/game-file'
+import { importGame } from '../../../../shared/import-game'
 import type { GameDocument } from '../../../../shared/types'
 import { messageOf } from '@/lib/requests'
 import { BoardThumbnail } from './BoardThumbnail'
 
+const TOO_LONG = 'Choose a game or position file smaller than 2 MB.'
 const PASTE_KEYS = window.api?.platform === 'darwin' ? ['⌘', 'V'] : ['Ctrl', 'V']
 
 /** The game that was found, before it opens. */
@@ -71,10 +74,11 @@ export function ImportGame({
 
   /** Shows the game in `value`, or the text itself with what is wrong in it. */
   const read = (value: string): void => {
+    if (value.length > MAX_GAME_TEXT) return setError(TOO_LONG)
     if (!value.trim()) return
     setText(value)
     try {
-      setFound(rulesFor(detectKind(value)).importText(value))
+      setFound(importGame(value))
       setError('')
       setTyping(false)
     } catch (problem) {
@@ -185,7 +189,9 @@ export function ImportGame({
             onDrop={(event) => {
               setOver(false)
               const file = event.dataTransfer.files[0]
-              if (file && !pictureIn(event.dataTransfer)) void readFile(file.text())
+              if (!file || pictureIn(event.dataTransfer)) return
+              if (file.size > MAX_GAME_TEXT) setError(TOO_LONG)
+              else void readFile(file.text())
             }}
           >
             <span className="flex gap-1.5" aria-hidden="true">

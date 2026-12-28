@@ -230,8 +230,8 @@ export function detectKind(text: string): GameKind {
   if (fen) return /^[BW]:/i.test(fen[1].trim()) ? 'checkers' : 'chess'
   // Judge the moves alone: square-number moves ("11-15", "22x15") without chess notation.
   const moves = trimmed
-    .replace(/\[[^\]]*\]/g, ' ')
-    .replace(/\{[^}]*\}|;[^\n]*/g, ' ')
+    .replace(/\[[^\]]*(?:\]|$)/g, ' ')
+    .replace(/\{[^}]*(?:\}|$)|;[^\n]*/g, ' ')
     .replace(/\b(?:1-0|0-1|1\/2-1\/2|2-0|0-2|1-1)\b/g, ' ')
   const chessNotation = /[a-h][1-8]|[NBRQK][a-h1-8x]|O-O/.test(moves)
   return !chessNotation && /\b\d{1,2}[-x]\d{1,2}\b/.test(moves) ? 'checkers' : 'chess'

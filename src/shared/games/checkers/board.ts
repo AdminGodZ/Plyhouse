@@ -9,6 +9,8 @@
  * first, then White's pieces and then Black's, each in square order, kings prefixed with `K`.
  */
 
+import { quoted } from '../../game-file'
+
 export type CheckersColor = 'black' | 'white'
 
 export interface CheckersPiece {
@@ -98,7 +100,7 @@ export function parseFen(fen: string): CheckersPosition {
   const fields = fen.trim().replace(/\.$/, '').split(':')
   const turnField = fields[0].trim().toUpperCase()
   if (turnField !== 'B' && turnField !== 'W')
-    throw new Error(`Invalid FEN "${fen}": it must start with the side to move, B or W.`)
+    throw new Error(`Invalid FEN "${quoted(fen)}": it must start with the side to move, B or W.`)
   const squares: (CheckersPiece | null)[] = Array(32).fill(null)
   const counts = { black: 0, white: 0 }
   for (const raw of fields.slice(1)) {
@@ -106,24 +108,26 @@ export function parseFen(fen: string): CheckersPosition {
     if (!field) continue
     const letter = field[0].toUpperCase()
     if (letter !== 'B' && letter !== 'W')
-      throw new Error(`Invalid FEN "${fen}": a piece list must start with B or W.`)
+      throw new Error(`Invalid FEN "${quoted(fen)}": a piece list must start with B or W.`)
     const color: CheckersColor = letter === 'B' ? 'black' : 'white'
     for (const rawToken of field.slice(1).split(',')) {
       const token = rawToken.trim()
       if (!token) continue
       const match = /^([Kk]?)(\d{1,2})(?:-(\d{1,2}))?$/.exec(token)
-      if (!match) throw new Error(`Invalid FEN "${fen}": cannot read "${token}".`)
+      if (!match) throw new Error(`Invalid FEN "${quoted(fen)}": cannot read "${quoted(token)}".`)
       const king = match[1] !== ''
       const first = Number(match[2])
       const last = match[3] === undefined ? first : Number(match[3])
       if (first < 1 || last > 32 || first > last)
-        throw new Error(`Invalid FEN "${fen}": squares run from 1 to 32 ("${token}").`)
+        throw new Error(
+          `Invalid FEN "${quoted(fen)}": squares run from 1 to 32 ("${quoted(token)}").`
+        )
       for (let square = first; square <= last; square++) {
         if (squares[square - 1])
-          throw new Error(`Invalid FEN "${fen}": square ${square} is listed twice.`)
+          throw new Error(`Invalid FEN "${quoted(fen)}": square ${square} is listed twice.`)
         if (!king && isCrowningSquare(color, square))
           throw new Error(
-            `Invalid FEN "${fen}": a ${color} man on square ${square} would have been crowned.`
+            `Invalid FEN "${quoted(fen)}": a ${color} man on square ${square} would have been crowned.`
           )
         squares[square - 1] = piece(color, king)
         counts[color]++
@@ -132,7 +136,9 @@ export function parseFen(fen: string): CheckersPosition {
   }
   for (const color of ['black', 'white'] as const)
     if (counts[color] > 12)
-      throw new Error(`Invalid FEN "${fen}": ${color} has ${counts[color]} pieces (at most 12).`)
+      throw new Error(
+        `Invalid FEN "${quoted(fen)}": ${color} has ${counts[color]} pieces (at most 12).`
+      )
   return { turn: turnField === 'B' ? 'black' : 'white', squares }
 }
 

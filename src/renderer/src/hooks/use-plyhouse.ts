@@ -25,13 +25,13 @@ import type {
 } from '@/lib/controller-types'
 import { DEFAULT_MATCH_SETUP, matchLabel, matchPlayer, playerLabel } from '@/lib/match'
 import { useLiveAnalysis } from './use-live-analysis'
-import { prepareToClose } from '@/lib/close-request'
+import { saveOrDiscard } from '@/lib/close-request'
 import { isCancelled, messageOf, uid } from '@/lib/requests'
+import { importGame } from '../../../shared/import-game'
 import { defaultPreferences, playMoveTime, playSearchDepth } from '../../../shared/validation'
 import {
   GAME_KINDS,
   chosenEngine,
-  detectKind,
   enginePlays,
   engineIdFor,
   gameKind,
@@ -167,6 +167,14 @@ export function usePlyhouse(): PlyhouseController {
 
   const reportError = useCallback((e: unknown) => setError(messageOf(e)), [])
 
+  const confirmDiscard = useCallback(
+    (action: 'Close' | 'Leave', e: unknown) =>
+      window.confirm(
+        `Plyhouse could not save "${gameRef.current.title}": ${messageOf(e)}\n\n${action} anyway and lose the unsaved changes?`
+      ),
+    []
+  )
+
   const persist = useCallback((): Promise<void> => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     saveTimerRef.current = null
@@ -201,13 +209,9 @@ export function usePlyhouse(): PlyhouseController {
   useEffect(
     () =>
       api?.onCloseRequested?.(() =>
-        prepareToClose(persist, (e) =>
-          window.confirm(
-            `Plyhouse could not save "${gameRef.current.title}": ${messageOf(e)}\n\nClose anyway and lose the unsaved changes?`
-          )
-        )
+        saveOrDiscard(persist, (e) => confirmDiscard('Close', e)).then(noop)
       ),
-    [api, persist]
+    [api, persist, confirmDiscard]
   )
   useEffect(() => {
     if (!api?.checkpointGame) return
@@ -795,11 +799,22 @@ export function usePlyhouse(): PlyhouseController {
       setTransitioning(true)
       resetPlay()
       resetMatch()
+      let discarded = false
       try {
-        await persist()
-        if (token === loadTokenRef.current) await action(token)
+        discarded = await saveOrDiscard(persist, (e) => confirmDiscard('Leave', e))
+        if (token !== loadTokenRef.current) return
+        if (discarded) {
+          dirtyRef.current = false
+          saveFailureRef.current = null
+          setError(null)
+          setSaveStatus('saved')
+        }
+        await action(token)
       } catch (e) {
-        if (token === loadTokenRef.current) reportError(e)
+        if (token !== loadTokenRef.current) return
+        // Still there, because the other study didn't open.
+        if (discarded) dirtyRef.current = true
+        reportError(e)
       } finally {
         if (token === loadTokenRef.current) {
           transitioningRef.current = false
@@ -807,7 +822,7 @@ export function usePlyhouse(): PlyhouseController {
         }
       }
     },
-    [persist, resetPlay, resetMatch, reportError]
+    [persist, resetPlay, resetMatch, reportError, confirmDiscard]
   )
 
   const newStudy = useCallback(
@@ -914,7 +929,7 @@ export function usePlyhouse(): PlyhouseController {
       // Parse once, before leaving the current game. Keep the dialog open on failure.
       let imported: GameDocument
       try {
-        imported = rulesFor(detectKind(text)).importText(text)
+        imported = importGame(text)
       } catch (e) {
         onError(`Could not import: ${messageOf(e)}`)
         return false
@@ -935,11 +950,8 @@ export function usePlyhouse(): PlyhouseController {
   }, [api])
 
   const exportFile = useCallback(async () => {
-    try {
-      await persist()
-    } catch {
-      return
-    }
+    // A file is a way out for a study that can't be saved. The message about that stays.
+    await persist().catch(noop)
     const g = gameRef.current
     const rules = rulesFor(g)
     try {
