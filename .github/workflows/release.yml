@@ -197,7 +197,7 @@ jobs:
         with:
           name: package-${{ matrix.os }}${{ matrix.arch && format('-{0}', matrix.arch) }}
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 1
           # The installers are compressed already.
           compression-level: 0
           path: |
@@ -331,3 +331,24 @@ jobs:
           test "$(ls dist | wc -l)" = 8
           gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Plyhouse ${GITHUB_REF_NAME#v}" \
             --notes-file .github/release-notes.md
+
+  # The packages are large, and all of the owner's projects share GitHub's storage. Nobody needs them
+  # after the tests: a release has its own copy. After a failure they stay for a day, for another try.
+  clean-up:
+    name: Remove the packages
+    needs: [test, test-apple-silicon, release]
+    # A pull request from a fork may not delete anything.
+    if: >-
+      ${{ !cancelled() && needs.test.result == 'success' && needs.release.result != 'failure' &&
+      (needs.test-apple-silicon.result == 'success' || needs.release.result == 'success') &&
+      !github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name | startswith("package-")) | .id' |
+            xargs -I{} gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/{}"
