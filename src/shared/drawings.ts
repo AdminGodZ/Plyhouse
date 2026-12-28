@@ -53,23 +53,28 @@ export function toggleDrawing(drawings: Arrow[], drawing: Arrow): Arrow[] {
   return isDrawn(drawings, drawing) ? others : [...others, drawing]
 }
 
-/** A drawing as the board shows it. One that is about to go is `leaving`. */
+/** A drawing as the board shows it. One that has just gone is `leaving`, while it fades. */
 export interface ShownDrawing extends Arrow {
   color: string
   leaving: boolean
 }
 
-/** What the board shows while `current` is being drawn. Files can hold a drawing twice, boards don't. */
-export function shownDrawings(drawings: Arrow[], current: Arrow | null): ShownDrawing[] {
-  const goes = current && isDrawn(drawings, current) ? current : null
-  const all = current && !goes ? toggleDrawing(drawings, current) : drawings
-  const places = new Map(all.map((drawing) => [`${drawing.from}-${drawing.to}`, drawing]))
-  return [...places.values()].map((drawing) => ({
-    ...drawing,
-    color: drawingColor(drawing),
-    leaving: !!goes && samePlace(drawing, goes)
-  }))
+/** What the board shows. Files can hold a drawing twice, boards don't. */
+export function shownDrawings(drawings: Arrow[], gone: Arrow[] = []): ShownDrawing[] {
+  const show = (drawing: Arrow, leaving: boolean): [string, ShownDrawing] => [
+    `${drawing.from}-${drawing.to}`,
+    { ...drawing, color: drawingColor(drawing), leaving }
+  ]
+  const places = new Map([
+    ...gone.map((drawing) => show(drawing, true)),
+    ...drawings.map((drawing) => show(drawing, false))
+  ])
+  return [...places.values()]
 }
+
+/** The drawings that are no longer on the board. One in another color is still there. */
+export const goneDrawings = (before: Arrow[], now: Arrow[]): Arrow[] =>
+  before.filter((old) => !now.some((drawing) => samePlace(old, drawing)))
 
 /** How a game's files write its squares: `e4`, or `09` for square 9 of checkers. */
 export interface SquareNames {

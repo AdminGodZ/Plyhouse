@@ -17,13 +17,16 @@ export function BoardArrow({
   points,
   color,
   opacity = 0.85,
-  outline
+  outline,
+  leaving
 }: {
   points: BoardPoint[]
   color: string
   opacity?: number
   /** A thin edge around the arrow, so a light arrow stays visible on light squares. */
   outline?: string
+  /** It has just gone, and fades. */
+  leaving?: boolean
 }): React.JSX.Element | null {
   if (points.length < 2) return null
   const [sx, sy] = points[0]
@@ -47,7 +50,7 @@ export function BoardArrow({
     .map((point) => point.join(','))
     .join(' ')
   return (
-    <g opacity={opacity}>
+    <g opacity={opacity} data-leaving={leaving || undefined}>
       {outline ? (
         <>
           <polyline

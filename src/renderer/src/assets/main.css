@@ -2621,8 +2621,9 @@ textarea.ph-fen {
   opacity: 0.8;
   pointer-events: none;
 }
-.ph-square-mark[data-leaving] {
-  opacity: 0.3;
+.ph-square-mark[data-leaving],
+.ph-board-overlay > g[data-leaving] {
+  animation: ph-disappear 0.15s ease-out forwards;
 }
 .ph-board-overlay {
   position: absolute;

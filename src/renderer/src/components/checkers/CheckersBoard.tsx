@@ -185,7 +185,7 @@ export const CheckersBoard = memo(function CheckersBoard(
           type="button"
           data-square={id}
           className="ph-ck-square"
-          data-last={mark ? undefined : ends ? 'end' : onPath ? 'path' : undefined}
+          data-last={mark && !mark.leaving ? undefined : ends ? 'end' : onPath ? 'path' : undefined}
           data-selected={selected || undefined}
           data-hint={shownHint && movable.has(id) ? true : undefined}
           aria-label={`Square ${id}${piece ? `, ${piece.color} ${piece.king ? 'king' : 'man'}` : ''}${target ? ', move here' : ''}`}
@@ -193,7 +193,7 @@ export const CheckersBoard = memo(function CheckersBoard(
           onClick={() => choose(id)}
           draggable={isMovable(id)}
           onDragStart={(event) => {
-            if (!isMovable(id) || drawing.active) return event.preventDefault()
+            if (!isMovable(id) || drawing.isDrawing()) return event.preventDefault()
             setHint(null)
             setSelection({ fen, from: id, steps: [] })
             event.dataTransfer.setData('text/plain', id)

@@ -5,11 +5,13 @@ import {
   CHESS_SQUARES,
   DRAWING_COLORS,
   colorFor,
+  goneDrawings,
   readDrawings,
   shownDrawings,
   toggleDrawing,
   writeDrawings
 } from '../src/shared/drawings'
+import type { Arrow } from '../src/shared/types'
 
 const { yellow, red, green, blue } = DRAWING_COLORS
 
@@ -27,17 +29,23 @@ test('drawing the same again takes it away, and another color replaces it', () =
   assert.equal(toggleDrawing(both, { from: 'd5', to: 'e4', color: yellow }).length, 3)
 })
 
-test('the board already shows what letting go would draw or take away', () => {
+test('the board shows each place once, and what has just gone while it fades', () => {
   const mark = { from: 'e4', to: 'e4', color: red }
-  const seen = (current: typeof mark | null): string[] =>
-    shownDrawings([mark], current).map(
+  const arrow = { from: 'e4', to: 'd5', color: yellow }
+  const seen = (drawings: Arrow[], gone?: Arrow[]): string[] =>
+    shownDrawings(drawings, gone).map(
       ({ from, to, color, leaving }) => `${from}${to} ${color}${leaving ? ' leaving' : ''}`
     )
-  assert.deepEqual(seen(null), [`e4e4 ${red}`])
-  assert.equal(shownDrawings([mark, { ...mark, color: blue }], null).length, 1)
-  assert.deepEqual(seen(mark), [`e4e4 ${red} leaving`])
-  assert.deepEqual(seen({ ...mark, color: blue }), [`e4e4 ${blue}`])
-  assert.deepEqual(seen({ ...mark, to: 'd5' }), [`e4e4 ${red}`, `e4d5 ${red}`])
+  // An older study may hold another shade of the same color.
+  assert.deepEqual(seen([mark, arrow, { ...mark, color: '#2563eb' }]), [
+    `e4e4 ${blue}`,
+    `e4d5 ${yellow}`
+  ])
+  assert.deepEqual(goneDrawings([mark, arrow], [arrow]), [mark])
+  assert.deepEqual(goneDrawings([mark], [{ ...mark, color: blue }]), [])
+  assert.deepEqual(seen([arrow], [mark]), [`e4e4 ${red} leaving`, `e4d5 ${yellow}`])
+  // Drawn again before it has faded.
+  assert.deepEqual(seen([mark], [mark]), [`e4e4 ${red}`])
 })
 
 test('Shift, Alt and both choose the color, and marks are red where arrows are yellow', () => {
