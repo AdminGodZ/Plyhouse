@@ -76,6 +76,7 @@ export function WorkspaceDialogs({
   opponent,
   onDialogChange,
   onPicture,
+  reading,
   correction
 }: {
   c: PlyhouseController
@@ -85,6 +86,8 @@ export function WorkspaceDialogs({
   opponent: PlaySettings['opponent']
   onDialogChange: (key: DialogKey) => void
   onPicture: (picture: Blob) => void
+  /** A picture is being read, for longer than usual. */
+  reading: boolean
   /** A misread screenshot, for the position editor to put right. */
   correction: Correction | null
 }): React.JSX.Element {
@@ -98,6 +101,7 @@ export function WorkspaceDialogs({
         close={close}
         onLibrary={() => onDialogChange('library')}
         onPicture={onPicture}
+        reading={reading}
       />
     ),
     position: () => {

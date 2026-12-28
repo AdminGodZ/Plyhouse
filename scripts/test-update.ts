@@ -27,7 +27,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
 import { releaseText, type Release } from '../src/main/signed-release'
 
 const MINUTE = 60_000
@@ -216,6 +216,15 @@ async function refusesStranger(page: Page): Promise<void> {
   console.log('  refuses what somebody else signed')
 }
 
+/** Home says that there is a new version, and leads to what to do about it. */
+async function openHint(page: Page, timeout?: number): Promise<Locator> {
+  const hint = page.getByRole('status').getByRole('button', { name: `Update to ${VERSION}` })
+  await hint.waitFor({ timeout })
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'update.png') })
+  await hint.click()
+  return page.getByRole('dialog', { name: 'Plyhouse', exact: true })
+}
+
 /** About Plyhouse shows how far the download is, and then that it's ready. */
 async function followDownload(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'About Plyhouse' }).click()
@@ -246,14 +255,13 @@ async function selfUpdate(installed: Installed): Promise<void> {
         signedBy(owner)
         await followDownload(page)
       }
-      const message = page.getByRole('status').filter({ hasText: `Plyhouse ${VERSION} is ready.` })
-      await message.waitFor({ timeout: 3 * MINUTE })
+      const about = await openHint(page, 3 * MINUTE)
+      await about.getByText(`${VERSION} is ready.`).waitFor()
       console.log('  downloaded')
-      if (screenshots) await page.screenshot({ path: join(screenshots, 'update.png') })
       // Not Playwright's "close": on Linux the reopened app holds the old one's connections, and
       // Playwright waits for those too.
       const old = app!.process()
-      if (restart) await message.getByRole('button', { name: 'Restart now' }).click()
+      if (restart) await about.getByRole('button', { name: 'Restart now' }).click()
       else await app!.close()
       await until('closed', () => old.exitCode !== null || old.signalCode !== null, MINUTE)
       await until('replaced', installed.isUpdated)
@@ -316,16 +324,15 @@ async function offersDownload(file: string): Promise<void> {
     const items = Menu.getApplicationMenu()!.items.flatMap((menu) => menu.submenu?.items ?? [])
     items.find((item) => item.label.startsWith('Check for updates'))!.click()
   })
-  const offer = page.getByRole('status').filter({ hasText: `Plyhouse ${VERSION} is available.` })
   const about = page.getByRole('dialog', { name: 'Plyhouse', exact: true })
   await about.getByRole('status').getByText(`Version ${VERSION} is available.`).waitFor()
   if (screenshots) await page.screenshot({ path: join(screenshots, 'about-update.png') })
   // Home says the same once About Plyhouse is closed.
   await about.getByRole('button', { name: 'Close' }).click()
   await about.waitFor({ state: 'hidden' })
-  await offer.getByRole('button', { name: 'Download' }).click()
-  await offer.getByText('After the download').waitFor()
-  if (screenshots) await page.screenshot({ path: join(screenshots, 'update.png') })
+  await openHint(page)
+  await about.getByRole('button', { name: 'Download' }).click()
+  await about.getByText('Quit Plyhouse, then open the download.').waitFor()
   const seen = await app!.evaluate(() => (globalThis as unknown as { seen: string[] }).seen)
   assert.deepEqual(seen, [
     `https://github.com/AdminGodZ/Plyhouse/releases/download/v${VERSION}/${file}`

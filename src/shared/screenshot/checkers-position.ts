@@ -15,11 +15,11 @@ export class UnsupportedBoard extends Error {}
 
 const otherKind = (): UnsupportedBoard =>
   new UnsupportedBoard(
-    'This looks like another kind of draughts, which is not supported. Plyhouse reads American checkers, with up to 12 pieces a side on squares of one color.'
+    'It looks like another kind of draughts. Plyhouse reads American checkers, with up to 12 pieces a side on squares of one color.'
   )
 export const otherSize = (squares: number): UnsupportedBoard =>
   new UnsupportedBoard(
-    `This draughts board has ${squares > 9 ? `${squares} × ${squares}` : 'more than 8 × 8'} squares, which is not supported. Plyhouse reads American checkers, with 8 × 8 squares.`
+    `It has ${squares > 9 ? `${squares} × ${squares}` : 'more than 8 × 8'} squares. Plyhouse reads American checkers, with 8 × 8 squares.`
   )
 
 /** What can stand on a square, in the order of the network's scores. */

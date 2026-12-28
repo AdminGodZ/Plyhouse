@@ -264,11 +264,7 @@ export class CheckerBoardEngine {
       },
       error: (error) => this.fail(new Error(`${this.name} could not start: ${error.message}`)),
       exit: (said) =>
-        this.fail(
-          new Error(
-            `${this.name} stopped unexpectedly.${said ? ` ${said}` : ''} Start again to restart it.`
-          )
-        )
+        this.fail(new Error(`${this.name} stopped unexpectedly.${said ? ` ${said}` : ''}`))
     })
     this.started = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(
@@ -355,11 +351,7 @@ export class CheckerBoardEngine {
     active.stopping = true
     this.send('stop')
     active.timers.push(
-      setTimeout(
-        () =>
-          this.fail(new Error(`${this.name} did not stop thinking. Start again to restart it.`)),
-        STOP_MS
-      )
+      setTimeout(() => this.fail(new Error(`${this.name} did not stop thinking.`)), STOP_MS)
     )
   }
   /** One search. `seconds` null: until moveNow(). */

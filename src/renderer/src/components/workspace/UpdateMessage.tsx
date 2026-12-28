@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Download, RotateCw, X } from 'lucide-react'
+import { Download, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { UpdateNotice } from '../../../../shared/types'
 
@@ -43,37 +42,19 @@ export function GetUpdate({
   )
 }
 
-/** A newer version, ready to install or to download. Home says it. */
-export function UpdateMessage({
+/** A newer version is there. About Plyhouse says what to do about it. */
+export function UpdateHint({
   notice,
-  onClose
+  onOpen
 }: {
   notice: UpdateNotice
-  onClose: () => void
+  onOpen: () => void
 }): React.JSX.Element {
-  const [opened, setOpened] = useState(false)
-  const restart = notice.action === 'restart'
-  const text = restart
-    ? 'Restart now, or it installs when you quit.'
-    : !opened
-      ? null
-      : window.api?.platform === 'darwin'
-        ? 'After the download, quit Plyhouse and drag the new one to Applications.'
-        : 'After the download, quit Plyhouse and open the file.'
   return (
     <div className="ph-update" role="status">
-      <p>
-        <strong>
-          Plyhouse {notice.version} is {restart ? 'ready' : 'available'}.
-        </strong>{' '}
-        {text}
-      </p>
-      <div className="ph-update-actions">
-        <WhatsNew version={notice.version} />
-        <GetUpdate restart={restart} opened={opened} onOpen={() => setOpened(true)} />
-      </div>
-      <Button size="icon-sm" variant="ghost" aria-label="Dismiss" onClick={onClose}>
-        <X />
+      <Button size="sm" variant="outline" onClick={onOpen}>
+        {notice.action === 'restart' ? <RotateCw /> : <Download />}
+        Update to {notice.version}
       </Button>
     </div>
   )

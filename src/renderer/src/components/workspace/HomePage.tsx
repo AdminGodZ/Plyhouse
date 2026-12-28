@@ -21,7 +21,7 @@ import { movesText, resultText } from '@/lib/study-text'
 import { formatDate } from '@/lib/utils'
 import type { DialogKey } from './Dialogs'
 import { AppearanceSelect, SoundButton } from './Panels'
-import { UpdateMessage } from './UpdateMessage'
+import { UpdateHint } from './UpdateMessage'
 import {
   ArrowUpRight,
   Bot,
@@ -49,8 +49,7 @@ interface HomePageProps {
   onDialogChange: (key: DialogKey) => void
   onAbout: () => void
   update: UpdateNotice | null
-  onUpdateClose: () => void
-  /** Shown below the header, such as a screenshot being read. */
+  /** Floats above the page, such as what went wrong with a pasted game. */
   message: React.ReactNode
 }
 
@@ -282,7 +281,6 @@ export default function HomePage({
   onPlay,
   onAbout,
   update,
-  onUpdateClose,
   message
 }: HomePageProps): React.JSX.Element {
   const { importText, library } = c
@@ -318,6 +316,7 @@ export default function HomePage({
         <div className="ph-brand">
           <PlyhouseMark className="size-7 text-primary-ink" />
           Plyhouse
+          {update && <UpdateHint key={update.version} notice={update} onOpen={onAbout} />}
         </div>
         <div
           className="ph-segmented ph-game-picker"
@@ -366,9 +365,8 @@ export default function HomePage({
           </Button>
         </div>
       </header>
-      {update && <UpdateMessage key={update.version} notice={update} onClose={onUpdateClose} />}
-      {message}
       <main className="ph-home" aria-label="Home">
+        {message}
         <div className="ph-home-layout">
           <GamePreview
             key={`${entry?.id ?? kind} ${!!game}`}

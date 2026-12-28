@@ -81,7 +81,7 @@ async function pasteScreenshot(
     clipboardData.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
     window.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }))
   }, picture)
-  await page.getByText('Position from your screenshot.').waitFor({ timeout: MINUTE })
+  await page.getByRole('group', { name: 'Your screenshot' }).waitFor({ timeout: MINUTE })
   console.log(`  read in ${((Date.now() - started) / 1000).toFixed(1)} s`)
   await page.getByText('Black to move', { exact: true }).first().waitFor()
   for (const [square, piece] of pieces)

@@ -14,6 +14,7 @@ import {
 } from '../src/shared/games/checkers'
 import { exportCheckers, importCheckers } from '../src/shared/games/checkers-document'
 import { DRAWING_COLORS } from '../src/shared/drawings'
+import { NoGame } from '../src/shared/game-file'
 
 const mainline = (game: CheckersGame): string[] => {
   const moves: string[] = []
@@ -101,20 +102,20 @@ test('a FEN setup, White to move, numbers its first move with an ellipsis', () =
   assert.ok(text.endsWith('\n\n1... 27x18x11x4 2. 16-19 32-27 *'))
   assert.equal(exportPdn(importPdn(text)), text)
   // The two ends alone fit two captures here.
-  assert.throws(() => importPdn(`[FEN "${fen}"]\n\n1... 27x4 *`), /Invalid PDN move: 27x4/)
+  assert.throws(() => importPdn(`[FEN "${fen}"]\n\n1... 27x4 *`), /Invalid move: 27x4/)
   const shorthand = importPdn('[FEN "B:W6,7,15,16,22,23,24:B1,2,3"]\n\n1. 2x25 *')
   assert.deepEqual(mainline(shorthand), ['2x11x18x25'])
 })
 
 test('PDN import errors and edge cases', () => {
-  assert.throws(() => importPdn(''), /Paste a PDN game/)
-  assert.throws(() => importPdn('1. 11-15 22-18 2-0 1. 9-13'), /one game at a time/)
-  assert.throws(() => importPdn('1. 11-15 22-14 *'), /Invalid PDN move: 22-14/)
-  assert.throws(() => importPdn('(1. 11-15) *'), /Variation has no preceding move/)
-  assert.throws(() => importPdn('1. 11-15 23-19 (1... 22-18 *'), /Unbalanced/)
+  assert.throws(() => importPdn(''), NoGame)
+  assert.throws(() => importPdn('1. 11-15 22-18 2-0 1. 9-13'), /more than one game/)
+  assert.throws(() => importPdn('1. 11-15 22-14 *'), /Invalid move: 22-14/)
+  assert.throws(() => importPdn('(1. 11-15) *'), /starts before the first move/)
+  assert.throws(() => importPdn('1. 11-15 23-19 (1... 22-18 *'), /bracket/)
   assert.throws(() => importPdn('[GameType "20"]\n\n1. 32-28 *'), /only American checkers/)
   assert.throws(() => importPdn('[FEN "B:W2:B9"]\n\n*'), /would have been crowned/)
-  assert.throws(() => importPdn('hello'), /Invalid PDN move: hello/)
+  assert.throws(() => importPdn('hello'), NoGame)
   // A tag-like text inside a comment stays in the comment.
   const game = importPdn('1. 11-15 {see [Event "x"]} 23-19 *')
   assert.equal(game.headers.Event, undefined)

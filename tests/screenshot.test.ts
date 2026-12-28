@@ -222,7 +222,7 @@ test('says that a 10 × 10 draughts board is not supported', async () => {
   })
   await assert.rejects(readScreenshot(board), (error) => {
     assert.ok(error instanceof UnsupportedBoard)
-    assert.match(error.message, /10 × 10 squares, which is not supported/)
+    assert.match(error.message, /has 10 × 10 squares/)
     return true
   })
 })

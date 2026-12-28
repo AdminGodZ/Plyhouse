@@ -368,10 +368,13 @@ function Review({ c }: { c: PlyhouseController }): React.JSX.Element {
 /** The side panel while analyzing: how the game went, or the moves with the engine's lines. */
 export function AnalysisPanel({
   c,
-  onManageEngines
+  onManageEngines,
+  screenshot
 }: {
   c: PlyhouseController
   onManageEngines: () => void
+  /** Stands where the moves will be, as long as a position from a screenshot has none. */
+  screenshot: React.ReactNode
 }): React.JSX.Element {
   const [chosen, setChosen] = useState<Tab | null>(null)
   const reviewed = c.reviewRunning || !!c.game.review?.moves.length
@@ -409,8 +412,8 @@ export function AnalysisPanel({
         <>
           <EngineSection c={c} onManageEngines={onManageEngines} />
           <section className="ph-history" aria-label="Move history">
-            <h2>Moves</h2>
-            <MoveHistory c={c} />
+            <h2>{screenshot ? 'From your screenshot' : 'Moves'}</h2>
+            {screenshot || <MoveHistory c={c} />}
           </section>
           <MoveCard key={c.game.currentId} c={c} />
           {!reviewed && start}

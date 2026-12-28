@@ -3,13 +3,29 @@ import type { ScreenshotPosition } from '../../../shared/screenshot'
 import { GAMES, gameKind, type GameKind } from '../../../shared/games'
 import { pictureIn, readPicture } from '@/lib/screenshot-reader'
 import type { PlyhouseController } from '@/lib/controller-types'
+import type { Problem } from '@/lib/problems'
 import type { Side } from '../../../shared/types'
 
-export type ScreenshotNotice =
-  | { state: 'reading' }
-  | { state: 'failed'; message: string }
-  /** `turned` is set once the user has said which side is at the bottom. */
-  | { state: 'opened'; gameId: string; position: ScreenshotPosition; turned?: true }
+/** `bottomKnown` is set once the user has said which side is at the bottom. */
+interface Opened {
+  gameId: string
+  position: ScreenshotPosition
+  bottomKnown?: true
+}
+
+/** The open position that was read from a picture, with what the picture can get wrong. */
+export interface OpenedScreenshot {
+  position: ScreenshotPosition
+  turn: Side
+  turnKnown: boolean
+  bottomKnown: boolean
+  /** Null when the rules forbid that the other side moves. */
+  setTurn: ((side: Side) => void) | null
+  /** Puts a side at the bottom, with every piece where it is on the screen. Null when it's clear. */
+  setBottom: ((side: Side) => void) | null
+  /** Opens the position editor to change what was read. */
+  correct: () => void
+}
 
 /** What the position editor starts from when a screenshot was misread. */
 export interface Correction {
@@ -21,21 +37,26 @@ export interface Correction {
 }
 
 export interface Screenshots {
-  notice: ScreenshotNotice | null
-  dismiss(): void
   /** Reads a picture and opens its position. */
   open(picture: Blob): Promise<void>
-  /** The open screenshot's position with the other side to move, or null when the rules forbid it. */
-  otherSide: { side: Side; fen: string } | null
-  /** Puts the other side at the bottom, with every piece where it is on the screen. */
-  turnRound(): void
-  switchSide(): void
-  /** Opens the position editor to change what was read. */
-  correct(): void
+  /** It takes long enough to say so. */
+  reading: boolean
+  /** What was opened last, as long as nobody has moved. */
+  opened: OpenedScreenshot | null
 }
 
-const NO_BOARD =
-  'No chess or checkers position found in this picture. The whole board has to be visible, seen straight from above.'
+const NO_BOARD: Problem = {
+  title: 'No board found',
+  text: 'The whole board has to be visible, straight from above.',
+  passing: true
+}
+const BROKEN_PICTURE: Problem = {
+  title: 'This picture can’t be opened',
+  text: 'Take a new screenshot and paste it again.',
+  passing: true
+}
+/** Most pictures are read sooner, and then a message would only flash. */
+const SLOW_MS = 400
 
 function withSide(kind: GameKind, fen: string, side: Side): string {
   if (kind === 'checkers') return side.toUpperCase() + fen.slice(1)
@@ -62,34 +83,44 @@ export function useScreenshot(
   leave: (run: () => void) => void,
   onCorrect: (correction: Correction) => void
 ): Screenshots {
-  const [notice, setNotice] = useState<ScreenshotNotice | null>(null)
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const [reading, setReading] = useState(false)
   const latestRef = useRef(0)
-  const { newStudy, setPreferences, setStartPosition } = c
+  const { newStudy, setPreferences, setStartPosition, report, dismissProblem } = c
 
   const open = useCallback(
     async (picture: Blob) => {
       const request = ++latestRef.current
-      setNotice({ state: 'reading' })
+      const slow = setTimeout(() => {
+        if (request === latestRef.current) setReading(true)
+      }, SLOW_MS)
       const result = await readPicture(picture)
+      clearTimeout(slow)
       if (request !== latestRef.current) return
-      if ('problem' in result) return setNotice({ state: 'failed', message: result.problem })
+      setReading(false)
+      if ('problem' in result)
+        return report(
+          result.problem
+            ? { title: 'This board can’t be read', text: result.problem, passing: true }
+            : { ...BROKEN_PICTURE }
+        )
       const { position } = result
-      if (!position) return setNotice({ state: 'failed', message: NO_BOARD })
+      // A new object each time, so that the message shows that it tried again.
+      if (!position) return report({ ...NO_BOARD })
+      dismissProblem((problem) => !!problem.passing)
       const { kind = 'chess', fen, problem, bottom } = position
       const time = new Date().toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })
       const study = (fen: string): Promise<string | null> =>
         newStudy(fen, kind, `Screenshot, ${time}`)
-      setNotice(null)
       leave(() => {
         setPreferences({ orientation: bottom })
         if (problem) return onCorrect({ kind, fen, problem, onApply: study })
         void study(fen).then((gameId) => {
-          if (gameId && request === latestRef.current)
-            setNotice({ state: 'opened', gameId, position })
+          if (gameId && request === latestRef.current) setOpened({ gameId, position })
         })
       })
     },
-    [leave, newStudy, setPreferences, onCorrect]
+    [leave, newStudy, setPreferences, onCorrect, report, dismissProblem]
   )
 
   useEffect(() => {
@@ -118,50 +149,68 @@ export function useScreenshot(
     }
   }, [open])
 
-  const kind = gameKind(c.game)
   const root = c.game.nodes[c.game.rootId]
   // Once there are moves, the position is part of a study and no longer just a reading.
   const fresh =
-    notice?.state === 'opened' &&
+    opened &&
     c.page === 'workspace' &&
     c.mode === 'analyze' &&
-    c.game.id === notice.gameId &&
+    c.game.id === opened.gameId &&
     !root.children.length
-  const otherSide = fresh ? withOtherSide(kind, root.fen) : null
+      ? opened
+      : null
   const change = (next: (position: ScreenshotPosition) => ScreenshotPosition): void =>
-    setNotice((old) => (old?.state === 'opened' ? { ...old, position: next(old.position) } : old))
-  return {
-    notice: notice?.state === 'opened' && !fresh ? null : notice,
-    dismiss: () => setNotice(null),
-    open,
-    otherSide,
-    switchSide: () => {
-      if (!otherSide) return
-      setStartPosition(otherSide.fen)
-      const known = (position: ScreenshotPosition): ScreenshotPosition => ({
-        ...position,
-        fen: withSide(kind, position.fen, otherSide.side),
-        sideKnown: true,
-        otherWay: position.otherWay && known(position.otherWay)
-      })
-      change(known)
-    },
-    turnRound: () => {
-      if (notice?.state !== 'opened' || !notice.position.otherWay) return
-      const { otherWay, ...position } = notice.position
-      setPreferences({ orientation: otherWay.bottom })
-      setStartPosition(otherWay.fen)
-      setNotice({ ...notice, position: { ...otherWay, otherWay: position }, turned: true })
-    },
-    correct: () =>
-      onCorrect({
-        kind,
-        fen: root.fen,
-        onApply: (fen) => {
-          setStartPosition(fen)
-          const right = { fen, sideKnown: true, unsure: [], otherWay: undefined, held: undefined }
-          change((position) => ({ ...position, ...right }))
-        }
-      })
+    setOpened((old) => old && { ...old, position: next(old.position) })
+  const describe = ({ position, bottomKnown }: Opened): OpenedScreenshot => {
+    const kind = gameKind(c.game)
+    const turn = GAMES[kind].turn(root.fen)
+    const other = withOtherSide(kind, root.fen)
+    const { otherWay, ...thisWay } = position
+    return {
+      position,
+      turn,
+      turnKnown: position.sideKnown,
+      bottomKnown: !!bottomKnown,
+      setTurn:
+        other &&
+        ((side) => {
+          if (side !== turn) setStartPosition(other.fen)
+          const known = (position: ScreenshotPosition): ScreenshotPosition => ({
+            ...position,
+            fen: withSide(kind, position.fen, side),
+            sideKnown: true,
+            otherWay: position.otherWay && known(position.otherWay)
+          })
+          change(known)
+        }),
+      setBottom: otherWay
+        ? (side) => {
+            const turned = side !== position.bottom
+            if (turned) {
+              setPreferences({ orientation: side })
+              setStartPosition(otherWay.fen)
+            }
+            setOpened(
+              (old) =>
+                old && {
+                  ...old,
+                  position: turned ? { ...otherWay, otherWay: thisWay } : position,
+                  bottomKnown: true
+                }
+            )
+          }
+        : null,
+      correct: () =>
+        onCorrect({
+          kind,
+          fen: root.fen,
+          onApply: (fen) => {
+            setStartPosition(fen)
+            const right = { fen, sideKnown: true, unsure: [], otherWay: undefined, held: undefined }
+            change((position) => ({ ...position, ...right }))
+          }
+        })
+    }
   }
+  return { open, reading, opened: fresh && describe(fresh) }
 }

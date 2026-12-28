@@ -8,12 +8,13 @@ import { SegmentedThumb } from '@/components/ui/segmented'
 import { Stepper } from '@/components/ui/stepper'
 import { Switch } from '@/components/ui/switch'
 import type { PlyhouseController } from '@/lib/controller-types'
+import { inDialog } from '@/lib/problems'
 import { forgetInspected, inspectedEngine, rememberInspected } from '@/lib/inspected-engines'
-import { messageOf } from '@/lib/requests'
 import { segmentedProps } from '@/lib/segmented'
 import { chosenEngine, engineIdFor, enginePlays, type GameKind } from '../../../../shared/games'
 import type { EngineOption, EngineProfile } from '../../../../shared/types'
 import { defaultPreferences } from '../../../../shared/validation'
+import { ProblemNote } from './Message'
 
 /** What the bundled engines are good for. Your own engines show where they are instead. */
 const ABOUT: Record<string, string> = {
@@ -128,11 +129,11 @@ export function EngineSettings({
   const engineId = engineIdFor(kind, c.preferences)
   /** The engine with the options it has, which it says once it runs, and with the latest changes. */
   const [found, setFound] = useState<EngineProfile | undefined>(() => inspectedEngine(engineId))
-  const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
-  const { inspectEngine: inspect, saveEngine, clearError } = c
+  const { inspectEngine: inspect, saveEngine, dismissProblem } = c
   // Read here, so not once more on the board.
-  useEffect(() => clearError, [clearError])
+  const problem = c.problem && inDialog(c.problem) ? c.problem : null
+  useEffect(() => () => dismissProblem(inDialog), [dismissProblem])
   const profile = found?.id === engineId ? found : engines.find((engine) => engine.id === engineId)
   const ready = !!profile?.availableOptions
   const options = (profile?.availableOptions ?? (profile?.bundled ? EXPECTED : [])).filter(
@@ -159,9 +160,7 @@ export function EngineSettings({
         rememberInspected(inspected)
         setFound(inspected)
       })
-      .catch((problem) => {
-        if (!stale) setError(messageOf(problem))
-      })
+      .catch(() => {})
     return () => {
       stale = true
     }
@@ -187,7 +186,7 @@ export function EngineSettings({
   }
   const choose = (id: string): void => {
     save()
-    setError('')
+    dismissProblem(inDialog)
     setFound(inspectedEngine(id))
     c.setPreferences(chosenEngine(kind, id))
   }
@@ -303,7 +302,7 @@ export function EngineSettings({
           </span>
         </button>
       </div>
-      <div className="ph-options" inert={!ready} aria-busy={!ready && !error}>
+      <div className="ph-options" inert={!ready} aria-busy={!ready && !problem}>
         <OptionRow
           title="Full strength"
           text="Everything your computer has, without a depth limit."
@@ -398,13 +397,8 @@ export function EngineSettings({
           </details>
         )}
       </div>
-      {(error || c.error) && (
-        <p className="ph-error" role="alert">
-          {error || c.error}
-        </p>
-      )}
       <DialogFooter className="ph-quiet-footer">
-        <p>Changes apply right away.</p>
+        {problem ? <ProblemNote problem={problem} /> : <p>Changes apply right away.</p>}
         <Button onClick={close}>Done</Button>
       </DialogFooter>
     </div>

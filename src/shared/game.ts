@@ -1,13 +1,18 @@
 import { Chess, DEFAULT_POSITION, type Color, type Square } from 'chess.js'
 import { CHESS_SQUARES, readDrawings, writeDrawings } from './drawings'
 import {
+  EARLY_VARIATION,
   MAX_GAME_TEXT,
   MAX_MOVE_TEXT,
+  NoGame,
+  SEVERAL_GAMES,
+  TOO_MANY_MOVES,
+  UNBALANCED,
   commentIn,
   gameTokens,
   isAnnotation,
   joinComments,
-  quoted,
+  refusedMove,
   writeMoves
 } from './game-file'
 import type { GameDocument, GameNode, LibraryEntry } from './types'
@@ -238,7 +243,7 @@ export function promoteVariation(game: GameDocument, nodeId: string): GameDocume
 export function importPgn(input: string): GameDocument {
   if (input.length > MAX_GAME_TEXT) throw new Error('PGN exceeds the 2 MB limit.')
   const text = input.trim()
-  if (!text) throw new Error('Paste a PGN game or FEN position.')
+  if (!text) throw new NoGame()
   if (/^[rnbqkpRNBQKP1-8/]+\s+[wb](?:\s|$)/.test(text)) {
     // A bare FEN may omit its trailing fields; fill in the usual defaults.
     const fields = text.split(/\s+/)
@@ -266,6 +271,8 @@ export function importPgn(input: string): GameDocument {
   let boardAt = game.rootId
   let moves = 0
   let finished = false
+  const refused = (move: string): Error =>
+    refusedMove(move, game, moves === 1 && !Object.keys(headers).length, body)
   /** Comments read after "(" but before the variation's first move. */
   let leading: string[] | null = null
   const annotate = (node: GameNode, token: string): void => {
@@ -285,13 +292,13 @@ export function importPgn(input: string): GameDocument {
       annotate(game.nodes[game.currentId], token)
     } else if (token === '(') {
       const parentId = game.nodes[game.currentId].parentId
-      if (!parentId) throw new Error('Variation has no preceding move.')
+      if (!parentId) throw new Error(EARLY_VARIATION)
       stack.push(game.currentId)
       game.currentId = parentId
       leading = []
     } else if (token === ')') {
       const currentId = stack.pop()
-      if (!currentId) throw new Error('Unbalanced PGN variations.')
+      if (!currentId) throw new Error(UNBALANCED)
       for (const comment of leading ?? []) annotate(game.nodes[game.currentId], comment)
       leading = null
       game.currentId = currentId
@@ -304,9 +311,9 @@ export function importPgn(input: string): GameDocument {
         finished = true
       }
     } else if (token !== '...' && token !== 'e.p.') {
-      if (finished && !stack.length) throw new Error('Import one game at a time.')
-      if (++moves > 10000) throw new Error('Game exceeds the 10,000 move limit.')
-      if (token.length > MAX_MOVE_TEXT) throw new Error(`Invalid PGN move: ${quoted(token)}`)
+      if (finished && !stack.length) throw new Error(SEVERAL_GAMES)
+      if (++moves > 10000) throw new Error(TOO_MANY_MOVES)
+      if (token.length > MAX_MOVE_TEXT) throw refused(token)
       try {
         if (boardAt !== game.currentId) board = new Chess(game.nodes[game.currentId].fen)
         const node = chessChild(game, token, undefined, undefined, board)
@@ -323,16 +330,15 @@ export function importPgn(input: string): GameDocument {
           : undefined
         if (annotation) game.nodes[game.currentId].nags.push(annotation)
       } catch {
-        throw new Error(`Invalid PGN move: ${quoted(token)}`)
+        throw refused(token)
       }
       // A comment that opens a variation describes it, not the move it branches from.
       for (const comment of leading ?? []) annotate(game.nodes[game.currentId], comment)
       leading = null
     }
   }
-  if (stack.length) throw new Error('Unbalanced PGN variations.')
-  if (!moves && !Object.keys(headers).length)
-    throw new Error('No chess moves found. Paste a PGN game or a valid FEN.')
+  if (stack.length) throw new Error(UNBALANCED)
+  if (!moves && !Object.keys(headers).length) throw new NoGame()
   return { ...game, currentId: game.rootId }
 }
 export function exportPgn(game: GameDocument): string {

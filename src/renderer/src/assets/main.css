@@ -87,6 +87,7 @@
   --accent: oklch(from var(--tone) 91% calc(c * 0.19) h);
   --accent-foreground: var(--foreground);
   --destructive: #b63832;
+  --alarm: #d0453a;
   --border: oklch(from var(--tone) 90% calc(c * 0.08) h);
   --input: oklch(from var(--tone) 82% calc(c * 0.11) h);
   --ring: oklch(from var(--tone) 56% c h);
@@ -363,29 +364,14 @@
   width: 276px;
 }
 
-/* Home pairs a playable study preview with the actions for that game. */
-.ph-update {
+/* A newer version: beside the name, where nothing has to make room for it. */
+.ph-brand > svg {
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 7px 12px 7px 22px;
-  border-bottom: 1px solid var(--border);
-  background: var(--muted);
-  font-size: 14px;
 }
-.ph-update p {
-  margin-right: 8px;
-  color: var(--muted-foreground);
-}
-.ph-update strong {
-  color: var(--foreground);
-  font-weight: 600;
-}
-.ph-update-actions {
-  display: flex;
-  gap: 4px;
+.ph-update {
+  margin-left: 8px;
+  letter-spacing: 0;
+  animation: ph-words-in 0.42s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 /* About Plyhouse: the logo beside the name, what the check found, and what to do about it. The words
    start where the facts below have their values. */
@@ -591,6 +577,7 @@
   gap: 10px;
   margin-left: -10px;
 }
+/* Home pairs a playable study preview with the actions for that game. */
 .ph-home {
   flex: 1;
   overflow: auto;
@@ -774,6 +761,7 @@
 
 /* Keep the square board and player clocks together as the split pane resizes. */
 .ph-stage {
+  position: relative;
   height: 100%;
   display: grid;
   place-items: center;
@@ -1060,6 +1048,32 @@
   padding: 4px 0;
 }
 
+/* What a screenshot can get wrong, in the place of the moves it doesn't have yet. */
+.ph-screenshot {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 6px var(--inset) 14px;
+  font-size: 14px;
+}
+.ph-screenshot-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+}
+.ph-screenshot-choice > .ph-segmented {
+  width: 176px;
+}
+.ph-screenshot > button {
+  margin-top: 4px;
+}
+.ph-screenshot > p {
+  min-height: 20px;
+  color: var(--muted-foreground);
+}
 .ph-moves {
   flex: 1;
   min-height: 0;
@@ -1557,16 +1571,125 @@
     background-position-x: 0;
   }
 }
-.ph-error {
-  padding: 8px 12px;
-  border-radius: var(--r-lg);
-  font-size: 12px;
-  color: var(--destructive);
-  background: color-mix(in srgb, var(--destructive) 9%, var(--surface));
-  z-index: 10;
-  overflow-wrap: anywhere;
-  border: 1px solid rgb(208 69 58 / 0.35);
+/* What went wrong floats above the page, so that nothing below it moves. */
+.ph-message-place {
+  position: absolute;
+  z-index: 40;
+  top: 6px;
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  padding: 0 14px;
+  pointer-events: none;
 }
+.ph-home > .ph-message-place {
+  top: calc(var(--toolbar) + 6px);
+}
+.ph-message {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 560px;
+  padding: 8px 10px 8px 14px;
+  border-radius: var(--r-xl);
+  background: var(--popover);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 14px 34px -10px rgb(0 0 0 / 0.32);
+  font-size: 14px;
+  line-height: 1.4;
+  pointer-events: auto;
+  animation: ph-message-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.dark .ph-message {
+  background: oklch(from var(--tone) 21% calc(c * 0.14) h);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.11),
+    0 12px 28px -6px rgb(0 0 0 / 0.55);
+}
+.ph-message[data-leaving] {
+  pointer-events: none;
+  animation: ph-message-out 0.18s ease-in forwards;
+}
+.ph-message > .ph-shimmer {
+  padding-right: 4px;
+}
+.ph-message > p:not(.ph-shimmer) {
+  min-width: 0;
+  max-height: 40dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.ph-message strong {
+  display: block;
+  font-weight: 600;
+}
+.ph-message span {
+  color: var(--muted-foreground);
+}
+.ph-message > button {
+  flex: none;
+}
+.ph-message > button:last-child {
+  margin-left: -6px;
+}
+.ph-message > svg,
+.ph-problem > svg {
+  flex: none;
+  color: var(--alarm);
+}
+.ph-message > svg {
+  width: 20px;
+  height: 20px;
+}
+.ph-message > svg[data-again] {
+  animation: ph-nudge 0.42s ease-out;
+}
+@keyframes ph-message-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+}
+@keyframes ph-message-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+}
+@keyframes ph-nudge {
+  25% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+/* The same in a dialog, instead of other words there. */
+.ph-problem {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  animation: ph-appear 0.2s ease-out;
+}
+.ph-problem > svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 1.5px;
+}
+.ph-problem strong {
+  font-weight: 600;
+}
+
 [data-panel='appearance'] {
   max-width: min(940px, calc(100vw - 32px));
 }
@@ -1587,8 +1710,11 @@
   justify-content: space-between;
   min-height: 57px;
 }
-.ph-quiet-footer > p {
+.ph-quiet-footer > p:not(.ph-problem) {
   color: var(--muted-foreground);
+}
+.ph-quiet-footer > .ph-problem {
+  flex: 1;
 }
 .ph-quiet-choice[data-slot] {
   margin-left: -11px;
@@ -1878,7 +2004,7 @@ body:has(.ph-setup-drag) {
   display: grid;
   gap: 9px;
 }
-.ph-setup-side p:not(.ph-error) {
+.ph-setup-side p:not(.ph-problem) {
   color: var(--muted-foreground);
 }
 .ph-castling {
@@ -2274,7 +2400,13 @@ body:has(.ph-setup-drag) {
 }
 .ph-drop > p {
   max-width: 300px;
+  min-height: 40px;
+}
+.ph-drop > p:not([class]) {
   color: var(--muted-foreground);
+}
+.ph-drop > .ph-problem {
+  max-width: 380px;
 }
 .ph-drop > div {
   margin-top: 12px;
@@ -2323,7 +2455,7 @@ body:has(.ph-setup-drag) {
   margin-top: 4px;
   color: var(--muted-foreground);
 }
-.ph-found > .ph-error {
+.ph-found > .ph-problem {
   grid-column: 1 / -1;
 }
 textarea.ph-fen {
@@ -2336,6 +2468,9 @@ textarea.ph-fen {
 @media (max-width: 1100px) {
   .ph-modebar {
     padding-inline: 12px;
+  }
+  .ph-update {
+    margin-left: 0;
   }
   .ph-stage {
     padding-inline: 14px;

@@ -271,7 +271,7 @@ test('a tag pair inside a comment stays comment text instead of becoming a heade
 test('a second game in the same PGN is rejected rather than merged', () => {
   assert.throws(
     () => importPgn('[White "A"]\n\n1. e4 e5 1-0\n\n[White "B"]\n\n1. d4 d5 0-1'),
-    /one game at a time/
+    /more than one game/
   )
 })
 

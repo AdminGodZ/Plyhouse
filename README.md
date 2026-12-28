@@ -69,10 +69,10 @@ When you're online, Plyhouse asks GitHub for a newer version, shortly after it o
 
 Every new version is signed with a key that only the owner of Plyhouse has, and the app checks that before it offers one. Version 1.6 is the first that does.
 
-- **Windows and the Linux AppImage** download it in the background, compare the file with the signature and install it when you quit. **About Plyhouse** shows how far the download is. **Restart now** on Home does it right away.
-- **macOS and the Debian package** show a message on Home with the download. macOS only lets apps with a paid certificate update themselves. After an update, allow the app once more as on the first start.
+- **Windows and the Linux AppImage** download it in the background, compare the file with the signature and install it when you quit. **About Plyhouse** shows how far the download is, and its **Restart now** does it right away.
+- **macOS and the Debian package** offer the download in **About Plyhouse**. macOS only lets apps with a paid certificate update themselves. After an update, allow the app once more as on the first start.
 
-The info button at the top right of Home opens **About Plyhouse**, which shows your version and looks for a newer one right away. Your games and settings stay.
+A button beside the name on Home tells you that a new version is there, and opens **About Plyhouse**. So does the info button at the top right, which shows your version and looks for a newer one right away. Your games and settings stay.
 
 ## At the board
 
@@ -125,7 +125,7 @@ Take a screenshot of the whole screen or just the board, then press `Ctrl` + `V`
 | macOS   | `Control` + `Shift` + `⌘` + `4`                            |
 | Linux   | Your desktop's screenshot tool, with **Copy to clipboard** |
 
-Plyhouse finds the board, sees whether it shows chess or checkers, reads the pieces and turns the board the way you saw it. The colored squares of the last move tell it whose turn it is. When a screenshot doesn't show that, Plyhouse makes a guess and asks. It also names squares that were hard to read, for example because an emote or the streamer's camera covers them. **Correct the pieces** opens the position editor to fix them.
+Plyhouse finds the board, sees whether it shows chess or checkers, reads the pieces and turns the board the way you saw it. The colored squares of the last move tell it whose turn it is. When a screenshot doesn't show that, Plyhouse makes a guess and says so beside the board, where you can change it with one click. It also names squares that were hard to read, for example because an emote or the streamer's camera covers them. **Correct the pieces** opens the position editor to fix them.
 
 In checkers, the darker pieces are Black, who moves first. With only a few pieces left, a picture may not show which way the men move. Plyhouse then asks which side is at the bottom. It reads American checkers: Russian, Brazilian and pool checkers look the same on 8 × 8 squares, but Plyhouse analyzes them by American rules. Larger boards, such as 10 × 10, are not supported, and Plyhouse says so.
 

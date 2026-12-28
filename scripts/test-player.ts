@@ -69,25 +69,36 @@ async function readScreenshots(page: Page): Promise<void> {
     page.getByRole('button', { name, exact: typeof name === 'string' })
   const pieceOn = (square: string): Promise<string | null> =>
     page.locator(`[data-square="${square}"]`).getAttribute('aria-label')
+  const card = page.getByRole('group', { name: 'Your screenshot' })
+  const turn = (side: string, pressed: boolean): Locator =>
+    card
+      .getByRole('group', { name: 'To move' })
+      .getByRole('button', { name: side, exact: true, pressed })
+  const home = page.locator('.ph-home-layout')
   const stream = await readFile('tests/screenshots/stream.png')
   await pastePicture(page, stream)
-  await page.getByText('Position from your screenshot.').waitFor()
+  await card.waitFor()
   await page.getByText('Black to move', { exact: true }).first().waitFor()
   assert.match((await pieceOn('c3')) ?? '', /white knight/i)
   assert.match((await pieceOn('e7')) ?? '', /black queen/i)
-  await button('White to move').click()
-  await button('Black to move').waitFor()
+  await turn('White', false).click()
+  await turn('White', true).waitFor()
   await button('Correct the pieces').click()
   await button('Open position').click()
-  await button('Black to move').waitFor()
+  await turn('White', true).waitFor()
   await button('Plyhouse home').click()
   await page.getByText('1 chess study').waitFor()
+  const before = await home.boundingBox()
   await pastePicture(page, await button('Library').screenshot())
-  await page.getByRole('alert').filter({ hasText: 'No chess or checkers position found' }).waitFor()
-  await button('Dismiss').click()
+  const alert = page.getByRole('alert')
+  await alert.getByText('No board found').waitFor()
+  // Messages lie above the page, which stays where it is.
+  assert.deepEqual(await home.boundingBox(), before)
   await pastePicture(page, Buffer.from('This is no picture.'))
-  await page.getByRole('alert').filter({ hasText: 'This picture could not be opened.' }).waitFor()
-  await button('Dismiss').click()
+  await alert.getByText('This picture can’t be opened').waitFor()
+  assert.equal(await alert.count(), 1)
+  await fadesOut(alert, () => button('Dismiss').click())
+  assert.deepEqual(await home.boundingBox(), before)
   await button(/^Play a friend/).click()
   await button('Start game').click()
   await page.locator('[data-square="e2"]').click()
@@ -98,21 +109,21 @@ async function readScreenshots(page: Page): Promise<void> {
   assert.match((await pieceOn('e4')) ?? '', /white pawn/i)
   await pastePicture(page, stream)
   await button('Leave game').click()
-  await page.getByText('Position from your screenshot.').waitFor()
+  await card.waitFor()
   assert.match((await pieceOn('c3')) ?? '', /white knight/i)
   // Nobody has to say that this one shows checkers.
   await pastePicture(page, await readFile('tests/screenshots/checkers-stream.png'))
   await page.getByRole('group', { name: 'Checkers board' }).waitFor()
-  await page.getByText('Position from your screenshot.').waitFor()
+  await card.waitFor()
   assert.match((await pieceOn('26')) ?? '', /black king/)
   assert.match((await pieceOn('4')) ?? '', /white king/)
   assert.match((await pieceOn('12')) ?? '', /white man/)
-  await button('White to move').click()
-  await button('Black to move').waitFor()
+  await turn('White', false).click()
+  await turn('White', true).waitFor()
   await button('Correct the pieces').click()
   await button('Square 26, black king').press('Delete')
   await button('Open position').click()
-  await button('Black to move').waitFor()
+  await turn('White', true).waitFor()
   assert.equal(await pieceOn('26'), 'Square 26')
   await button('Plyhouse home').click()
   await page.getByText('1 checkers study').waitFor()
@@ -177,7 +188,7 @@ async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<voi
   await close()
   assert.match(
     await closing.evaluate(({ animation }) => animation),
-    /^(exit|ph-fold|ph-disappear)$/
+    /^(exit|ph-fold|ph-disappear|ph-message-out)$/
   )
   await popup.waitFor({ state: 'hidden' })
 }
@@ -597,10 +608,8 @@ async function askAboutEngine(folder: string): Promise<void> {
     assert.deepEqual(saved.options, { Hash: 32 })
     await settings.getByRole('button', { name: 'Done' }).click()
     await button('Resume').click()
-    await page
-      .getByRole('alert')
-      .getByText('Strange Engine made an illegal move: e2e5. The game was stopped.')
-      .waitFor()
+    const alert = page.getByRole('alert').filter({ hasText: 'The game was stopped' })
+    await alert.getByText('Strange Engine made an illegal move: e2e5.').waitFor()
     await button('New game').waitFor()
   })
 }
@@ -899,6 +908,16 @@ async function checkVersion(page: Page, app: ElectronApplication): Promise<void>
   await page.getByRole('button', { name: 'About Plyhouse' }).click()
   await says('Unsigned update. Don’t install it.')
   await fadesOut(about, () => page.keyboard.press('Escape'))
+  // Home leads here too, and makes no room for it.
+  const place = (): Promise<unknown> => page.locator('.ph-home-layout').boundingBox()
+  const picker = (): Promise<unknown> => page.locator('.ph-game-picker').boundingBox()
+  const before = [await place(), await picker()]
+  await send('plyhouse:update-notice', { version: '99.0.0', action: 'download' })
+  await page.getByRole('button', { name: 'Update to 99.0.0' }).click()
+  assert.deepEqual([await place(), await picker()], before)
+  await says('Version 99.0.0 is available.')
+  await fadesOut(about, () => page.keyboard.press('Escape'))
+  await send('plyhouse:update-notice', null)
 }
 
 /** Games that cannot be saved stay out, and a full disk keeps nobody in a study. */
@@ -908,8 +927,10 @@ async function keepWayOut(page: Page, app: ElectronApplication): Promise<void> {
   const home = page.getByRole('main', { name: 'Home' })
   await pasteText(page, `[Event "${'x'.repeat(2001)}"]\n\n1. e4`)
   await alert.getByText('A tag of a game has at most 2,000 characters.').waitFor()
-  await pasteText(page, 'x'.repeat(20_000))
-  await alert.getByText('Could not import: Invalid PGN move: xxx').waitFor()
+  await pasteText(page, 'This is no game.')
+  await alert.getByText('No game found').waitFor()
+  await pasteText(page, `1. ${'x'.repeat(20_000)}`)
+  await alert.getByText(/^x{40}… can’t be played as the first move\.$/).waitFor()
   assert.ok((await alert.boundingBox())!.height < 100)
   await home.waitFor()
 
@@ -939,7 +960,14 @@ async function keepWayOut(page: Page, app: ElectronApplication): Promise<void> {
       dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath })
     }, file)
     await note.fill('Only here')
-    await alert.getByText('Could not save study: The disk is full.').waitFor()
+    await alert
+      .filter({ hasText: 'Your study isn’t saved' })
+      .getByText('The disk is full.')
+      .waitFor()
+    // The same trouble again leaves the message where it is.
+    await button('Try again').click()
+    await page.getByText('Save failed').waitFor()
+    assert.equal(await alert.count(), 1)
     await button('File').click()
     await button('Export PGN').click()
     await waitUntil(async () =>

@@ -43,7 +43,7 @@ export function useLiveAnalysis({
   depth,
   multiPV,
   finishedOnly,
-  onError
+  onEnd
 }: {
   api: PlyhouseAPI | undefined
   active: boolean
@@ -64,7 +64,8 @@ export function useLiveAnalysis({
   multiPV: number
   /** Show only finished searches. */
   finishedOnly: boolean
-  onError: (error: unknown) => void
+  /** Hears of each search that ends, and why if it failed. */
+  onEnd: (error?: unknown) => void
 }): LiveAnalysis {
   const [shown, setShown] = useState<LiveAnalysis>(OFF)
   const [memory] = useState(() => new EvalMemory())
@@ -144,6 +145,7 @@ export function useLiveAnalysis({
           off()
           latest = result.lines
           learn(true)
+          onEnd()
         },
         (error) => {
           if (!current) return
@@ -152,7 +154,7 @@ export function useLiveAnalysis({
           // A rejected request (for example, invalid history) may not have replaced the old one.
           api.cancelSearch('live').catch(() => undefined)
           show(false)
-          if (!isCancelled(error)) onError(error)
+          if (!isCancelled(error)) onEnd(error)
         }
       )
     return () => {
@@ -175,7 +177,7 @@ export function useLiveAnalysis({
     multiPV,
     finishedOnly,
     memory,
-    onError
+    onEnd
   ])
 
   return shown

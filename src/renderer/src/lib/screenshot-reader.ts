@@ -1,7 +1,10 @@
 import type { ScreenshotPosition } from '../../../shared/screenshot'
 
-/** What was read, or null when the picture shows no board. Otherwise why it could not be read. */
-export type ScreenshotResult = { position: ScreenshotPosition | null } | { problem: string }
+/**
+ * What was read, or null when the picture shows no board. Otherwise why its board can't be read, or
+ * null when the picture itself is broken.
+ */
+export type ScreenshotResult = { position: ScreenshotPosition | null } | { problem: string | null }
 export interface ScreenshotRequest {
   id: number
   picture: Blob
@@ -27,7 +30,7 @@ function startWorker(): Worker {
   started.addEventListener('error', () => {
     worker = undefined
     started.terminate()
-    for (const answer of waiting.values()) answer({ problem: 'This picture could not be read.' })
+    for (const answer of waiting.values()) answer({ problem: null })
     waiting.clear()
   })
   return started

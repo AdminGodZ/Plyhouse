@@ -1,3 +1,4 @@
+import type { Problem } from './problems'
 import type {
   Arrow,
   Clock,
@@ -62,8 +63,11 @@ export interface PlyhouseController {
   page: 'home' | 'workspace'
   goHome(): Promise<void>
   setMode(mode: Mode): void
-  error: string | null
-  clearError(): void
+  /** The last thing that went wrong, until it is dismissed or right again. */
+  problem: Problem | null
+  report(problem: Problem): void
+  /** Takes the message away, if it is one of `these`. */
+  dismissProblem(these?: (problem: Problem) => boolean): void
   saveStatus: 'saving' | 'saved' | 'error'
   /**
    * Starts a study of `kind` (default: the open study's game) from `fen` or the start position.
@@ -77,7 +81,8 @@ export interface PlyhouseController {
   readStudy(id: string): Promise<GameDocument>
   deleteStudy(id: string): Promise<void>
   renameStudy(title: string): void
-  importText(text: string, onError?: (message: string) => void): Promise<boolean>
+  /** Whether the game in `text` opened. If not, `onProblem` (default: `report`) hears why. */
+  importText(text: string, onProblem?: (problem: Problem) => void): Promise<boolean>
   /** The text of a chosen file, or the picture for `useScreenshot` to read. Null when cancelled. */
   chooseFile(): Promise<string | Blob | null>
   exportFile(): Promise<void>

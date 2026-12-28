@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronRight, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import type { PlyhouseController } from '@/lib/controller-types'
+import { inDialog, importProblem, type Problem } from '@/lib/problems'
 import { pictureIn } from '@/lib/screenshot-reader'
 import { movesText, resultText } from '@/lib/study-text'
 import { GAMES, gameKind, type GameKind } from '../../../../shared/games'
@@ -13,6 +14,7 @@ import { importGame } from '../../../../shared/import-game'
 import type { GameDocument } from '../../../../shared/types'
 import { messageOf } from '@/lib/requests'
 import { BoardThumbnail } from './BoardThumbnail'
+import { ProblemNote } from './Message'
 
 const TOO_LONG = 'Choose a game or position file smaller than 2 MB.'
 const PASTE_KEYS = window.api?.platform === 'darwin' ? ['⌘', 'V'] : ['Ctrl', 'V']
@@ -51,18 +53,29 @@ export function ImportGame({
   kind,
   close,
   onLibrary,
-  onPicture
+  onPicture,
+  reading
 }: {
   c: PlyhouseController
   kind: GameKind
   close: () => void
   onLibrary: () => void
   onPicture: (picture: Blob) => void
+  /** A picture is being read, for longer than usual. */
+  reading: boolean
 }): React.JSX.Element {
   const [text, setText] = useState('')
   const [typing, setTyping] = useState(false)
   const [found, setFound] = useState<GameDocument | null>(null)
-  const [error, setError] = useState('')
+  const [wrong, setWrong] = useState<Problem | string | null>(null)
+  const { dismissProblem } = c
+  // Pictures say it there. They are read for the whole window.
+  const problem = wrong ?? (c.problem && inDialog(c.problem) ? c.problem : null)
+  const clear = useCallback(() => {
+    setWrong(null)
+    dismissProblem(inDialog)
+  }, [dismissProblem])
+  useEffect(() => clear, [clear])
   const [over, setOver] = useState(false)
   const { fileFormat } = GAMES[kind]
   const chess = kind === 'chess'
@@ -74,32 +87,32 @@ export function ImportGame({
 
   /** Shows the game in `value`, or the text itself with what is wrong in it. */
   const read = (value: string): void => {
-    if (value.length > MAX_GAME_TEXT) return setError(TOO_LONG)
+    clear()
+    if (value.length > MAX_GAME_TEXT) return setWrong(TOO_LONG)
     if (!value.trim()) return
     setText(value)
     try {
       setFound(importGame(value))
-      setError('')
       setTyping(false)
-    } catch (problem) {
+    } catch (error) {
       setFound(null)
-      setError(`Could not read this game: ${messageOf(problem)}`)
+      setWrong(importProblem(error))
       setTyping(true)
     }
   }
   const open = (): void => {
-    void c.importText(text, setError).then((opened) => {
+    void c.importText(text, setWrong).then((opened) => {
       if (opened) close()
     })
   }
   const readFile = async (file: Promise<string | Blob | null>): Promise<void> => {
-    setError('')
+    clear()
     try {
       const content = await file
       if (content instanceof Blob) onPicture(content)
       else if (content) read(content)
-    } catch (problem) {
-      setError(messageOf(problem))
+    } catch (error) {
+      setWrong(messageOf(error))
     }
   }
 
@@ -116,11 +129,7 @@ export function ImportGame({
     return () => window.removeEventListener('paste', onPaste)
   })
 
-  const alert = error && (
-    <p className="ph-error" role="alert">
-      {error}
-    </p>
-  )
+  const note = problem && <ProblemNote problem={problem} />
   return (
     <div className="flex flex-col gap-5">
       {found ? (
@@ -134,7 +143,7 @@ export function ImportGame({
               Paste another
             </Button>
           </div>
-          {alert}
+          {note}
         </div>
       ) : typing ? (
         <form
@@ -147,13 +156,13 @@ export function ImportGame({
           <Textarea
             autoFocus
             aria-label={`Moves, ${fileFormat} or FEN`}
-            aria-invalid={!!error}
+            aria-invalid={!!problem}
             className="ph-fen"
             spellCheck={false}
             placeholder={chess ? '1. e4 e5 2. Nf3 Nc6…' : '1. 11-15 23-19 2. 8-11 22-17…'}
             value={text}
             onChange={(event) => {
-              setError('')
+              clear()
               setText(event.target.value)
             }}
             onKeyDown={(event) => {
@@ -162,14 +171,14 @@ export function ImportGame({
               event.currentTarget.form?.requestSubmit()
             }}
           />
-          {alert}
-          <DialogFooter className="border-0 pt-0">
+          <DialogFooter className="ph-quiet-footer border-0 pt-0">
+            {note || <span className="flex-1" />}
             <Button
               type="button"
               variant="ghost"
               onClick={() => {
                 setTyping(false)
-                setError('')
+                clear()
               }}
             >
               Back
@@ -190,7 +199,7 @@ export function ImportGame({
               setOver(false)
               const file = event.dataTransfer.files[0]
               if (!file || pictureIn(event.dataTransfer)) return
-              if (file.size > MAX_GAME_TEXT) setError(TOO_LONG)
+              if (file.size > MAX_GAME_TEXT) setWrong(TOO_LONG)
               else void readFile(file.text())
             }}
           >
@@ -200,7 +209,13 @@ export function ImportGame({
               ))}
             </span>
             <h3>Paste a game or a screenshot</h3>
-            <p>{fileFormat}, FEN or a picture of a board. You can also drop a file here.</p>
+            {reading ? (
+              <p className="ph-shimmer">Reading the screenshot…</p>
+            ) : (
+              note || (
+                <p>{fileFormat}, FEN or a picture of a board. You can also drop a file here.</p>
+              )
+            )}
             <div className="flex gap-1">
               <Button variant="outline" onClick={() => void readFile(c.chooseFile())}>
                 <FolderOpen /> Choose file
@@ -210,7 +225,6 @@ export function ImportGame({
               </Button>
             </div>
           </div>
-          {alert}
         </div>
       )}
       {!found && !typing && yours.length > 0 && (
