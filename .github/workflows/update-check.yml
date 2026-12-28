@@ -1,0 +1,71 @@
+name: Update check
+
+# Temporary: updates real old copies from the published release.
+on:
+  push:
+    branches: [update-check-1.6.1]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ['1.5.0', '1.6.0']
+    steps:
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest https://github.com/AdminGodZ/Plyhouse/releases/download/v${{ matrix.old }}/plyhouse-windows-x64.exe -OutFile old.exe
+          Start-Process .\old.exe -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\plyhouse\plyhouse.exe"
+          $version = { (Get-Item $exe).VersionInfo.ProductVersion }
+          "installed: $(& $version)"
+          $env:ELECTRON_ENABLE_LOGGING = '1'
+          $app = Start-Process $exe -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $end = (Get-Date).AddMinutes(4)
+          while ((Get-Date) -lt $end -and -not (Select-String -Path out.txt, err.txt -Pattern 'has been downloaded to|Cannot download|Could not|Refused' -Quiet)) { Start-Sleep 2 }
+          Get-Content out.txt, err.txt | Select-String 'update|download|Full:|version|differential|blockmap|Could not|Refused'
+          Start-Sleep 5
+          "closed: $($app.CloseMainWindow())"
+          $app.WaitForExit(60000) | Out-Null
+          $end = (Get-Date).AddMinutes(3)
+          while ((Get-Date) -lt $end -and (-not (Test-Path $exe) -or (& $version) -notlike '1.6.1*')) { Start-Sleep 2 }
+          Start-Sleep 10
+          "installed: $(& $version)"
+          $new = Start-Process $exe -PassThru -RedirectStandardOutput out2.txt -RedirectStandardError err2.txt
+          Start-Sleep 20
+          Get-Content out2.txt, err2.txt | Select-String 'update|version'
+          "still running: $(-not $new.HasExited)"
+          if ((& $version) -notlike '1.6.1*' -or $new.HasExited) { exit 1 }
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ['1.5.0', '1.6.0']
+    steps:
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libfuse2 xvfb > /dev/null
+          get() { curl -fsSL -o "$2" "https://github.com/AdminGodZ/Plyhouse/releases/download/$1/plyhouse-linux-x86_64.AppImage"; }
+          mkdir app
+          get v${{ matrix.old }} app/plyhouse-linux-x86_64.AppImage && get v1.6.1 new.AppImage
+          chmod +x app/*.AppImage
+          want=$(sha256sum < new.AppImage)
+          echo "before: $(sha256sum < app/plyhouse-linux-x86_64.AppImage)"
+          Xvfb :99 -screen 0 1280x800x24 & export DISPLAY=:99; sleep 2
+          ELECTRON_ENABLE_LOGGING=1 app/plyhouse-linux-x86_64.AppImage --no-sandbox > out.txt 2>&1 & 
+          for _ in $(seq 120); do grep -Eq 'has been downloaded to|Cannot download|Could not (check|start|download)|Refused' out.txt && break; sleep 2; done
+          grep -Ei 'update|download|Full:|differential|blockmap|Could not|Refused' out.txt || cat out.txt
+          sleep 5
+          pgrep -af plyhouse | grep -v -- --type= || true
+          pkill -TERM -o -f '^/tmp/.mount_[^ ]*/plyhouse' || true
+          for _ in $(seq 60); do [ "$(sha256sum < app/plyhouse-linux-x86_64.AppImage)" = "$want" ] && break; sleep 2; done
+          echo "after:  $(sha256sum < app/plyhouse-linux-x86_64.AppImage)"; echo "want:   $want"
+          test "$(sha256sum < app/plyhouse-linux-x86_64.AppImage)" = "$want"
+          app/plyhouse-linux-x86_64.AppImage --no-sandbox > out2.txt 2>&1 & 
+          sleep 15; grep -Ei 'update|version|error' out2.txt || true
+          pgrep -f 'plyhouse.*--no-sandbox' > /dev/null && echo 'still running'
