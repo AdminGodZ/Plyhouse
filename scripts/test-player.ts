@@ -888,6 +888,16 @@ async function checkVersion(page: Page, app: ElectronApplication): Promise<void>
   await says('Version 99.0.0 is available.')
   await button('Download').waitFor()
   assert.equal(await height(), opened)
+  await send('plyhouse:update-notice', { version: '99.0.0', action: 'refuse' })
+  await says('Unsigned update. Don’t install it.')
+  assert.equal(await button('Download').count(), 0)
+  assert.equal(await height(), opened)
+  await fadesOut(about, () => page.keyboard.press('Escape'))
+  assert.equal(await page.locator('.ph-update').count(), 0)
+  await answer({ state: 'unsigned' })
+  await send('plyhouse:update-notice', null)
+  await page.getByRole('button', { name: 'About Plyhouse' }).click()
+  await says('Unsigned update. Don’t install it.')
   await fadesOut(about, () => page.keyboard.press('Escape'))
 }
 

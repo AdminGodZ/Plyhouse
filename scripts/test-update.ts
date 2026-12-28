@@ -1,6 +1,6 @@
 /**
  * Updates an installed Plyhouse. The release workflow runs it on every system, after
- * scripts/test-package.ts, and before it publishes the downloads.
+ * scripts/test-package.ts, and before it drafts the release.
  *
  *   node --import tsx scripts/test-update.ts <executable or AppImage> <downloads> [screenshots]
  *
@@ -8,10 +8,11 @@
  * The installed copy, changed a little beforehand, has to fetch it, replace itself when it quits,
  * and open again after "Restart now".
  * macOS and the Debian package: the app has to offer the right file.
+ * Everywhere, it first has to refuse a release that somebody else signed.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import {
   createReadStream,
   existsSync,
@@ -27,6 +28,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+import { releaseText, type Release } from '../src/main/signed-release'
 
 const MINUTE = 60_000
 const VERSION = '99.0.0'
@@ -56,14 +58,38 @@ async function until(what: string, ready: () => boolean, timeout = 2 * MINUTE): 
   console.log(`  ${what}`)
 }
 
+/** Stands in for the owner's key. The installed copy gets to know it. */
+const owner = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+const stranger = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+const knownKeys = [owner.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')]
+
+/** The file `signature.json` of a release with these downloads. */
+function signature(files: string[], { privateKey }: typeof owner): string {
+  const sha512 = (file: string): string =>
+    createHash('sha512')
+      .update(readFileSync(join(downloads, file)))
+      .digest('base64')
+  const release: Release = {
+    version: VERSION,
+    files: Object.fromEntries(files.map((file) => [file, sha512(file)]))
+  }
+  const signed = sign('sha256', Buffer.from(releaseText(release)), privateKey)
+  return JSON.stringify({ ...release, signature: signed.toString('base64') })
+}
+
 /** Offers the download as a newer version, like the files of a GitHub release. */
-async function offer(info: string): Promise<{ server: Server; url: string }> {
+async function offer(
+  info: string
+): Promise<{ server: Server; url: string; signedBy: (who: typeof owner) => void }> {
   const text = readFileSync(join(downloads, info), 'utf8')
   const feed = text.replace(/^version: .*$/m, `version: ${VERSION}`)
   assert.notEqual(feed, text)
+  const files = [...text.matchAll(/^ +- url: (.+)$/gm)].map(([, file]) => file)
+  let signed = ''
   const server = createServer(async (request, response) => {
     const name = basename(new URL(request.url!, 'http://localhost').pathname)
     if (name === info) return void response.end(feed)
+    if (name === 'signature.json') return void response.end(signed)
     const file = join(downloads, name)
     if (!existsSync(file)) return void response.writeHead(404).end()
     response.writeHead(200, { 'Content-Length': statSync(file).size })
@@ -75,7 +101,11 @@ async function offer(info: string): Promise<{ server: Server; url: string }> {
     response.end()
   })
   await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
-  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
+  return {
+    server,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    signedBy: (who) => (signed = signature(files, who))
+  }
 }
 
 /** Processes started from a path that contains `part`. */
@@ -116,6 +146,17 @@ interface Installed {
   runsFrom: string
 }
 
+/** Points an installed copy to the server, and to the key that signs there. */
+function pointTo(url: string, resources: string): void {
+  const settings = join(resources, 'app.asar.unpacked', 'resources', 'update.json')
+  assert.ok(existsSync(settings), 'The package has no update.json.')
+  writeFileSync(settings, JSON.stringify({ release: `${url}/signature.json`, keys: knownKeys }))
+  writeFileSync(
+    join(resources, 'app-update.yml'),
+    `provider: generic\nurl: ${url}\nupdaterCacheDirName: plyhouse-updater\n`
+  )
+}
+
 function windows(): Installed {
   const folder = dirname(resolve(executable))
   const license = join(folder, 'resources', 'LICENSE.txt')
@@ -130,10 +171,7 @@ function windows(): Installed {
     open: () => open(resolve(executable)),
     age: (url) => {
       writeFileSync(license, 'old')
-      writeFileSync(
-        config,
-        `provider: generic\nurl: ${url}\nupdaterCacheDirName: plyhouse-updater\n`
-      )
+      pointTo(url, join(folder, 'resources'))
     },
     isUpdated: () =>
       existsSync(license) &&
@@ -158,14 +196,24 @@ function appImage(): Installed {
     open: () => open(join(folder, 'AppRun'), { APPIMAGE: file, APPDIR: folder }),
     age: (url) => {
       writeFileSync(file, 'old', { mode: 0o755 })
-      writeFileSync(
-        config,
-        `provider: generic\nurl: ${url}\nupdaterCacheDirName: plyhouse-updater\n`
-      )
+      pointTo(url, join(folder, 'resources'))
     },
     isUpdated: () => existsSync(file) && statSync(file).size > 3 && hash(file) === wanted,
     runsFrom: '/.mount_Plyhou'
   }
+}
+
+/** About Plyhouse says that somebody else signed this release. */
+async function refusesStranger(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'About Plyhouse' }).click()
+  const about = page.getByRole('dialog', { name: 'Plyhouse', exact: true })
+  await about.getByText('Unsigned update. Don’t install it.').waitFor()
+  await about.getByRole('button', { name: 'Check again' }).waitFor()
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'about-unsigned.png') })
+  await about.getByRole('button', { name: 'Close' }).click()
+  await about.waitFor({ state: 'hidden' })
+  assert.equal(await page.getByRole('status').filter({ hasText: VERSION }).count(), 0)
+  console.log('  refuses what somebody else signed')
 }
 
 /** About Plyhouse shows how far the download is, and then that it's ready. */
@@ -186,13 +234,18 @@ async function followDownload(page: Page): Promise<void> {
 }
 
 async function selfUpdate(installed: Installed): Promise<void> {
-  const { server, url } = await offer(installed.info)
+  const { server, url, signedBy } = await offer(installed.info)
   try {
     for (const restart of [false, true]) {
       console.log(restart ? 'Restart now' : 'Quit')
       installed.age(url)
+      signedBy(restart ? owner : stranger)
       const page = await installed.open()
-      if (!restart) await followDownload(page)
+      if (!restart) {
+        await refusesStranger(page)
+        signedBy(owner)
+        await followDownload(page)
+      }
       const message = page.getByRole('status').filter({ hasText: `Plyhouse ${VERSION} is ready.` })
       await message.waitFor({ timeout: 3 * MINUTE })
       console.log('  downloaded')
@@ -226,15 +279,39 @@ async function selfUpdate(installed: Installed): Promise<void> {
 
 async function offersDownload(file: string): Promise<void> {
   const page = await open(resolve(executable))
-  // Answers for GitHub and the browser.
-  await app!.evaluate(({ session, shell }, version) => {
-    const seen: string[] = []
-    // The connection that Plyhouse uses (network() in confine-page.ts).
-    const network = session.fromPartition('electron-updater', { cache: false })
-    Object.assign(globalThis, { seen, network })
-    network.fetch = async () => new Response(JSON.stringify({ tag_name: `v${version}` }))
-    shell.openExternal = async (url) => void seen.push(url)
-  }, VERSION)
+  // Answers for GitHub and the browser, and lets the app know the owner's key. The file with the keys
+  // can't change here: the Mac's signature covers it, and the Debian package belongs to root.
+  const answer = (signed: string): Promise<void> =>
+    app!.evaluate(
+      ({ session, shell }, [text, settings]) => {
+        const seen: string[] = []
+        // The connection that Plyhouse uses (network() in confine-page.ts).
+        const network = session.fromPartition('electron-updater', { cache: false })
+        Object.assign(globalThis, { seen, network })
+        network.fetch = async (address) => {
+          if (address !== JSON.parse(settings).release) throw new Error(`Asked for ${address}`)
+          return new Response(text)
+        }
+        shell.openExternal = async (url) => void seen.push(url)
+        const fs = process.getBuiltinModule('fs')
+        const read = fs.readFileSync
+        fs.readFileSync = ((file: string, ...rest: []) =>
+          String(file).endsWith('update.json')
+            ? settings
+            : read(file, ...rest)) as typeof fs.readFileSync
+        process.getBuiltinModule('module').syncBuiltinESMExports()
+      },
+      [
+        signed,
+        JSON.stringify({
+          release: 'https://github.com/AdminGodZ/Plyhouse/releases/latest/download/signature.json',
+          keys: knownKeys
+        })
+      ] as const
+    )
+  await answer(signature([file], stranger))
+  await refusesStranger(page)
+  await answer(signature([file], owner))
   await app!.evaluate(({ Menu }) => {
     const items = Menu.getApplicationMenu()!.items.flatMap((menu) => menu.submenu?.items ?? [])
     items.find((item) => item.label.startsWith('Check for updates'))!.click()
@@ -250,8 +327,9 @@ async function offersDownload(file: string): Promise<void> {
   await offer.getByText('After the download').waitFor()
   if (screenshots) await page.screenshot({ path: join(screenshots, 'update.png') })
   const seen = await app!.evaluate(() => (globalThis as unknown as { seen: string[] }).seen)
-  assert.deepEqual(seen, [`https://github.com/AdminGodZ/Plyhouse/releases/latest/download/${file}`])
-  assert.ok(existsSync(join(downloads, file)), `The release has no ${file}.`)
+  assert.deepEqual(seen, [
+    `https://github.com/AdminGodZ/Plyhouse/releases/download/v${VERSION}/${file}`
+  ])
   await app!.close()
   console.log(`Offers ${file}`)
 }

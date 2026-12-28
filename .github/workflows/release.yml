@@ -2,8 +2,9 @@ name: Release
 
 # Builds the downloads for Windows, Linux and macOS, installs each one, uses the app
 # (scripts/test-package.ts) and updates it (scripts/test-update.ts), on a clean machine. A tag such as
-# v1.0.0 then publishes them as a GitHub release, where installed copies find them. Without a tag, by
-# hand or on a pull request that touches the packaging or the updates, it stops after the tests.
+# v1.0.0 then puts them into the draft of a GitHub release. It becomes public, and installed copies
+# find it, once the owner signs it: npm run sign-release. Without a tag, by hand or on a pull request
+# that touches the packaging or the updates, it stops after the tests.
 #
 # GitHub often has no Mac with Apple silicon free and gives up on the job after 15 minutes. So the
 # download for these Macs is made on an Intel Mac, and its test is the only one that a release can do
@@ -27,7 +28,10 @@ on:
       - scripts/compress-dmg.mjs
       - scripts/test-package.ts
       - scripts/test-update.ts
+      - scripts/sign-release.ts
+      - resources/update.json
       - src/main/engine-loader.ts
+      - src/main/signed-release.ts
       - src/main/update*.ts
 
 permissions:
@@ -208,7 +212,7 @@ jobs:
   test:
     name: Test on ${{ matrix.name }}
     needs: package
-    # One failed package doesn't keep the others from being tested. Publishing needs all of them.
+    # One failed package doesn't keep the others from being tested. The release needs all of them.
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
@@ -294,7 +298,7 @@ jobs:
     steps: *test-steps
 
   release:
-    name: Publish the release
+    name: Draft the release
     needs: [package, test, test-apple-silicon]
     # A failed test on Apple silicon stops the release. One that found no machine doesn't.
     if: >-
@@ -317,13 +321,13 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
-      - name: Publish
+      - name: Draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Five downloads, and three files that tell installed copies about them. The release only
-          # becomes public once all of them are there.
+          # Five downloads, and three files that tell installed copies about them. The last file, the
+          # signature, comes from the owner's Mac.
           ls dist
           test "$(ls dist | wc -l)" = 8
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Plyhouse ${GITHUB_REF_NAME#v}" \
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Plyhouse ${GITHUB_REF_NAME#v}" \
             --notes-file .github/release-notes.md

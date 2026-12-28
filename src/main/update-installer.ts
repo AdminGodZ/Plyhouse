@@ -3,17 +3,17 @@ import { accessSync, constants, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AppImageUpdater, NsisUpdater } from 'electron-updater'
 import { network } from './confine-page'
-import { isNewer, runsFromAppImage, type PackageKind, type UpdateInstaller } from './updates'
+import { UnsignedRelease, keepSigned, readRelease, type Release } from './signed-release'
+import { FILES, runsFromAppImage, type PackageKind, type UpdateInstaller } from './updates'
 
-const LATEST = 'https://api.github.com/repos/AdminGodZ/Plyhouse/releases/latest'
-
-export async function latestVersion(): Promise<string> {
-  const response = await network().fetch(LATEST, {
-    headers: { Accept: 'application/vnd.github+json' },
-    signal: AbortSignal.timeout(20_000)
-  })
+/** The newest release that scripts/sign-release.ts has signed and made public. */
+export async function latestRelease(): Promise<Release> {
+  const settings = readFileSync(join(__dirname, '../../resources/update.json'), 'utf8')
+  const { release, keys } = JSON.parse(settings) as { release: string; keys: string[] }
+  const response = await network().fetch(release, { signal: AbortSignal.timeout(20_000) })
+  if (response.status === 404) throw new UnsignedRelease('The newest release has no signature.')
   if (!response.ok) throw new Error(`GitHub answered with ${response.status}.`)
-  return String(((await response.json()) as { tag_name?: unknown }).tag_name)
+  return readRelease(await response.text(), keys)
 }
 
 /** Which of the downloads this app came from, or null when it was built by hand. */
@@ -50,22 +50,31 @@ export function updateInstaller(
     }
   }
   let updater: NsisUpdater | AppImageUpdater | undefined
+  let signed: Release
   return {
-    start: async () => {
+    start: async (release) => {
+      signed = release
       if (!updater) {
         const { AppImageUpdater, NsisUpdater } = await import('electron-updater')
         updater = kind === 'windows' ? new NsisUpdater() : new AppImageUpdater()
         // The library would send GitHub a random number that stays the same for this computer.
         updater.requestHeaders = { 'x-user-staging-id': '' }
         updater.on('download-progress', ({ percent }) => onProgress(percent))
-        // The library itself would also take a beta.
+        // It asks this before it downloads anything. Later, it compares the file with the SHA-512.
         const { isUpdateSupported } = updater
-        updater.isUpdateSupported = (info) =>
-          isNewer(info.version, app.getVersion()) && isUpdateSupported(info)
+        updater.isUpdateSupported = (info) => {
+          keepSigned(info, signed, FILES[kind])
+          return isUpdateSupported(info)
+        }
       }
       const result = await updater.checkForUpdates()
       if (!result?.isUpdateAvailable || !result.downloadPromise) return null
-      return { version: result.updateInfo.version, downloaded: result.downloadPromise }
+      return {
+        downloaded: result.downloadPromise.catch((error) => {
+          if (error.code !== 'ERR_CHECKSUM_MISMATCH') throw error
+          throw new UnsignedRelease(error.message)
+        })
+      }
     },
     installAndRestart: () => updater?.quitAndInstall(true, true)
   }

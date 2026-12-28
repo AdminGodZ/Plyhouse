@@ -7,10 +7,10 @@ import type { UpdateCheck, UpdateNotice } from '../../../../shared/types'
 
 type Found = UpdateCheck | { state: 'checking' } | { state: 'offline' }
 
-const fromNotice = ({ version, action }: UpdateNotice): Found => ({
-  state: action === 'restart' ? 'ready' : 'available',
-  version
-})
+const fromNotice = ({ version, action }: UpdateNotice): Found =>
+  action === 'refuse'
+    ? { state: 'unsigned' }
+    : { state: action === 'restart' ? 'ready' : 'available', version }
 
 async function askForUpdates(): Promise<Found> {
   try {
@@ -87,6 +87,7 @@ export function VersionCheck({
     checking: 'Checking for updates…',
     current: 'You have the newest version.',
     offline: 'Couldn’t reach GitHub. Are you online?',
+    unsigned: 'Unsigned update. Don’t install it.',
     downloading: `Downloading ${newer}${percent === null ? '…' : `, ${Math.floor(percent)}%`}`,
     available: opened ? 'Quit Plyhouse, then open the download.' : `Version ${newer} is available.`,
     ready: `${newer} is ready. It installs when you quit.`
@@ -116,7 +117,7 @@ export function VersionCheck({
         </div>
         <Words id={`${found.state} ${opened}`} text={text} />
         <div className="ph-version-actions" key={found.state}>
-          {(found.state === 'current' || found.state === 'offline') && (
+          {['current', 'offline', 'unsigned'].includes(found.state) && (
             <Button size="sm" variant="outline" onClick={() => setAnswer({ state: 'checking' })}>
               Check again
             </Button>

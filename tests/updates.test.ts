@@ -10,13 +10,16 @@ import {
   runsFromAppImage,
   type UpdateInstaller
 } from '../src/main/updates'
+import { UnsignedRelease, type Release } from '../src/main/signed-release'
 import type { UpdateNotice } from '../src/shared/types'
+
+const release = (version: string): Release => ({ version, files: {} })
 
 function setup(
   installer: UpdateInstaller | null,
-  latest: () => Promise<string>
-): { updates: Updates; announced: UpdateNotice[] } {
-  const announced: UpdateNotice[] = []
+  latest: () => Promise<Release> = async () => release('1.2.0')
+): { updates: Updates; announced: (UpdateNotice | null)[] } {
+  const announced: (UpdateNotice | null)[] = []
   const updates = new Updates({
     current: '1.1.0',
     installer,
@@ -25,7 +28,6 @@ function setup(
   })
   return { updates, announced }
 }
-const never = (): Promise<string> => Promise.reject(new Error('should not be asked'))
 const quiet = async (run: () => Promise<void>): Promise<void> => {
   const { error } = console
   console.error = () => {}
@@ -45,14 +47,14 @@ test('only a higher, finished version counts as newer', () => {
 })
 
 test('a system that cannot update itself offers the download, once per version', async () => {
-  let latest = 'v1.1.0'
-  const { updates, announced } = setup(null, async () => latest)
+  let latest = '1.1.0'
+  const { updates, announced } = setup(null, async () => release(latest))
   assert.deepEqual(await updates.check(), { state: 'current' })
-  latest = 'v1.2.0'
+  latest = '1.2.0'
   assert.deepEqual(await updates.check(), { state: 'available', version: '1.2.0' })
   await updates.check()
   assert.deepEqual(announced, [{ version: '1.2.0', action: 'download' }])
-  latest = 'v1.3.0'
+  latest = '1.3.0'
   await updates.check()
   assert.deepEqual(updates.notice, { version: '1.3.0', action: 'download' })
 })
@@ -61,16 +63,14 @@ test('an update downloads first, and only then asks for a restart', async () => 
   let finish = (): void => {}
   let starts = 0
   let installs = 0
-  const { updates, announced } = setup(
-    {
-      start: async () => {
-        starts++
-        return { version: '1.2.0', downloaded: new Promise<void>((resolve) => (finish = resolve)) }
-      },
-      installAndRestart: () => installs++
+  const { updates, announced } = setup({
+    start: async ({ version }) => {
+      assert.equal(version, '1.2.0')
+      starts++
+      return { downloaded: new Promise<void>((resolve) => (finish = resolve)) }
     },
-    never
-  )
+    installAndRestart: () => installs++
+  })
   assert.deepEqual(await updates.check(), { state: 'downloading', version: '1.2.0' })
   assert.deepEqual(await updates.check(), { state: 'downloading', version: '1.2.0' })
   updates.installAndRestart()
@@ -86,16 +86,12 @@ test('an update downloads first, and only then asks for a restart', async () => 
 test('a failed download offers the file, and the next check tries again', () =>
   quiet(async () => {
     let works = false
-    const { updates, announced } = setup(
-      {
-        start: async () => ({
-          version: '1.2.0',
-          downloaded: works ? Promise.resolve() : Promise.reject(new Error('connection lost'))
-        }),
-        installAndRestart: () => assert.fail('nothing to install')
-      },
-      never
-    )
+    const { updates, announced } = setup({
+      start: async () => ({
+        downloaded: works ? Promise.resolve() : Promise.reject(new Error('connection lost'))
+      }),
+      installAndRestart: () => assert.fail('nothing to install')
+    })
     await updates.check()
     await new Promise((resolve) => setImmediate(resolve))
     updates.installAndRestart()
@@ -108,13 +104,48 @@ test('a failed download offers the file, and the next check tries again', () =>
     ])
   }))
 
+test('a file that is not the signed one is refused, and the next check tries again', () =>
+  quiet(async () => {
+    let arrives: Promise<unknown> = Promise.reject(new UnsignedRelease('another file'))
+    const { updates, announced } = setup({
+      start: async () => ({ downloaded: arrives }),
+      installAndRestart: () => assert.fail('nothing to install')
+    })
+    await updates.check()
+    await new Promise((resolve) => setImmediate(resolve))
+    const refused = { version: '1.2.0', action: 'refuse' }
+    assert.deepEqual([announced, updates.notice], [[refused], refused])
+    arrives = new Promise(() => {})
+    assert.deepEqual(await updates.check(), { state: 'downloading', version: '1.2.0' })
+    assert.deepEqual([announced, updates.notice], [[refused, null], null])
+  }))
+
+test('the updater only starts for a newer version', async () => {
+  const { updates } = setup(
+    { start: () => assert.fail('nothing to download'), installAndRestart: () => {} },
+    async () => release('1.1.0')
+  )
+  assert.deepEqual(await updates.check(), { state: 'current' })
+})
+
+test('what nobody signed is neither installed nor offered', () =>
+  quiet(async () => {
+    const refuse = (): Promise<never> => Promise.reject(new UnsignedRelease('no'))
+    const installer = { start: refuse, installAndRestart: () => assert.fail('must not install') }
+    for (const { updates, announced } of [setup(null, refuse), setup(installer)]) {
+      assert.deepEqual(await updates.check(), { state: 'unsigned' })
+      updates.installAndRestart()
+      assert.deepEqual([announced, updates.notice], [[], null])
+    }
+  }))
+
 test('when the updater fails, the newest version is still found', () =>
   quiet(async () => {
     const installer: UpdateInstaller = {
       start: () => Promise.reject(new Error('no latest.yml')),
       installAndRestart: () => {}
     }
-    const { updates } = setup(installer, async () => 'v1.2.0')
+    const { updates } = setup(installer)
     assert.deepEqual(await updates.check(), { state: 'available', version: '1.2.0' })
     const offline = setup(installer, () => Promise.reject(new Error('offline')))
     await assert.rejects(offline.updates.check(), /offline/)
@@ -125,18 +156,19 @@ test('checks at the same time ask only once', async () => {
   let asked = 0
   const { updates } = setup(null, async () => {
     asked++
-    return 'v1.1.0'
+    return release('1.1.0')
   })
   await Promise.all([updates.check(), updates.check()])
   assert.equal(asked, 1)
 })
 
 test('each system gets its own file', () => {
-  const latest = 'https://github.com/AdminGodZ/Plyhouse/releases/latest'
-  assert.equal(downloadUrl('mac-arm64'), `${latest}/download/plyhouse-macos-arm64.dmg`)
-  assert.equal(downloadUrl('mac-x64'), `${latest}/download/plyhouse-macos-x64.dmg`)
-  assert.equal(downloadUrl('deb'), `${latest}/download/plyhouse-linux-amd64.deb`)
-  assert.equal(downloadUrl(null), latest)
+  const releases = 'https://github.com/AdminGodZ/Plyhouse/releases'
+  const file = (name: string): string => `${releases}/download/v1.2.0/${name}`
+  assert.equal(downloadUrl('mac-arm64', '1.2.0'), file('plyhouse-macos-arm64.dmg'))
+  assert.equal(downloadUrl('mac-x64', '1.2.0'), file('plyhouse-macos-x64.dmg'))
+  assert.equal(downloadUrl('deb', '1.2.0'), file('plyhouse-linux-amd64.deb'))
+  assert.equal(downloadUrl(null, '1.2.0'), `${releases}/tag/v1.2.0`)
 })
 
 test("another program's AppImage is not taken for Plyhouse's own", () => {
