@@ -10,7 +10,7 @@ import type {
   Preferences,
   SearchRequest
 } from './types'
-import { setupPosition } from './game'
+import { LineBoard, setupPosition } from './game'
 import { applyMove, parseFen, toFen } from './games/checkers'
 import {
   DEFAULT_BOARD_STYLE,
@@ -115,6 +115,8 @@ export function assertEnginePlays(
   if (!engineGames(engine).includes(game))
     throw new Error(`${engine.name} does not play ${GAME_NAMES[game]}. Choose another engine.`)
 }
+/** A chess move in UCI: `e2e4`, `e7e8q`. */
+const CHESS_MOVE = /^[a-h][1-8][a-h][1-8][qrbn]?$/
 /** Checkers move text as Regicide writes and reads it: `11-15`, `9x18x27` (also `X` or `:`). */
 const CHECKERS_MOVE = /^\d{1,2}(?:[-xX:]\d{1,2})+$/
 
@@ -143,8 +145,7 @@ export function validateSearch(
       throw new Error('Checkers analysis cannot be limited to chosen moves.')
   } else if (
     request.searchMoves &&
-    (request.searchMoves.length > 256 ||
-      request.searchMoves.some((move) => !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)))
+    (request.searchMoves.length > 256 || request.searchMoves.some((move) => !CHESS_MOVE.test(move)))
   )
     throw new Error('Invalid candidate moves.')
   return request
@@ -173,6 +174,8 @@ function validateCheckersPosition(request: SearchRequest): void {
   if (toFen(current) !== toFen(position))
     throw new Error('Position history does not match the requested position.')
 }
+// Searches follow a game move by move, so only the new moves have to be played.
+const histories = new LineBoard()
 function validateChessPosition(request: SearchRequest): void {
   // Stockfish crashes on a position whose side not to move is in check.
   setupPosition(request.fen)
@@ -183,18 +186,17 @@ function validateChessPosition(request: SearchRequest): void {
       request.history.moves.length > 10000
     )
       throw new Error('Invalid position history.')
-    setupPosition(request.history.initialFen)
-    const position = new Chess(request.history.initialFen)
+    const { initialFen, moves } = request.history
+    setupPosition(initialFen)
+    let reached: string
     try {
-      for (const move of request.history.moves) {
-        if (typeof move !== 'string' || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move))
-          throw new Error('Invalid history move.')
-        position.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] })
-      }
+      if (moves.some((move) => typeof move !== 'string' || !CHESS_MOVE.test(move)))
+        throw new Error('Invalid history move.')
+      reached = histories.after(initialFen, moves).fen()
     } catch {
       throw new Error('Position history contains an illegal move.')
     }
-    if (position.fen() !== new Chess(request.fen).fen())
+    if (reached !== new Chess(request.fen).fen())
       throw new Error('Position history does not match the requested position.')
   }
 }

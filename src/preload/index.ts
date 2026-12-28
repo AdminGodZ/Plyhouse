@@ -56,6 +56,13 @@ const api: PlyhouseAPI = {
       ipcRenderer.removeListener('plyhouse:review-progress', listener)
     }
   },
+  onAway: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, away: boolean): void => callback(away)
+    ipcRenderer.on('plyhouse:away', listener)
+    return () => {
+      ipcRenderer.removeListener('plyhouse:away', listener)
+    }
+  },
   about: () => ipcRenderer.invoke('plyhouse:about'),
   onShowAbout: (callback) => {
     const listener = (): void => callback()
