@@ -1,6 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Updates, downloadUrl, isNewer, type UpdateInstaller } from '../src/main/updates'
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  Updates,
+  downloadUrl,
+  isNewer,
+  runsFromAppImage,
+  type UpdateInstaller
+} from '../src/main/updates'
 import type { UpdateNotice } from '../src/shared/types'
 
 function setup(
@@ -128,4 +137,25 @@ test('each system gets its own file', () => {
   assert.equal(downloadUrl('mac-x64'), `${latest}/download/plyhouse-macos-x64.dmg`)
   assert.equal(downloadUrl('deb'), `${latest}/download/plyhouse-linux-amd64.deb`)
   assert.equal(downloadUrl(null), latest)
+})
+
+test("another program's AppImage is not taken for Plyhouse's own", () => {
+  const mounted = realpathSync(mkdtempSync(join(tmpdir(), 'plyhouse-mounted-')))
+  const link = mounted + '-link'
+  symlinkSync(mounted, link)
+  try {
+    const own = join(mounted, 'plyhouse')
+    const APPIMAGE = '/home/someone/Some.AppImage'
+    assert.equal(runsFromAppImage({ APPIMAGE, APPDIR: mounted }, own), true)
+    assert.equal(runsFromAppImage({ APPIMAGE, APPDIR: link }, own), true)
+    // The Debian package, started from an editor that is an AppImage.
+    assert.equal(runsFromAppImage({ APPIMAGE, APPDIR: mounted }, '/opt/Plyhouse/plyhouse'), false)
+    assert.equal(runsFromAppImage({ APPIMAGE, APPDIR: mounted }, `${mounted}-2/plyhouse`), false)
+    assert.equal(runsFromAppImage({ APPIMAGE, APPDIR: join(mounted, 'gone') }, own), false)
+    assert.equal(runsFromAppImage({ APPIMAGE }, own), false)
+    assert.equal(runsFromAppImage({}, own), false)
+  } finally {
+    rmSync(link)
+    rmSync(mounted, { recursive: true })
+  }
 })

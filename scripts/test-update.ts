@@ -155,7 +155,7 @@ function appImage(): Installed {
   const wanted = hash(resolve(executable))
   return {
     info: 'latest-linux.yml',
-    open: () => open(join(folder, 'AppRun'), { APPIMAGE: file }),
+    open: () => open(join(folder, 'AppRun'), { APPIMAGE: file, APPDIR: folder }),
     age: (url) => {
       writeFileSync(file, 'old', { mode: 0o755 })
       writeFileSync(

@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+import { runsFromAppImage } from '../src/main/updates'
 
 const CHESS = `[White "Ann"]
 [Black "Ben"]
@@ -158,10 +159,14 @@ async function main(): Promise<void> {
     packaged: it.isPackaged,
     system: `${process.platform}-${process.arch}`,
     runtime: process.execPath,
+    mounted: process.env.APPDIR ?? '',
     engines: `${process.resourcesPath}/engine`
   }))
   console.log(`Plyhouse ${about.version} on ${about.system}`)
   assert.deepEqual([about.version, about.packaged], [version, true])
+  // The app only updates itself as an AppImage when it lies in the folder that the AppImage names.
+  if (executable.endsWith('.AppImage'))
+    assert.ok(runsFromAppImage({ APPIMAGE: executable, APPDIR: about.mounted }, about.runtime))
   const programs = await enginePrograms(about.runtime, about.engines)
   assert.ok(programs.length === 1 && programs[0] < 1_500_000, `Programs: ${programs} bytes`)
   assert.match(engineHost(about.engines), /^error /)

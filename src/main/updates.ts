@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs'
+import { sep } from 'node:path'
 import type { UpdateCheck, UpdateNotice } from '../shared/types'
 
 /** The system's way to install updates by itself: the Windows installer or the AppImage updater. */
@@ -90,6 +92,22 @@ export class Updates {
 const RELEASES = 'https://github.com/AdminGodZ/Plyhouse/releases'
 
 export type PackageKind = 'windows' | 'mac-arm64' | 'mac-x64' | 'appimage' | 'deb'
+
+/**
+ * An AppImage passes its variables on to every program it starts. So they only count when this app
+ * lies in there too. Otherwise an update would replace somebody else's file.
+ */
+export function runsFromAppImage(
+  { APPIMAGE, APPDIR }: NodeJS.ProcessEnv,
+  executable: string
+): boolean {
+  if (!APPIMAGE || !APPDIR) return false
+  try {
+    return executable.startsWith(realpathSync(APPDIR) + sep)
+  } catch {
+    return false
+  }
+}
 
 /** The newest release's file for this computer, or the release page when Plyhouse was built by hand. */
 export function downloadUrl(kind: PackageKind | null): string {
