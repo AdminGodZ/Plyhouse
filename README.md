@@ -301,6 +301,12 @@ npm test
 
 After building, run `npm run test:player` on a desktop to exercise the controls, local play, imports and saved preferences in a temporary library.
 
+Plyhouse must not get slower. [CI](.github/workflows/ci.yml) builds each pull request and the commit in [performance-reference.txt](scripts/performance-reference.txt), then [measures both](scripts/performance.ts) in turns on the same machine: start, screenshots, large studies, live analysis, reviews, memory and size. It fails if anything got worse. The reference stays the same from one change to the next, so many small losses can't add up. Move it forward only when Plyhouse got faster or the check learned to measure something new. To compare with another built checkout yourself:
+
+```sh
+npm run test:performance -- ../reference
+```
+
 Type checking uses TypeScript 7 through the `typescript-compiler` alias. Keep the explicit compiler commands in [package.json](package.json). The `typescript` package stays at 6.0.3 for the compiler API used by typescript-eslint. ESLint 10 uses `@eslint-react/eslint-plugin`.
 
 </details>

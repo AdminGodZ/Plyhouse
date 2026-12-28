@@ -35,3 +35,37 @@ jobs:
       - run: npm run lint
       - run: npx prettier --check .
       - run: npm test
+
+  # Measures the app against a fixed older version on the same machine. See the README.
+  performance:
+    name: Performance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: plyhouse
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: plyhouse
+      - id: reference
+        run: echo "commit=$(head -c 40 scripts/performance-reference.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.reference.outputs.commit }}
+          path: reference
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: plyhouse/package-lock.json
+      - name: Build both versions
+        run: |
+          for folder in . ../reference; do
+            (cd "$folder" && npm ci --include=dev --strict-peer-deps && npx electron-vite build)
+          done
+      - name: Compare them
+        run: |
+          # Chromium's sandbox needs what Ubuntu otherwise allows only to installed programs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a -s "-screen 0 1600x1100x24" npm run test:performance -- ../reference
