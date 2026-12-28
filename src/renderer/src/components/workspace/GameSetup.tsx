@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Bot, Play, UsersRound } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Bot, ChevronLeft, Play, UsersRound } from 'lucide-react'
 import { CheckersPieceArt } from '@/components/checkers/CheckersPieceArt'
 import { CheckersPile } from '@/components/checkers/CheckersPile'
 import { ChessPiece } from '@/components/chess/ChessBoard'
@@ -7,8 +7,8 @@ import { useBoardAppearance } from '@/components/chess/piece-theme'
 import { Button } from '@/components/ui/button'
 import { Choice } from '@/components/ui/choice'
 import { DialogFooter } from '@/components/ui/dialog'
+import { NumberField } from '@/components/ui/number-field'
 import { SegmentedThumb } from '@/components/ui/segmented'
-import { Stepper } from '@/components/ui/stepper'
 import { Switch } from '@/components/ui/switch'
 import type { PlyhouseController, PlaySettings } from '@/lib/controller-types'
 import { segmentedProps } from '@/lib/segmented'
@@ -74,38 +74,42 @@ function SidePiece({ kind, sides }: { kind: GameKind; sides: Side[] }): React.JS
   )
 }
 
-/** One player's own time. */
-function ClockRow({
+/** One player's own clock: minutes, and extra seconds for each move. */
+function PlayerClock({
   name,
   clock,
-  open,
   onChange
 }: {
   name: string
   clock: Clock
-  /** Whether this side may play without a clock. */
-  open: boolean
-  onChange: (clock: Partial<Clock>) => void
+  onChange: (clock: Clock) => void
 }): React.JSX.Element {
   return (
-    <>
+    <div className="ph-player-clock">
       <b>{name}</b>
-      <Stepper
-        label={`Minutes for ${name.toLowerCase()}`}
-        value={clock.minutes}
-        min={open ? 0 : 1}
-        max={MAX_MINUTES}
-        zero="∞"
-        onChange={(minutes) => onChange({ minutes })}
-      />
-      <Stepper
-        label={`Extra seconds for ${name.toLowerCase()}`}
-        value={clock.increment}
-        min={0}
-        max={MAX_INCREMENT}
-        onChange={(increment) => onChange({ increment })}
-      />
-    </>
+      <label title="0 for no clock">
+        <NumberField
+          label={`Minutes for ${name.toLowerCase()}`}
+          value={clock.minutes}
+          min={0}
+          max={MAX_MINUTES}
+          zero="∞"
+          onChange={(minutes) => onChange({ ...clock, minutes })}
+        />
+        min
+      </label>
+      <label title="Extra seconds for each move">
+        +
+        <NumberField
+          label={`Extra seconds for ${name.toLowerCase()}`}
+          value={clock.increment}
+          min={0}
+          max={MAX_INCREMENT}
+          onChange={(increment) => onChange({ ...clock, increment })}
+        />
+        sec
+      </label>
+    </div>
   )
 }
 
@@ -133,13 +137,33 @@ export function GameSetup({
     () => c.preferences.newGame ?? { elo: 1500, minutes: 10, increment: 0 }
   )
   const { minutes, increment } = choice
-  const other = choice.opponent
+  const own: Clock = { minutes, increment }
+  const other = choice.opponent ?? own
+  const preset = choice.opponent
+    ? undefined
+    : TIMES.find(([each, extra]) => each === minutes && extra === increment)
+  /** Changes one clock. The other one is only kept apart when it is different. */
+  const setClocks = (first: Clock, second: Clock): void => {
+    const same = first.minutes === second.minutes && first.increment === second.increment
+    setChoice({ ...choice, ...first, opponent: same ? undefined : second })
+  }
   const engine = engines.find((engine) => engine.id === engineId)
   const levels = !engine || hasLevels(engine)
   const elo = levels ? choice.elo : null
-  const [custom, setCustom] = useState(
-    () => !!other || !TIMES.some(([each, extra]) => each === minutes && extra === increment)
-  )
+  const [custom, setCustom] = useState(!preset)
+  // Whoever goes to the custom time and back goes on right there with the keyboard.
+  const timesRef = useRef<HTMLDivElement>(null)
+  const switchedRef = useRef(false)
+  const showCustom = (show: boolean): void => {
+    switchedRef.current = true
+    setCustom(show)
+  }
+  useEffect(() => {
+    if (switchedRef.current)
+      timesRef.current
+        ?.querySelector<HTMLElement>(custom ? 'input' : '[aria-pressed="true"]')
+        ?.focus()
+  }, [custom])
   const names = vsEngine ? ['You', 'Computer'] : ['White', 'Black']
   const [fromCurrent, setFromCurrent] = useState(false)
   const current = c.game.nodes[c.game.currentId].fen
@@ -151,13 +175,12 @@ export function GameSetup({
       ...(vsEngine && engineId ? chosenEngine(kind, engineId) : {})
     })
     const humanSide = side === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : side
-    const clock = { minutes, increment }
     const yours = vsEngine ? humanSide : 'w'
     const settings: PlaySettings = {
       elo,
       opponent: vsEngine ? 'engine' : 'human',
       humanSide,
-      clocks: yours === 'w' ? { w: clock, b: other ?? clock } : { w: other ?? clock, b: clock },
+      clocks: yours === 'w' ? { w: own, b: other } : { w: other, b: own },
       fromCurrent
     }
     void c.startPlay(settings, kind).then(close)
@@ -233,67 +256,66 @@ export function GameSetup({
         </>
       )}
       <section className="ph-choice" aria-label="Time">
-        <h3>Time</h3>
-        <div className="ph-tiles" style={{ '--columns': 4 } as React.CSSProperties}>
-          {TIMES.map(([each, extra]) => (
+        <h3>
+          Time
+          {custom && (
+            <button type="button" onClick={() => showCustom(false)}>
+              <ChevronLeft /> Presets
+            </button>
+          )}
+        </h3>
+        {/* Both ways to pick a time share one place, so nothing moves when they change over. */}
+        <div ref={timesRef} className="ph-times">
+          <div
+            className="ph-tiles"
+            style={{ '--columns': 4 } as React.CSSProperties}
+            inert={custom}
+          >
+            {TIMES.map((time) => {
+              const [each, extra] = time
+              return (
+                <button
+                  key={`${each} ${extra}`}
+                  type="button"
+                  aria-pressed={time === preset}
+                  title={
+                    extra ? `${each} minutes each, ${extra} extra seconds per move` : undefined
+                  }
+                  onClick={() =>
+                    setClocks(
+                      { minutes: each, increment: extra },
+                      { minutes: each, increment: extra }
+                    )
+                  }
+                >
+                  {timeName(each, extra)}
+                </button>
+              )
+            })}
             <button
-              key={`${each} ${extra}`}
               type="button"
-              aria-pressed={!custom && each === minutes && extra === increment}
-              title={extra ? `${each} minutes each, ${extra} extra seconds per move` : undefined}
+              aria-pressed={!preset}
               onClick={() => {
-                setCustom(false)
-                setChoice({ ...choice, minutes: each, increment: extra, opponent: undefined })
+                showCustom(true)
+                if (preset && !minutes) setChoice({ ...choice, minutes: 10 })
               }}
             >
-              {timeName(each, extra)}
+              Custom
             </button>
-          ))}
-          <button
-            type="button"
-            aria-pressed={custom}
-            aria-expanded={custom}
-            onClick={() => {
-              setCustom(true)
-              if (!minutes) setChoice({ ...choice, minutes: 10 })
-            }}
-          >
-            Custom
-          </button>
-        </div>
-        {custom && (
-          <div className="ph-custom-time">
-            <label>
-              <Switch
-                checked={!other}
-                onCheckedChange={(same) =>
-                  setChoice({
-                    ...choice,
-                    minutes: minutes || other?.minutes || 10,
-                    opponent: same ? undefined : { minutes, increment }
-                  })
-                }
-              />
-              Same for both
-            </label>
-            <span aria-hidden="true">Minutes</span>
-            <span aria-hidden="true">Extra seconds</span>
-            <ClockRow
-              name={other ? names[0] : 'Each side'}
-              clock={choice}
-              open={!!other}
-              onChange={(clock) => setChoice({ ...choice, ...clock })}
-            />
-            {other && (
-              <ClockRow
-                name={names[1]}
-                clock={other}
-                open
-                onChange={(clock) => setChoice({ ...choice, opponent: { ...other, ...clock } })}
-              />
-            )}
           </div>
-        )}
+          <div className="ph-clocks" inert={!custom}>
+            <PlayerClock
+              name={names[0]}
+              clock={own}
+              onChange={(clock) => setClocks(clock, other)}
+            />
+            <PlayerClock
+              name={names[1]}
+              clock={other}
+              onChange={(clock) => setClocks(own, clock)}
+            />
+          </div>
+        </div>
       </section>
       {allowCurrent && (
         <label className="flex items-center justify-between gap-4">
