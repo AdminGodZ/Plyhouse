@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
 import type { UpdateCheck } from '../src/shared/types'
 
@@ -872,6 +873,41 @@ async function play(page: Page): Promise<void> {
   await button('Enable game sounds').waitFor()
 }
 
+/** What a script would find that got into the window through a stranger's game or picture. */
+async function confinePage(page: Page, app: ElectronApplication): Promise<void> {
+  const elsewhere = pathToFileURL(resolve('package.json')).href
+  const found = await page.evaluate(async (file) => {
+    const [own, other] = await Promise.allSettled([fetch(window.location.href), fetch(file)])
+    const states = ['camera', 'microphone', 'clipboard-read', 'notifications'].map(
+      async (name) =>
+        (await navigator.permissions.query({ name: name as PermissionName })).state === 'granted'
+    )
+    return {
+      own: own.status === 'fulfilled',
+      file: other.status === 'fulfilled',
+      devices: (await Promise.all(states)).some(Boolean)
+    }
+  }, elsewhere)
+  assert.deepEqual(found, { own: true, file: false, devices: false })
+  // A page that hangs can't answer. People can still close it.
+  const child = app.process()
+  const closed = new Promise((done) => child.once('exit', done))
+  const asked = await app.evaluate(async ({ app, dialog, BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    void window.webContents.executeJavaScript('setTimeout(() => { for (;;); }, 20)')
+    await new Promise((done) => setTimeout(done, 200))
+    return new Promise<string>((done) => {
+      dialog.showMessageBox = (async (_: unknown, options: { message: string }) => {
+        setTimeout(() => done(options.message))
+        return { response: 1, checkboxChecked: false }
+      }) as typeof dialog.showMessageBox
+      app.quit()
+    })
+  })
+  assert.equal(asked, 'Plyhouse is not responding.')
+  await closed
+}
+
 async function main(): Promise<void> {
   const library = await mkdtemp(join(tmpdir(), 'plyhouse-player-'))
   const pictures = await mkdtemp(join(tmpdir(), 'plyhouse-pictures-'))
@@ -879,6 +915,7 @@ async function main(): Promise<void> {
   try {
     await withApp(pictures, readScreenshots)
     await withApp(pictures, drawOnBoards)
+    await withApp(pictures, confinePage)
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
     await withApp(sounds, addCheckersEngine)
@@ -910,7 +947,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, sounds, drawings, move grades, version check, engine names, own checkers engines, engine matches, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engine matches, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

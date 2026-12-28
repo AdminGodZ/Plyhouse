@@ -12,6 +12,7 @@ import { access, readFile, stat, writeFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
+import { setTimeout as setTimeoutAsync } from 'node:timers/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { Storage } from './storage'
 import { checkEngineFile } from './engine-file'
@@ -20,6 +21,8 @@ import { mateEvidenceUtilityPath } from './mate-evidence-paths'
 import { migrateUserData } from './migrate-user-data'
 import { aboutInfo } from './about'
 import { watchAway } from './away'
+import { confinePage } from './confine-page'
+import { isOwnLink } from './own-link'
 import { installMenu } from './menu'
 import { Updates, downloadUrl } from './updates'
 import { latestVersion, packageKind, updateInstaller } from './update-installer'
@@ -46,6 +49,10 @@ let engines: EngineManager
 let closeAuthorized = false
 let quitRequested = false
 let restartToUpdate = false
+/** Set from the wish to close the window until the page has heard of it. */
+let unheard: AbortController | undefined
+/** How long a working page takes at most to hear something. */
+const HANGS_MS = 5000
 const PICTURES = ['png', 'jpg', 'jpeg', 'webp']
 const FIRST_UPDATE_CHECK_MS = 5000
 const UPDATE_CHECK_MS = 12 * 60 * 60 * 1000
@@ -97,6 +104,9 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
     } catch (error) {
       event.returnValue = { ok: false, error: String(error) }
     }
+  })
+  ipcMain.on('plyhouse:close-heard', (event) => {
+    if (isTrustedSender(event)) unheard?.abort()
   })
   ipcMain.on('plyhouse:close-ready', (event) => {
     if (!isTrustedSender(event)) return
@@ -299,6 +309,28 @@ function showAbout(): void {
   mainWindow.webContents.send('plyhouse:show-about')
 }
 
+/** A page that hangs can't save or answer. Without a question, the window would stay for ever. */
+async function askWhenPageHangs(window: BrowserWindow): Promise<void> {
+  if (unheard) return
+  const { signal } = (unheard = new AbortController())
+  await setTimeoutAsync(HANGS_MS, undefined, { signal }).catch(() => undefined)
+  const answer = signal.aborted
+    ? undefined
+    : await dialog.showMessageBox(window, {
+        type: 'warning',
+        message: 'Plyhouse is not responding.',
+        detail: 'Wait for it, or close it and lose the changes of the last moments.',
+        buttons: ['Wait', 'Close anyway'],
+        defaultId: 0,
+        cancelId: 0,
+        signal
+      })
+  unheard = undefined
+  if (answer?.response !== 1) return
+  window.destroy()
+  if (quitRequested) app.quit()
+}
+
 function createWindow(about = false): void {
   closeAuthorized = false
   mainWindow = new BrowserWindow({
@@ -335,27 +367,30 @@ function createWindow(about = false): void {
       return
     event.preventDefault()
     mainWindow.webContents.send('plyhouse:request-close')
+    void askWhenPageHangs(mainWindow)
   })
   mainWindow.on('closed', () => {
+    unheard?.abort()
     engines.dispose()
     mainWindow = null
   })
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\//.test(url)) void shell.openExternal(url)
+    if (isOwnLink(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
+  // `npm run dev` serves the page itself. Otherwise it is a file.
+  const served = is.dev ? process.env.ELECTRON_RENDERER_URL : undefined
+  const folder = pathToFileURL(join(__dirname, '../renderer/')).href
+  if (!served) confinePage(mainWindow.webContents, folder)
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    const allowed =
-      is.dev && process.env.ELECTRON_RENDERER_URL
-        ? url.startsWith(process.env.ELECTRON_RENDERER_URL + '/') ||
-          url === process.env.ELECTRON_RENDERER_URL
-        : url === pathToFileURL(join(__dirname, '../renderer/index.html')).href
+    const allowed = served
+      ? url.startsWith(served + '/') || url === served
+      : url === `${folder}index.html`
     if (!allowed) event.preventDefault()
   })
   // The page opens About Plyhouse itself when its address says so.
   const hash = about ? 'about' : ''
-  if (is.dev && process.env.ELECTRON_RENDERER_URL)
-    void mainWindow.loadURL(`${process.env.ELECTRON_RENDERER_URL}#${hash}`)
+  if (served) void mainWindow.loadURL(`${served}#${hash}`)
   else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash })
 }
 app

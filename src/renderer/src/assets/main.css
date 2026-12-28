@@ -2612,3 +2612,21 @@ textarea.ph-fen {
 .ph-match-side[data-side='b']::before {
   background: var(--eval-black);
 }
+/* All that is left when drawing failed. See main.tsx. */
+.ph-broken {
+  display: grid;
+  gap: 1rem;
+  height: 100vh;
+  place-content: center;
+  justify-items: center;
+  -webkit-app-region: drag;
+}
+.ph-broken button {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  -webkit-app-region: no-drag;
+}
+.ph-broken button:hover {
+  background: var(--accent);
+}
