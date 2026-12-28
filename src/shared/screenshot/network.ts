@@ -105,7 +105,9 @@ export const CHECKERS: Shape = {
  * biases (both 32-bit floats) and its bytes.
  */
 export function readNetwork(base64: string, shape = CHESS): Network {
-  const bytes = Uint8Array.fromBase64(base64)
+  const text = atob(base64)
+  const bytes = new Uint8Array(text.length)
+  for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i)
   const view = new DataView(bytes.buffer)
   let at = 0
   const floats = (count: number): Float32Array => {
