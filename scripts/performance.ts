@@ -7,6 +7,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { appendFile, cp, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -91,8 +92,12 @@ async function prepare(folder: string): Promise<Checkout> {
 async function launch(checkout: Checkout, library: string, again = true): Promise<Running> {
   const env = { ...process.env, PLYHOUSE_USER_DATA: library } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
+  // Each version with its own Electron. Playwright would take this folder's for both.
+  const executablePath = createRequire(join(resolve(checkout.folder), 'package.json'))(
+    'electron'
+  ) as string
   const start = performance.now()
-  const app = await _electron.launch({ args: ['.'], cwd: checkout.folder, env })
+  const app = await _electron.launch({ executablePath, args: ['.'], cwd: checkout.folder, env })
   try {
     const page = await app.firstWindow({ timeout: 15_000 })
     page.setDefaultTimeout(20_000)

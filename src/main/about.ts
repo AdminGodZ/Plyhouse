@@ -23,6 +23,7 @@ export function aboutInfo(regicidePath: string): AboutInfo {
     }),
     // The Full and the Lite build are the same Stockfish.
     chessEngine: bundledEngines[0].name.replace(/ Full$/, ''),
-    checkersEngine: build ? `${REGICIDE_NAME} (build ${build})` : REGICIDE_NAME
+    checkersEngine: build ? `${REGICIDE_NAME} (build ${build})` : REGICIDE_NAME,
+    sandboxOff: app.commandLine.hasSwitch('no-sandbox')
   }
 }

@@ -56,10 +56,10 @@ Download Plyhouse from [plyhouse.admingod.ch](https://plyhouse.admingod.ch/#down
 | -------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | Windows 10 and 11                | `plyhouse-windows-x64.exe`                                   | Choose **More info**, then **Run anyway**.                                                                                  |
 | macOS 13 or newer                | `plyhouse-macos-arm64.dmg` (Apple silicon) or `-x64` (Intel) | Drag it to Applications and open it. After the warning, choose **Open Anyway** in **System Settings → Privacy & Security**. |
-| Linux                            | `plyhouse-linux-x86_64.AppImage`                             | Make the file executable.                                                                                                   |
 | Ubuntu 22.04, Debian 12 or newer | `plyhouse-linux-amd64.deb`                                   | Nothing to do.                                                                                                              |
+| Other Linux systems              | `plyhouse-linux-x86_64.AppImage`                             | Make the file executable.                                                                                                   |
 
-The downloads aren't signed with a paid certificate, so Windows and macOS ask once whether you trust them.
+The downloads aren't signed with a paid certificate, so Windows and macOS ask once whether you trust them. On Ubuntu, take the Debian package: Ubuntu 24.04 and newer keep the AppImage from using Chromium's sandbox.
 
 Both engines are included. Once installed, Plyhouse works offline without an account.
 

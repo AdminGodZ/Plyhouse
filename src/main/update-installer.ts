@@ -3,7 +3,7 @@ import { accessSync, constants, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AppImageUpdater, NsisUpdater } from 'electron-updater'
 import { network } from './confine-page'
-import type { PackageKind, UpdateInstaller } from './updates'
+import { isNewer, runsFromAppImage, type PackageKind, type UpdateInstaller } from './updates'
 
 const LATEST = 'https://api.github.com/repos/AdminGodZ/Plyhouse/releases/latest'
 
@@ -22,7 +22,7 @@ export function packageKind(): PackageKind | null {
   if (process.platform === 'win32') return 'windows'
   if (process.platform === 'darwin')
     return process.arch === 'arm64' || app.runningUnderARM64Translation ? 'mac-arm64' : 'mac-x64'
-  if (process.env.APPIMAGE) return 'appimage'
+  if (runsFromAppImage(process.env, process.execPath)) return 'appimage'
   try {
     // electron-builder leaves this note in the Debian package.
     const kind = readFileSync(join(process.resourcesPath, 'package-type'), 'utf8').trim()
@@ -58,6 +58,10 @@ export function updateInstaller(
         // The library would send GitHub a random number that stays the same for this computer.
         updater.requestHeaders = { 'x-user-staging-id': '' }
         updater.on('download-progress', ({ percent }) => onProgress(percent))
+        // The library itself would also take a beta.
+        const { isUpdateSupported } = updater
+        updater.isUpdateSupported = (info) =>
+          isNewer(info.version, app.getVersion()) && isUpdateSupported(info)
       }
       const result = await updater.checkForUpdates()
       if (!result?.isUpdateAvailable || !result.downloadPromise) return null

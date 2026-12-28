@@ -5,6 +5,9 @@ on:
   push:
     branches: [master]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -14,17 +17,16 @@ jobs:
     name: Build, lint and test
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
       - name: Install the native toolchain
         # Regicide uses C++26 #embed, which needs Clang 19 or GCC 15 or later.
         run: |
-          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
-          sudo bash llvm.sh 20
-          sudo apt-get install -y ninja-build clang-tools-20
+          bash .github/add-llvm.sh
+          sudo apt-get install -y ninja-build clang-20 clang-tools-20
       - run: npm ci --include=dev --strict-peer-deps
       - name: Build the checkers engines
         env:
@@ -45,16 +47,16 @@ jobs:
       run:
         working-directory: plyhouse
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: plyhouse
       - id: reference
         run: echo "commit=$(head -c 40 scripts/performance-reference.txt)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.reference.outputs.commit }}
           path: reference
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
