@@ -26,15 +26,16 @@ import { download, VERSION } from '../lib/site'
       <div>
         <h3>Linux</h3>
         <p>
-          For Ubuntu 22.04, Debian 12 and newer. Make the AppImage executable before you open it.
+          Take the Debian package for Ubuntu 22.04, Debian 12 and newer. The AppImage is for other
+          systems. Make it executable before you open it.
         </p>
       </div>
       <div class="files">
-        <a class="button" href={download('plyhouse-linux-x86_64.AppImage')}>
-          AppImage
-        </a>
         <a class="button" href={download('plyhouse-linux-amd64.deb')}>
           Debian package
+        </a>
+        <a class="button" href={download('plyhouse-linux-x86_64.AppImage')}>
+          AppImage
         </a>
       </div>
     </li>
