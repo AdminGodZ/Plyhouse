@@ -222,7 +222,7 @@ async function main(): Promise<void> {
   await app.close()
 
   console.log('Restart')
-  // Windows also starts it as c:\…, which once left the window empty.
+  // Windows also starts it as c:\…, which must not leave the window empty.
   const small = resolve(executable).replace(/^[A-Z]:/, (drive) => drive.toLowerCase())
   ;({ app, page, errors } = await open(small))
   for (const [game, saved] of [
