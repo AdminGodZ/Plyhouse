@@ -1,8 +1,11 @@
 import { Chess, validateFen } from 'chess.js'
 import type {
+  Clock,
   EngineProfile,
   GameDocument,
   GameKind,
+  MatchPlayer,
+  MatchSetup,
   NewGame,
   Preferences,
   SearchRequest
@@ -21,9 +24,10 @@ import {
 /** Longest comment a saved study may hold on one position. */
 export const MAX_COMMENT_LENGTH = 100_000
 
+const isId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id)
 export function safeId(id: unknown): string {
-  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id))
-    throw new Error('Invalid identifier.')
+  if (!isId(id)) throw new Error('Invalid identifier.')
   return id
 }
 export function validateGame(value: unknown): GameDocument {
@@ -218,9 +222,11 @@ function validateLimits(request: SearchRequest): void {
     throw new Error('Candidate lines must be between 1 and 5.')
   if (
     request.moveTime !== undefined &&
-    (!Number.isFinite(request.moveTime) || request.moveTime < 50 || request.moveTime > 60000)
+    (!Number.isFinite(request.moveTime) ||
+      request.moveTime < 50 ||
+      request.moveTime > MAX_MATCH_MOVE_MS)
   )
-    throw new Error('Move time must be between 50 ms and 60 seconds.')
+    throw new Error('Move time must be between 50 ms and 10 minutes.')
   if (
     request.nodes !== undefined &&
     (!Number.isSafeInteger(request.nodes) || request.nodes < 1 || request.nodes > 1000000000)
@@ -258,15 +264,52 @@ export const defaultPreferences: Preferences = {
 export const MAX_MINUTES = 180
 export const MAX_INCREMENT = 60
 
+/** What an engine match can be set to. */
+export const MIN_MATCH_MOVE_MS = 100
+export const MAX_MATCH_MOVE_MS = 600_000
+export const MAX_MATCH_GAMES = 1000
+
 function validNewGame(value?: NewGame): NewGame | undefined {
   if (!value) return undefined
-  const { elo, minutes, increment } = value
+  const { elo, minutes, increment, opponent } = value
   const within = (number: number, min: number, max: number): boolean =>
     Number.isInteger(number) && number >= min && number <= max
-  return (elo === null || within(elo, 1, 4000)) &&
-    within(minutes, 0, MAX_MINUTES) &&
-    within(increment, 0, MAX_INCREMENT)
-    ? { elo, minutes, increment }
+  const valid = (clock: Clock): boolean =>
+    within(clock.minutes, 0, MAX_MINUTES) && within(clock.increment, 0, MAX_INCREMENT)
+  return (elo === null || within(elo, 1, 4000)) && valid(value) && (!opponent || valid(opponent))
+    ? {
+        elo,
+        minutes,
+        increment,
+        ...(opponent && {
+          opponent: { minutes: opponent.minutes, increment: opponent.increment }
+        })
+      }
+    : undefined
+}
+
+function validMatch(value?: MatchSetup): MatchSetup | undefined {
+  if (!value) return undefined
+  const { a, b, games, swapColors } = value
+  const player = (p?: MatchPlayer): boolean =>
+    !!p &&
+    isId(p.engineId) &&
+    (p.elo === null || (Number.isInteger(p.elo) && p.elo >= 400 && p.elo <= 3500)) &&
+    Number.isFinite(p.moveTime) &&
+    p.moveTime >= MIN_MATCH_MOVE_MS &&
+    p.moveTime <= MAX_MATCH_MOVE_MS
+  return player(a) &&
+    player(b) &&
+    Number.isInteger(games) &&
+    games >= 1 &&
+    games <= MAX_MATCH_GAMES &&
+    typeof swapColors === 'boolean'
+    ? {
+        a: { engineId: a.engineId, elo: a.elo, moveTime: a.moveTime },
+        b: { engineId: b.engineId, elo: b.elo, moveTime: b.moveTime },
+        games,
+        swapColors
+      }
     : undefined
 }
 
@@ -314,6 +357,10 @@ export function validatePreferences(value: Preferences): Preferences {
       Number.isInteger(value.thinkSeconds) && value.thinkSeconds >= 1 && value.thinkSeconds <= 60
         ? value.thinkSeconds
         : defaultPreferences.thinkSeconds,
-    newGame: validNewGame(value.newGame)
+    newGame: validNewGame(value.newGame),
+    matches: {
+      chess: validMatch(value.matches?.chess),
+      checkers: validMatch(value.matches?.checkers)
+    }
   }
 }

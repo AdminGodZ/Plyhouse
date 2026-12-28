@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChartLine,
   Flag,
@@ -8,23 +8,29 @@ import {
   Plus,
   RotateCcw,
   Square,
+  SquarePen,
   Swords,
   Undo2
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import type { PlyhouseController, MatchPlayer, MatchSettings } from '@/lib/controller-types'
-import { matchPlayer, playerLabel } from '@/lib/match'
-import type { EngineProfile, Side } from '../../../../shared/types'
+import type { PlyhouseController } from '@/lib/controller-types'
+import { DEFAULT_MATCH_SETUP, matchLabel, matchPlayer, secondsText } from '@/lib/match'
+import type { Clock, EngineProfile, MatchPlayer, MatchSetup, Side } from '../../../../shared/types'
 import { Choice } from '@/components/ui/choice'
 import { SegmentedThumb } from '@/components/ui/segmented'
 import { segmentedProps } from '@/lib/segmented'
 import { enginePlays, engineIdFor, gameKind, hasLevels, rulesFor } from '../../../../shared/games'
+import {
+  MAX_MATCH_GAMES,
+  MAX_MATCH_MOVE_MS,
+  MIN_MATCH_MOVE_MS
+} from '../../../../shared/validation'
 
 const STRENGTHS = [600, 800, 1000, 1200, 1500, 1800, 2200, 2600, 3000]
-const MOVE_TIMES = [100, 250, 500, 1000, 2000, 5000]
-const GAME_COUNTS = [1, 2, 4, 6, 10, 20]
+const MOVE_TIMES = [100, 500, 1000, 2000, 5000]
+const GAME_COUNTS = [1, 2, 4, 10, 20]
 const CONFIRM_MS = 3000
 
 const sideName = (side: Side): string => (side === 'w' ? 'White' : 'Black')
@@ -37,7 +43,8 @@ const winnerOf = (c: PlyhouseController, result: string): Side | null => {
 }
 const sideToMove = (c: PlyhouseController): Side =>
   rulesFor(c.game).turn(c.game.nodes[c.game.currentId].fen)
-const secondsText = (ms: number): string => `${ms / 1000}s`
+const clockName = ({ minutes, increment }: Clock): string =>
+  minutes ? `${minutes} min${increment ? ` + ${increment}s` : ''}` : 'no clock'
 
 function StatusLine({
   busy,
@@ -97,9 +104,16 @@ export function PlayPanel({
   const opponentName = vsEngine
     ? c.game.headers[sideName(engineSide)] || 'Engine'
     : 'Person on this device'
-  const timeControl = settings.minutes
-    ? `${settings.minutes} min${settings.increment ? ` + ${settings.increment}s` : ''}`
-    : 'Unlimited time'
+  const { w, b } = settings.clocks
+  const [mine, theirs] = settings.humanSide === 'w' ? [w, b] : [b, w]
+  const timeControl =
+    clockName(w) === clockName(b)
+      ? w.minutes
+        ? clockName(w)
+        : 'Unlimited time'
+      : vsEngine
+        ? `${clockName(mine)}, computer ${clockName(theirs)}`
+        : `White ${clockName(w)}, Black ${clockName(b)}`
 
   if (status === 'ended') {
     const canReview =
@@ -223,40 +237,90 @@ export function PlayPanel({
   )
 }
 
-/** A compact single choice from a few options, as one segmented control. */
-function Segmented<T extends string | number>({
+/** A few numbers to pick from as one segmented control. Its last part takes any other number. */
+function NumberChoice({
   label,
   value,
   options,
+  min,
+  max,
+  unit = '',
+  decimals = false,
   onChange
 }: {
   label: string
-  value: T
-  options: { value: T; label: string }[]
-  onChange: (value: T) => void
+  value: number
+  options: number[]
+  min: number
+  max: number
+  unit?: string
+  decimals?: boolean
+  onChange: (value: number) => void
 }): React.JSX.Element {
+  // What is being typed. It may be empty or out of range until the field is left.
+  const [draft, setDraft] = useState<string | null>(null)
+  const custom = !!draft || !options.includes(value)
+  const parse = (text: string): number => {
+    const number = Number(text.replace(',', '.')) || 0
+    return decimals ? Math.round(number * 100) / 100 : Math.round(number)
+  }
+  const leave = (): void => {
+    if (draft) onChange(Math.max(min, Math.min(max, parse(draft))))
+    setDraft(null)
+  }
   return (
     <div
       className="ph-segmented w-full"
       role="group"
       aria-label={label}
       {...segmentedProps(
-        options.length,
-        options.findIndex((option) => option.value === value),
+        options.length + 1,
+        custom ? options.length : options.indexOf(value),
         'sm'
       )}
     >
       <SegmentedThumb />
       {options.map((option) => (
         <button
-          key={String(option.value)}
+          key={option}
           type="button"
-          aria-pressed={option.value === value}
-          onClick={() => onChange(option.value)}
+          aria-pressed={!custom && option === value}
+          onClick={() => {
+            setDraft(null)
+            onChange(option)
+          }}
         >
-          {option.label}
+          {option}
+          {unit}
         </button>
       ))}
+      <input
+        type="text"
+        inputMode={decimals ? 'decimal' : 'numeric'}
+        aria-label={`Custom ${label.toLowerCase()}`}
+        title={`From ${min}${unit} to ${max}${unit}`}
+        placeholder="Custom"
+        autoComplete="off"
+        data-chosen={custom}
+        value={draft ?? (custom ? `${value}${unit}` : '')}
+        onMouseDown={(event) => {
+          // The first click selects the old number, so that typing replaces it.
+          if (document.activeElement === event.currentTarget) return
+          event.preventDefault()
+          event.currentTarget.focus()
+        }}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => {
+          const text = event.target.value.replace(decimals ? /[^\d.,]/g : /\D/g, '')
+          setDraft(text)
+          const number = parse(text)
+          if (text && number >= min && number <= max) onChange(number)
+        }}
+        onBlur={leave}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+      />
     </div>
   )
 }
@@ -308,44 +372,62 @@ function PlayerRow({
   )
 }
 
-function MatchSetup({ c }: { c: PlyhouseController }): React.JSX.Element {
-  const [settings, setSettings] = useState<MatchSettings>(() => {
-    const saved = c.match.settings
-    const kind = gameKind(c.game)
-    const playable = c.engines.filter((e) => enginePlays(e, kind) && !e.unavailable)
-    const fallback =
-      playable.find((e) => e.id === engineIdFor(kind, c.preferences))?.id ?? playable[0]?.id ?? ''
-    const known = (id: string): boolean => playable.some((e) => e.id === id)
-    const ready = (player: MatchPlayer): MatchPlayer =>
-      atLevel(playable, {
-        ...player,
-        engineId: known(player.engineId) ? player.engineId : fallback
-      })
-    return { ...saved, a: ready(saved.a), b: ready(saved.b) }
-  })
-  const same = settings.a.engineId === settings.b.engineId && settings.a.elo === settings.b.elo
+function MatchForm({
+  c,
+  onSetUpBoard
+}: {
+  c: PlyhouseController
+  onSetUpBoard: () => void
+}): React.JSX.Element {
+  const kind = gameKind(c.game)
+  const rules = rulesFor(c.game)
+  const { fen } = c.game.nodes[c.game.currentId]
+  const saved = c.preferences.matches?.[kind] ?? DEFAULT_MATCH_SETUP
+  const playable = c.engines.filter((e) => enginePlays(e, kind) && !e.unavailable)
+  const fallback =
+    playable.find((e) => e.id === engineIdFor(kind, c.preferences))?.id ?? playable[0]?.id ?? ''
+  const ready = (player: MatchPlayer): MatchPlayer =>
+    atLevel(playable, {
+      ...player,
+      engineId: playable.some((e) => e.id === player.engineId) ? player.engineId : fallback
+    })
+  const setup: MatchSetup = { ...saved, a: ready(saved.a), b: ready(saved.b) }
+  const change = (next: Partial<MatchSetup>): void =>
+    c.setPreferences({ matches: { ...c.preferences.matches, [kind]: { ...setup, ...next } } })
+
+  /** Changes one engine's time per move, or both. */
+  const setTime = (moveTime: number, key?: 'a' | 'b'): void =>
+    change(
+      key
+        ? { [key]: { ...setup[key], moveTime } }
+        : { a: { ...setup.a, moveTime }, b: { ...setup.b, moveTime } }
+    )
+
+  const atStart = fen === rules.startFen
+  // Whoever changes the board wants to start from it.
+  const [chosen, setChosen] = useState({ fen, board: !atStart && c.match.settings.fromCurrent })
+  if (chosen.fen !== fen) setChosen({ fen, board: !atStart })
+  const fromBoard = chosen.board && !atStart
+  const over = useMemo(() => !!rules.outcome(rules.createGame(fen)), [rules, fen])
+
+  const [each, setEach] = useState(setup.a.moveTime !== setup.b.moveTime)
   // Player A takes White in the first game; list the side that moves first on top.
   const rows = [
     { side: 'w' as Side, key: 'a' as const },
     { side: 'b' as Side, key: 'b' as const }
   ]
-  if (rulesFor(c.game).firstSide === 'b') rows.reverse()
+  if (rules.firstSide === 'b') rows.reverse()
   return (
     <section className="ph-match-setup" aria-label="Engine match">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-sm font-medium">Engine match</h2>
-        <p className="text-xs text-muted-foreground">
-          Two engines play each other while you watch.
-        </p>
-      </div>
+      <h2 className="text-sm font-medium">Engine match</h2>
       <div className="ph-match-players">
         {rows.map(({ side, key }) => (
           <PlayerRow
             key={key}
             c={c}
             side={side}
-            player={settings[key]}
-            onChange={(player) => setSettings({ ...settings, [key]: player })}
+            player={setup[key]}
+            onChange={(player) => change({ [key]: player })}
           />
         ))}
         <div className="flex items-center justify-between gap-3 pt-1">
@@ -354,52 +436,100 @@ function MatchSetup({ c }: { c: PlyhouseController }): React.JSX.Element {
           </Label>
           <Switch
             id="match-swap"
-            checked={settings.swapColors}
-            onCheckedChange={(swapColors) => setSettings({ ...settings, swapColors })}
+            checked={setup.swapColors}
+            onCheckedChange={(swapColors) => change({ swapColors })}
           />
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted-foreground">Time per move</span>
-        <Segmented
-          label="Time per move"
-          value={settings.moveTime}
-          options={MOVE_TIMES.map((ms) => ({ value: ms, label: secondsText(ms) }))}
-          onChange={(moveTime) => setSettings({ ...settings, moveTime })}
-        />
+        <div className="ph-match-start">
+          <span className="text-xs text-muted-foreground">Time per move</span>
+          <label>
+            Same for both
+            <Switch
+              checked={!each}
+              onCheckedChange={(same) => {
+                setEach(!same)
+                if (same) setTime(setup[rows[0].key].moveTime)
+              }}
+            />
+          </label>
+        </div>
+        <div className="ph-match-time" data-each={each}>
+          {(each ? rows : rows.slice(0, 1)).map(({ side, key }) => (
+            <Fragment key={key}>
+              {each ? (
+                <span className="ph-match-side" data-side={side}>
+                  {sideName(side)}
+                </span>
+              ) : null}
+              <NumberChoice
+                label={each ? `${sideName(side)} time per move` : 'Time per move'}
+                value={setup[key].moveTime / 1000}
+                options={MOVE_TIMES.map((ms) => ms / 1000)}
+                min={MIN_MATCH_MOVE_MS / 1000}
+                max={MAX_MATCH_MOVE_MS / 1000}
+                unit="s"
+                decimals
+                onChange={(seconds) => setTime(Math.round(seconds * 1000), each ? key : undefined)}
+              />
+            </Fragment>
+          ))}
+        </div>
       </div>
       <div className="flex flex-col gap-1.5">
         <span className="text-xs text-muted-foreground">Games</span>
-        <Segmented
+        <NumberChoice
           label="Number of games"
-          value={settings.games}
-          options={GAME_COUNTS.map((n) => ({ value: n, label: String(n) }))}
-          onChange={(games) => setSettings({ ...settings, games })}
+          value={setup.games}
+          options={GAME_COUNTS}
+          min={1}
+          max={MAX_MATCH_GAMES}
+          onChange={(games) => change({ games })}
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted-foreground">Start from</span>
-        <Segmented
-          label="Start from"
-          value={settings.fromCurrent ? 'current' : 'start'}
-          options={[
-            { value: 'start', label: 'Starting position' },
-            { value: 'current', label: 'This position' }
-          ]}
-          onChange={(from) => setSettings({ ...settings, fromCurrent: from === 'current' })}
-        />
+        <div className="ph-match-start">
+          <span className="text-xs text-muted-foreground">Start from</span>
+          <button type="button" onClick={onSetUpBoard}>
+            <SquarePen aria-hidden="true" /> Set up board
+          </button>
+        </div>
+        <div
+          className="ph-segmented w-full"
+          role="group"
+          aria-label="Start from"
+          {...segmentedProps(2, fromBoard ? 1 : 0, 'sm')}
+        >
+          <SegmentedThumb />
+          <button
+            type="button"
+            aria-pressed={!fromBoard}
+            onClick={() => setChosen({ fen, board: false })}
+          >
+            Starting position
+          </button>
+          <button
+            type="button"
+            aria-pressed={fromBoard}
+            // The starting position is on the board, so there is nothing to pick yet.
+            onClick={() => (atStart ? onSetUpBoard() : setChosen({ fen, board: true }))}
+          >
+            Position on the board
+          </button>
+        </div>
       </div>
-      {same ? (
-        <p className="text-xs text-muted-foreground">
-          Both sides are the same engine at the same strength.
-        </p>
-      ) : null}
       <Button
-        disabled={!c.desktop || !settings.a.engineId || !settings.b.engineId}
-        onClick={() => void c.startMatch(settings)}
+        disabled={!c.desktop || !setup.a.engineId || !setup.b.engineId || (fromBoard && over)}
+        onClick={() => void c.startMatch({ ...setup, fromCurrent: fromBoard })}
       >
         <Play aria-hidden="true" /> Start match
       </Button>
+      {fromBoard && over ? (
+        <p className="text-xs text-muted-foreground">
+          This game is over. Go back some moves or set up the board.
+        </p>
+      ) : null}
     </section>
   )
 }
@@ -429,13 +559,50 @@ function ScoreRow({
   )
 }
 
-/** Sidebar for engine-vs-engine matches: setup, then a live scoreboard. */
-export function MatchPanel({ c }: { c: PlyhouseController }): React.JSX.Element {
+/** Who won each game so far. */
+function MatchResults({ c }: { c: PlyhouseController }): React.JSX.Element {
   const m = c.match
-  if (m.status === 'idle') return <MatchSetup c={c} />
+  const listRef = useRef<HTMLOListElement>(null)
+  // The newest result stays in view in a long match.
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
+  }, [m.results.length])
+  const label = (player: MatchPlayer): string => matchLabel(c.engines, m.settings, player)
+  const same = label(m.settings.a) === label(m.settings.b)
+  return (
+    <ol ref={listRef} className="ph-match-results" aria-label="Results by game">
+      {m.results.map((r, i) => {
+        // Name the winner: a bare 2-0 or 0-1 is easy to misread next to the match score.
+        const score = rulesFor(m.kind ?? 'chess').whiteScore(r)
+        const side = score === 1 ? 'w' : score === 0 ? 'b' : null
+        const winner = side && (same ? sideName(side) : label(matchPlayer({ ...m, game: i }, side)))
+        return (
+          <li
+            key={i}
+            title={`Game ${i + 1}: ${resultText(r)}`}
+            className="max-w-full truncate rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
+          >
+            {i + 1}. {winner ? `${winner} won` : 'Draw'}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
 
-  const nameA = playerLabel(c.engines, m.settings.a)
-  const nameB = playerLabel(c.engines, m.settings.b)
+/** Sidebar for engine-vs-engine matches: setup, then a live scoreboard. */
+export function MatchPanel({
+  c,
+  onSetUpBoard
+}: {
+  c: PlyhouseController
+  onSetUpBoard: () => void
+}): React.JSX.Element {
+  const m = c.match
+  if (m.status === 'idle') return <MatchForm c={c} onSetUpBoard={onSetUpBoard} />
+
+  const nameA = matchLabel(c.engines, m.settings, m.settings.a)
+  const nameB = matchLabel(c.engines, m.settings, m.settings.b)
   const aSide: Side = matchPlayer(m, 'w') === m.settings.a ? 'w' : 'b'
   const turn = sideToMove(c)
   const finished = m.status === 'ended'
@@ -456,8 +623,10 @@ export function MatchPanel({ c }: { c: PlyhouseController }): React.JSX.Element 
           <Swords className="size-4" aria-hidden="true" /> Engine match
         </h2>
         <span className="text-xs text-muted-foreground">
-          Game {Math.min(m.game + 1, m.settings.games)} of {m.settings.games} ·{' '}
-          {secondsText(m.settings.moveTime)}/move
+          Game {Math.min(m.game + 1, m.settings.games)} of {m.settings.games}
+          {m.settings.a.moveTime === m.settings.b.moveTime
+            ? ` · ${secondsText(m.settings.a.moveTime)}/move`
+            : ''}
         </span>
       </div>
       <div className="flex flex-col gap-2">
@@ -470,29 +639,7 @@ export function MatchPanel({ c }: { c: PlyhouseController }): React.JSX.Element 
         />
       </div>
       <StatusLine busy={!finished && m.status !== 'paused'}>{status}</StatusLine>
-      {m.results.length ? (
-        <ol className="flex flex-wrap gap-1.5" aria-label="Results by game">
-          {m.results.map((r, i) => {
-            // Name the winner: a bare 2-0 or 0-1 is easy to misread next to the match score.
-            const score = rulesFor(m.kind ?? 'chess').whiteScore(r)
-            const side = score === 1 ? 'w' : score === 0 ? 'b' : null
-            const winner =
-              side &&
-              (nameA === nameB
-                ? sideName(side)
-                : playerLabel(c.engines, matchPlayer({ ...m, game: i }, side)))
-            return (
-              <li
-                key={i}
-                title={`Game ${i + 1}: ${resultText(r)}`}
-                className="max-w-full truncate rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
-              >
-                {i + 1}. {winner ? `${winner} won` : 'Draw'}
-              </li>
-            )
-          })}
-        </ol>
-      ) : null}
+      {m.results.length ? <MatchResults c={c} /> : null}
       {finished ? (
         <div className="grid grid-cols-2 gap-2">
           <Button onClick={c.stopMatch}>

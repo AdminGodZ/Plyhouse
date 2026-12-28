@@ -21,7 +21,7 @@ import type {
   PlaySettings,
   PlayState
 } from '@/lib/controller-types'
-import { matchPlayer, playerLabel } from '@/lib/match'
+import { DEFAULT_MATCH_SETUP, matchLabel, matchPlayer, playerLabel } from '@/lib/match'
 import { useLiveAnalysis } from './use-live-analysis'
 import { prepareToClose } from '@/lib/close-request'
 import { isCancelled, messageOf, uid } from '@/lib/requests'
@@ -47,8 +47,7 @@ const DEFAULT_PLAY: PlayState = {
   settings: {
     opponent: 'engine',
     humanSide: 'w',
-    minutes: 10,
-    increment: 0,
+    clocks: { w: { minutes: 10, increment: 0 }, b: { minutes: 10, increment: 0 } },
     elo: 1500,
     fromCurrent: false
   },
@@ -61,14 +60,7 @@ const DEFAULT_PLAY: PlayState = {
 
 const DEFAULT_MATCH: MatchState = {
   status: 'idle',
-  settings: {
-    a: { engineId: '', elo: null },
-    b: { engineId: '', elo: 2200 },
-    moveTime: 500,
-    games: 2,
-    swapColors: true,
-    fromCurrent: false
-  },
+  settings: { ...DEFAULT_MATCH_SETUP, fromCurrent: false },
   startFen: DEFAULT_POSITION,
   game: 0,
   scoreA: 0,
@@ -335,8 +327,9 @@ export function usePlyhouse(): PlyhouseController {
     const delta = Math.max(0, now - lastTickRef.current)
     lastTickRef.current = now
     const current = playRef.current
-    if (current.status !== 'running' || current.settings.minutes === 0) return
-    const key = turnOf(gameRef.current) === 'w' ? 'whiteMs' : 'blackMs'
+    const turn = turnOf(gameRef.current)
+    if (current.status !== 'running' || !current.settings.clocks[turn].minutes) return
+    const key = turn === 'w' ? 'whiteMs' : 'blackMs'
     const next = { ...current, [key]: Math.max(0, current[key] - delta) }
     // Keep the exact elapsed time for moves, pauses and flag falls. Publish only
     // a change the whole-second clocks actually display.
@@ -377,10 +370,11 @@ export function usePlyhouse(): PlyhouseController {
 
   const playMove = useCallback(
     (move: string): boolean => {
-      const { settings } = playRef.current
-      const timed = settings.minutes > 0
+      const turn = turnOf(gameRef.current)
+      const { minutes, increment } = playRef.current.settings.clocks[turn]
+      const timed = minutes > 0
       if (timed) tick()
-      const key = turnOf(gameRef.current) === 'w' ? 'whiteMs' : 'blackMs'
+      const key = turn === 'w' ? 'whiteMs' : 'blackMs'
       if (timed && playRef.current[key] <= 0) {
         finishPlay(
           rulesFor(gameRef.current).result(key === 'whiteMs' ? 'b' : 'w'),
@@ -389,8 +383,8 @@ export function usePlyhouse(): PlyhouseController {
         return false
       }
       if (!applyMove(move)) return false
-      if (timed && settings.increment > 0) {
-        const next = { ...playRef.current, [key]: playRef.current[key] + settings.increment * 1000 }
+      if (timed && increment > 0) {
+        const next = { ...playRef.current, [key]: playRef.current[key] + increment * 1000 }
         playRef.current = next
         setPlay(next)
       }
@@ -401,7 +395,7 @@ export function usePlyhouse(): PlyhouseController {
 
   const fen = game.nodes[game.currentId]?.fen ?? ''
   const playStatus = play.status
-  const { opponent, humanSide, minutes, increment, elo } = play.settings
+  const { opponent, humanSide, clocks, elo } = play.settings
 
   const analysisEngineId = engineIdFor(gameKind(game), preferences)
   const analysisAvailable = engines.some(
@@ -451,18 +445,19 @@ export function usePlyhouse(): PlyhouseController {
   })
 
   useEffect(() => {
-    if (playStatus !== 'running' || minutes === 0) return
+    if (playStatus !== 'running' || !(clocks.w.minutes || clocks.b.minutes)) return
     lastTickRef.current = Date.now()
     const timer = setInterval(tick, 100)
     return () => clearInterval(timer)
-  }, [playStatus, minutes, tick])
+  }, [playStatus, clocks, tick])
 
   useEffect(() => {
-    if (playStatus !== 'running' || minutes === 0) return
-    if (play.whiteMs <= 0) finishPlay(rulesFor(gameRef.current).result('b'), 'Black wins on time')
-    else if (play.blackMs <= 0)
+    if (playStatus !== 'running') return
+    if (clocks.w.minutes && play.whiteMs <= 0)
+      finishPlay(rulesFor(gameRef.current).result('b'), 'Black wins on time')
+    else if (clocks.b.minutes && play.blackMs <= 0)
       finishPlay(rulesFor(gameRef.current).result('w'), 'White wins on time')
-  }, [playStatus, minutes, play.whiteMs, play.blackMs, finishPlay])
+  }, [playStatus, clocks, play.whiteMs, play.blackMs, finishPlay])
 
   useEffect(() => {
     if (playStatus !== 'running') return
@@ -479,6 +474,7 @@ export function usePlyhouse(): PlyhouseController {
     if (!engineId || g.currentId !== currentId || turnOf(g) === humanSide) return
     if (outcomeOf(g)) return
     const id = uid()
+    const engineSide = humanSide === 'w' ? 'b' : 'w'
     playIdRef.current = id
     api
       .search({
@@ -491,8 +487,10 @@ export function usePlyhouse(): PlyhouseController {
         multiPV: 1,
         moveTime: playMoveTime(
           elo === null ? prefsRef.current.thinkSeconds * 1000 : LEVEL_MOVE_MS,
-          minutes ? playRef.current[humanSide === 'w' ? 'blackMs' : 'whiteMs'] : null,
-          increment
+          clocks[engineSide].minutes
+            ? playRef.current[engineSide === 'w' ? 'whiteMs' : 'blackMs']
+            : null,
+          clocks[engineSide].increment
         ),
         history: historyOf(g),
         ...(elo === null ? {} : { elo })
@@ -523,8 +521,7 @@ export function usePlyhouse(): PlyhouseController {
     opponent,
     humanSide,
     elo,
-    minutes,
-    increment,
+    clocks,
     fen,
     currentId,
     playMove,
@@ -536,8 +533,8 @@ export function usePlyhouse(): PlyhouseController {
   const beginMatchGame = useCallback(
     (m: MatchState, index: number) => {
       const next: MatchState = { ...m, status: 'running', game: index }
-      const white = playerLabel(engines, matchPlayer(next, 'w'))
-      const black = playerLabel(engines, matchPlayer(next, 'b'))
+      const white = matchLabel(engines, m.settings, matchPlayer(next, 'w'))
+      const black = matchLabel(engines, m.settings, matchPlayer(next, 'b'))
       const base = rulesFor(m.kind ?? 'chess').createGame(m.startFen, `${white} vs ${black}`)
       commit({
         ...base,
@@ -633,7 +630,7 @@ export function usePlyhouse(): PlyhouseController {
         fen,
         depth: 30,
         multiPV: 1,
-        moveTime: m.settings.moveTime,
+        moveTime: player.moveTime,
         history: historyOf(g),
         ...(player.elo === null ? {} : { elo: player.elo })
       })
@@ -771,11 +768,11 @@ export function usePlyhouse(): PlyhouseController {
   )
 
   const openWorkspace = useCallback(
-    async (next: Mode, kind?: GameKind) => {
-      if (kind && kind !== gameKind(gameRef.current)) {
+    async (next: Mode, kind = gameKind(gameRef.current), startFen?: string) => {
+      if (startFen !== undefined || kind !== gameKind(gameRef.current)) {
         // A match setup preview is not a study. Save only once there's a game.
         await transition(async () => {
-          replaceGame(rulesFor(kind).createGame(), false)
+          replaceGame(rulesFor(kind).createGame(startFen), false)
           setMode(next)
           setPage('workspace')
         })
@@ -1065,13 +1062,12 @@ export function usePlyhouse(): PlyhouseController {
           reportError(e)
           return
         }
-        const ms = Math.max(0, settings.minutes) * 60_000
         const next: PlayState = {
           status: 'running',
           kind,
           settings,
-          whiteMs: ms,
-          blackMs: ms,
+          whiteMs: settings.clocks.w.minutes * 60_000,
+          blackMs: settings.clocks.b.minutes * 60_000,
           result: '',
           reason: '',
           startFen
@@ -1113,12 +1109,14 @@ export function usePlyhouse(): PlyhouseController {
 
   const rematch = useCallback(() => {
     const { settings, startFen, kind } = playRef.current
-    const humanSide = settings.opponent === 'engine' && settings.humanSide === 'w' ? 'b' : 'w'
-    return startGame(
-      { ...settings, humanSide: settings.opponent === 'engine' ? humanSide : settings.humanSide },
-      startFen,
-      kind ?? 'chess'
-    )
+    const { humanSide, clocks } = settings
+    // Your clock goes with you to the other side.
+    const swapped: PlaySettings = {
+      ...settings,
+      humanSide: humanSide === 'w' ? 'b' : 'w',
+      clocks: { w: clocks.b, b: clocks.w }
+    }
+    return startGame(settings.opponent === 'engine' ? swapped : settings, startFen, kind ?? 'chess')
   }, [startGame])
 
   const startMatch = useCallback(
@@ -1159,16 +1157,20 @@ export function usePlyhouse(): PlyhouseController {
   const stopMatch = useCallback(() => {
     cancelMatchSearch()
     setMatch({ ...matchRef.current, status: 'idle' })
+    // The next match starts from the same position again, not from where this game got to.
+    const g = gameRef.current
+    if (matchRef.current.settings.fromCurrent && g.currentId !== g.rootId)
+      commit({ ...g, currentId: g.rootId }, true, false)
     void persist().catch(noop)
-  }, [cancelMatchSearch, setMatch, persist])
+  }, [cancelMatchSearch, setMatch, commit, persist])
 
   const togglePause = useCallback(() => {
     const p = playRef.current
     if (p.status === 'running') {
-      if (p.settings.minutes > 0) {
-        tick()
-        if (playRef.current.whiteMs <= 0 || playRef.current.blackMs <= 0) return
-      }
+      tick()
+      const { settings, whiteMs, blackMs } = playRef.current
+      if (settings.clocks.w.minutes && whiteMs <= 0) return
+      if (settings.clocks.b.minutes && blackMs <= 0) return
       cancelPlaySearch()
       playRef.current = { ...playRef.current, status: 'paused' }
       setPlay(playRef.current)

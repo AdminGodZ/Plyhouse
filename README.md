@@ -74,11 +74,11 @@ The info button at the top right of Home opens **About Plyhouse**, which shows y
 
 ## At the board
 
-- **Play** against an engine or a friend at the same computer, with or without a clock. Engine hints stay hidden during play.
+- **Play** against an engine or a friend at the same computer, with or without a clock. Each player can have their own time. Engine hints stay hidden during play.
 - **Analyze a game** by opening a file or pasting it on Home. Use PGN for chess, PDN for checkers or FEN for a position. You can also set up either board by hand.
 - **Analyze a screenshot** of a chess or checkers board, for example from a live stream. Paste it anywhere in Plyhouse, and the position opens with the engine running. [More about screenshots](#screenshots)
 - **Explore a variation** by playing a different move or clicking a move in an engine line. Plyhouse keeps the original line alongside yours.
-- **Run an engine match** from any position. Set a time per move, choose each side's strength and swap colors between games.
+- **Run an engine match** of up to 1000 games. Choose each engine's strength and time per move, up to 10 minutes. The games start as usual or from the position on the board: set it up, or move the pieces there first.
 
 Click the study title to rename it. **Home** saves the study to your library, including moves, notes, variations and reviews. Leaving a live game or match ends it after you confirm. Open the saved study to analyze the position.
 

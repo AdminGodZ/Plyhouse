@@ -1,10 +1,12 @@
 import type {
   Arrow,
+  Clock,
   EngineLine,
   EngineProfile,
   GameDocument,
   GameKind,
   LibraryEntry,
+  MatchSetup,
   Mode,
   MoveReview,
   Preferences,
@@ -14,23 +16,12 @@ import type {
 export interface PlaySettings {
   opponent: 'engine' | 'human'
   humanSide: Side
-  minutes: number
-  increment: number
+  clocks: Record<Side, Clock>
   elo: number | null
   fromCurrent: boolean
 }
-export interface MatchPlayer {
-  engineId: string
-  /** Target Elo, or null for full strength. */
-  elo: number | null
-}
-export interface MatchSettings {
-  /** Player A starts as White; with swapColors the sides alternate each game. */
-  a: MatchPlayer
-  b: MatchPlayer
-  moveTime: number
-  games: number
-  swapColors: boolean
+export interface MatchSettings extends MatchSetup {
+  /** Starts every game from the position on the board. */
   fromCurrent: boolean
 }
 export interface MatchState {
@@ -130,9 +121,11 @@ export interface PlyhouseController {
   startMatch(settings: MatchSettings, kind?: GameKind): Promise<void>
   toggleMatchPause(): void
   stopMatch(): void
-  /** Opens the workspace in a mode without creating a new study. */
-  /** Opens the workspace in a mode, starting a board of `kind` first when the open study is another game. */
-  openWorkspace(mode: Mode, kind?: GameKind): Promise<void>
+  /**
+   * Opens the workspace in a mode without creating a new study. When the open study is another game
+   * than `kind`, or to start from `fen`, it shows a board that is saved only once there is a game.
+   */
+  openWorkspace(mode: Mode, kind?: GameKind, fen?: string): Promise<void>
   addEngine(kind: GameKind): Promise<void>
   /** Asks for a folder (an engine's endgame database); null when cancelled or unavailable. */
   chooseFolder(title: string): Promise<string | null>

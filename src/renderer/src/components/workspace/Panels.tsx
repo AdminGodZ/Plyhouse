@@ -405,7 +405,7 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
       </span>
       <span className={inPlay ? 'ph-time' : thinking ? 'ph-turn ph-shimmer' : 'ph-turn'}>
         {inPlay
-          ? c.play.settings.minutes
+          ? c.play.settings.clocks[side].minutes
             ? clockText(side === 'w' ? c.play.whiteMs : c.play.blackMs)
             : '∞'
           : turn !== side || over
