@@ -33,19 +33,22 @@ export function readRelease(text: string, keys: string[]): Release {
   throw new UnsignedRelease('The newest release is not signed by Plyhouse.')
 }
 
-/** What electron-updater reads from latest.yml. */
+/** What electron-updater read from latest.yml. */
 interface Offer {
   version: string
-  files?: { url: string; sha512?: string; isAdminRightsRequired?: boolean }[]
+  files?: { url: string; sha512?: string; size?: number; blockMapSize?: number }[]
   packages?: unknown
 }
 
-/** Throws unless the updater is about to download exactly what was signed, and nothing else. */
-export function assertSigned({ version, files, packages }: Offer, release: Release): void {
-  const known = files?.every(
-    ({ url, sha512, isAdminRightsRequired }) =>
-      Object.hasOwn(release.files, url) && release.files[url] === sha512 && !isAdminRightsRequired
-  )
-  if (version !== release.version || !files?.length || !known || packages)
+/**
+ * Only the signed `file` stays in the offer, with its signed SHA-512. Whatever else GitHub names
+ * there is gone. Of its own words, only the sizes count: they help to load less than the whole file.
+ */
+export function keepSigned(offer: Offer, { version, files }: Release, file: string): void {
+  if (offer.version !== version || !Object.hasOwn(files, file))
     throw new UnsignedRelease('The update is not what Plyhouse signed.')
+  const offered = Array.isArray(offer.files) && offer.files.find((one) => one?.url === file)
+  const { size, blockMapSize } = offered || {}
+  offer.files = [{ url: file, sha512: files[file], size, blockMapSize }]
+  delete offer.packages
 }

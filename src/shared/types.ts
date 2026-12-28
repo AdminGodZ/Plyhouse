@@ -262,10 +262,13 @@ export interface BootstrapData {
   engines: EngineProfile[]
   preferences: Preferences
 }
-/** A newer version: already downloaded and installed by a restart, or one to download. */
+/**
+ * A newer version: already downloaded and installed by a restart, one to download, or one whose file
+ * was not what Plyhouse's owner signed.
+ */
 export interface UpdateNotice {
   version: string
-  action: 'restart' | 'download'
+  action: 'restart' | 'download' | 'refuse'
 }
 export type UpdateCheck =
   /** `unsigned`: the newest release does not come from Plyhouse's owner. */
@@ -317,7 +320,7 @@ export interface PlyhouseAPI {
   updateNotice?(): Promise<UpdateNotice | null>
   /** Restarts into the downloaded update, or opens the download in the browser. */
   getUpdate?(): Promise<void>
-  onUpdateNotice?(callback: (notice: UpdateNotice) => void): () => void
+  onUpdateNotice?(callback: (notice: UpdateNotice | null) => void): () => void
   /** How far the update's download is, in percent. */
   onUpdateProgress?(callback: (percent: number) => void): () => void
 }

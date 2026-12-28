@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { UnsignedRelease, readRelease, releaseText, type Release } from '../src/main/signed-release'
+import { FILES } from '../src/main/updates'
 
 const owner = generateKeyPairSync('ec', { namedCurve: 'P-256' })
 const stranger = generateKeyPairSync('ec', { namedCurve: 'P-256' })
@@ -108,11 +109,17 @@ test('the updaters take only the file that was signed', async () => {
   const { updateInstaller } = await import('../src/main/update-installer')
 
   const sum = (body: string): string => createHash('sha512').update(body).digest('base64')
-  const names = { appimage: 'plyhouse-linux-x86_64.AppImage', windows: 'plyhouse-windows-x64.exe' }
-  const files = { [names.appimage]: sum('good'), [names.windows]: sum('good') }
+  const other = FILES['mac-x64']
+  const files = {
+    [FILES.appimage]: sum('good'),
+    [FILES.windows]: sum('good'),
+    [other]: sum('signed, but for another system')
+  }
   const release: Release = { version: '1.6.0', files }
   let served = { list: '', body: '' }
+  let asked: string[] = []
   const server = http.createServer((request, response) => {
+    asked.push(request.url!.split('?')[0])
     if (request.url!.includes('.yml')) response.end(served.list)
     else if (request.url!.includes('blockmap')) response.writeHead(404).end()
     else response.end(served.body)
@@ -134,11 +141,12 @@ test('the updaters take only the file that was signed', async () => {
     const list = (value: object = {}, file: object = {}): string =>
       JSON.stringify({
         version: '1.6.0',
-        files: [{ url: names[kind], sha512: sum('good'), ...file }],
+        files: [{ url: FILES[kind], sha512: sum('good'), ...file }],
         ...value
       })
     const get = async (offered: string, body = 'good'): Promise<string> => {
       served = { list: offered, body }
+      asked = []
       rmSync(join(folder, 'cache'), { recursive: true, force: true })
       writeFileSync(image, 'old', { mode: 0o755 })
       try {
@@ -149,18 +157,24 @@ test('the updaters take only the file that was signed', async () => {
         return error instanceof UnsignedRelease ? 'unsigned' : String(error).slice(0, 80)
       }
     }
-    assert.equal(await get(list()), 'downloaded', kind)
-    for (const wrong of [
+    // Whatever GitHub's list says, only the signed file is fetched, and only its content counts.
+    for (const offered of [
+      list(),
       list({}, { sha512: sum('bad') }),
-      list({ version: '1.7.0' }),
-      list({}, { url: 'another.exe' }),
       list({}, { isAdminRightsRequired: true }),
-      list({ packages: { x64: { path: 'more.7z', sha512: sum('bad') } } }),
-      list({ files: undefined, path: names[kind], sha512: sum('good') }),
-      list({ files: [] })
-    ])
-      assert.equal(await get(wrong, 'bad'), 'unsigned', `${kind}: ${wrong}`)
-    // The list is right, but the file is another one.
-    assert.match(await get(list(), 'bad'), /sha512 checksum mismatch/, kind)
+      list({}, { url: `${FILES[kind]}?` }),
+      list({ files: [{ url: other, sha512: files[other] }] }),
+      list({ files: [{ url: 'another.exe', sha512: sum('bad') }], path: 'another.exe' }),
+      list({ files: undefined, path: 'another.AppImage', sha512: sum('bad') }),
+      list({ files: 'x' }),
+      list({ files: [null] }),
+      list({ packages: { x64: { path: 'more.7z', sha512: sum('bad') } } })
+    ]) {
+      assert.equal(await get(offered), 'downloaded', `${kind}: ${offered}`)
+      const fetched = asked.filter((path) => !/\.(yml|blockmap)$/.test(path))
+      assert.deepEqual([...new Set(fetched)], [`/${FILES[kind]}`], `${kind}: ${offered}`)
+      assert.equal(await get(offered, 'bad'), 'unsigned', `${kind}: ${offered}`)
+    }
+    assert.equal(await get(list({ version: '1.7.0' })), 'unsigned', kind)
   }
 })

@@ -233,7 +233,7 @@ export default function App(): React.JSX.Element {
                 onKindChange={setHomeKind}
                 onDialogChange={showDialog}
                 onAbout={showAbout}
-                update={update === closedUpdate ? null : update}
+                update={update === closedUpdate || update?.action === 'refuse' ? null : update}
                 onUpdateClose={() => setClosedUpdate(update)}
                 message={<ScreenshotMessage screenshots={screenshots} />}
                 onPlay={(opponent) => {

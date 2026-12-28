@@ -4,42 +4,24 @@
  *
  *   npm run sign-release                 for the version in package.json
  *   npm run sign-release -- --reserve    with the reserve key, once this Mac or its key is gone
- *   npm run sign-release -- --new-keys   makes both keys, and writes them to resources/update.json
  *
  * The key lies in this Mac's security chip (scripts/release-key.swift). Each signature takes a
- * fingerprint. The reserve key is a text in the owner's password manager.
+ * fingerprint. The reserve key is a text in the owner's password manager. The public halves of both
+ * are in resources/update.json and have to stay there: installed copies know no other keys.
  */
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
-import {
-  createHash,
-  createPrivateKey,
-  createPublicKey,
-  generateKeyPairSync,
-  sign
-} from 'node:crypto'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync
-} from 'node:fs'
+import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { readRelease, releaseText, type Release } from '../src/main/signed-release'
+import { FILES } from '../src/main/updates'
 
 const REPOSITORY = 'AdminGodZ/Plyhouse'
-const DOWNLOADS = [
-  'plyhouse-windows-x64.exe',
-  'plyhouse-linux-x86_64.AppImage',
-  'plyhouse-linux-amd64.deb',
-  'plyhouse-macos-arm64.dmg',
-  'plyhouse-macos-x64.dmg'
-]
+const DOWNLOADS = Object.values(FILES)
 /** They tell installed copies about the downloads. */
 const LISTS = ['latest.yml', 'latest-linux.yml', 'plyhouse-windows-x64.exe.blockmap']
 const KEYS = 'resources/update.json'
@@ -51,68 +33,33 @@ const run = (command: string, ...args: string[]): string =>
 const hash = (file: string, kind: 'sha256' | 'sha512'): Buffer =>
   createHash(kind).update(readFileSync(file)).digest()
 
-function chip(input: string, ...args: string[]): string {
+function signWithChip(words: string, reason: string): string {
   // The name that the question for the fingerprint shows.
   const program = join(folder, 'Plyhouse release')
-  mkdirSync(folder, { recursive: true, mode: 0o700 })
   run('swiftc', '-O', 'scripts/release-key.swift', '-o', program)
-  const { status, stdout, stderr } = spawnSync(program, args, { input, encoding: 'utf8' })
+  const { status, stdout, stderr } = spawnSync(program, [keyFile, reason], {
+    input: words,
+    encoding: 'utf8'
+  })
   if (status !== 0) throw new Error(stderr.trim())
   return stdout.trim()
 }
-
-/** A window of macOS. The script comes in through a pipe, so that no list of programs shows it. */
-function ask(script: string): string {
-  const input = `tell current application to activate\n${script}`
-  const { status, stdout, stderr } = spawnSync('osascript', ['-'], { input, encoding: 'utf8' })
-  if (status !== 0) throw new Error(stderr.trim())
-  return stdout.trim()
-}
-const askForReserve = (text: string): string =>
-  ask(
-    `text returned of (display dialog "${text}" default answer "" with hidden answer with title "Plyhouse reserve key" buttons {"Cancel", "OK"} default button "OK" cancel button "Cancel")`
-  ).trim()
 
 /** The reserve key is the private number of a P-256 key. The public half completes it. */
-const reserveKey = (secret: string, publicKey: string): ReturnType<typeof createPrivateKey> =>
-  createPrivateKey({
-    key: {
-      ...createPublicKey({
-        key: Buffer.from(publicKey, 'base64'),
-        type: 'spki',
-        format: 'der'
-      }).export({ format: 'jwk' }),
-      d: secret
-    },
-    format: 'jwk'
-  })
-
-function makeKeys(): void {
-  assert.ok(!existsSync(keyFile), `There is a key already: ${keyFile}`)
-  const fresh = `${keyFile}.new`
-  rmSync(fresh, { force: true })
-  const main = chip('', 'create', fresh)
-  const reserve = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const secret = reserve.privateKey.export({ format: 'jwk' }).d!
-  for (;;) {
-    ask(
-      `set the clipboard to text returned of (display dialog "Save this reserve key in your password manager. You only need it if this Mac is ever lost or broken." & return & return & "Keep it secret. Whoever has it could sign updates for Plyhouse." default answer "${secret}" with title "Plyhouse reserve key" buttons {"Cancel", "Copy"} default button "Copy" cancel button "Cancel")`
-    )
-    if (
-      askForReserve('Saved it? Then paste the reserve key here, out of your password manager.') ===
-      secret
-    )
-      break
-  }
-  ask('set the clipboard to ""')
-  renameSync(fresh, keyFile)
-  const settings = JSON.parse(readFileSync(KEYS, 'utf8'))
-  settings.keys = [
-    main,
-    reserve.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
-  ]
-  writeFileSync(KEYS, JSON.stringify(settings, null, 2) + '\n')
-  console.log(`Both keys are ready. Their public halves are in ${KEYS}.`)
+function signWithReserve(words: string, version: string, publicKey: string): string {
+  const d = run(
+    'osascript',
+    ...['-e', 'tell current application to activate'],
+    '-e',
+    `text returned of (display dialog "Paste the reserve key to sign Plyhouse ${version}." default answer "" with hidden answer with title "Plyhouse reserve key" buttons {"Cancel", "OK"} default button "OK" cancel button "Cancel")`
+  )
+  const half = createPublicKey({
+    key: Buffer.from(publicKey, 'base64'),
+    type: 'spki',
+    format: 'der'
+  }).export({ format: 'jwk' })
+  const key = createPrivateKey({ key: { ...half, d }, format: 'jwk' })
+  return sign('sha256', Buffer.from(words), key).toString('base64')
 }
 
 interface Assets {
@@ -125,21 +72,19 @@ const look = (tag: string): Assets =>
     run('gh', 'release', 'view', tag, '-R', REPOSITORY, '--json', 'isDraft,isImmutable,assets')
   )
 
-/** The keys that the copies of the version before know. They have to accept this one. */
-function olderKeys(): string[] | null {
-  const tag = run('gh', 'release', 'view', '-R', REPOSITORY, '--json', 'tagName', '-q', '.tagName')
-  run('git', 'fetch', '--quiet', 'origin', 'tag', tag)
+/** The public keys that the copies of a version know. */
+function keysOf(tag: string): string[] {
   const { status, stdout } = spawnSync('git', ['show', `${tag}:${KEYS}`], { encoding: 'utf8' })
-  return status === 0 ? JSON.parse(stdout).keys : null
+  return status === 0 ? JSON.parse(stdout).keys : []
 }
 
 async function signRelease(withReserve: boolean): Promise<void> {
   const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
-  const { keys } = JSON.parse(readFileSync(KEYS, 'utf8')) as { keys: string[] }
   const tag = `v${version}`
   // Only what lies here, and is on master, can be signed.
+  assert.equal(run('git', 'status', '--porcelain', '--untracked-files=no'), '', 'Commit first.')
   const commit = run('git', 'rev-parse', 'HEAD')
-  run('git', 'fetch', '--quiet', 'origin', 'master', 'tag', tag)
+  run('git', 'fetch', '--quiet', '--tags', 'origin', 'master')
   assert.equal(run('git', 'rev-parse', `${tag}^{commit}`), commit, `${tag} is another commit.`)
   run('git', 'merge-base', '--is-ancestor', commit, 'origin/master')
   assert.ok(look(tag).isDraft, `${tag} is public already.`)
@@ -156,7 +101,8 @@ async function signRelease(withReserve: boolean): Promise<void> {
           'verify',
           join(dist, name),
           ...['--repo', REPOSITORY, '--source-ref', `refs/tags/${tag}`, '--source-digest', commit],
-          ...['--signer-workflow', `${REPOSITORY}/.github/workflows/release.yml`]
+          ...['--signer-workflow', `${REPOSITORY}/.github/workflows/release.yml`],
+          '--deny-self-hosted-runners'
         ])
       )
     )
@@ -168,17 +114,17 @@ async function signRelease(withReserve: boolean): Promise<void> {
       )
     }
     const words = releaseText(release)
-    let signature: string
-    if (withReserve) {
-      const secret = askForReserve(`Paste the reserve key to sign Plyhouse ${version}.`)
-      signature = sign('sha256', Buffer.from(words), reserveKey(secret, keys[1])).toString('base64')
-    } else signature = chip(words, 'sign', keyFile, `sign Plyhouse ${version}`)
+    const signature = withReserve
+      ? signWithReserve(words, version, keysOf(tag)[1])
+      : signWithChip(words, `sign Plyhouse ${version}`)
 
     const file = join(dist, 'signature.json')
     const text = JSON.stringify({ ...release, signature }, null, 2) + '\n'
-    readRelease(text, keys)
-    const older = olderKeys()
-    if (older) readRelease(text, older)
+    // People skip versions. So the copies of every version have to accept it.
+    for (const other of run('git', 'tag', '--list', 'v*', '--merged', commit).split('\n')) {
+      const keys = keysOf(other)
+      if (other === tag || keys.length) readRelease(text, keys)
+    }
     writeFileSync(file, text)
     run('gh', 'release', 'upload', tag, file, '-R', REPOSITORY, '--clobber')
 
@@ -199,7 +145,12 @@ async function signRelease(withReserve: boolean): Promise<void> {
     }
     check()
     run('gh', 'release', 'edit', tag, '-R', REPOSITORY, '--draft=false', '--latest')
-    const { isDraft, isImmutable } = check()
+    // GitHub may need a moment to lock it.
+    let { isDraft, isImmutable } = check()
+    for (let wait = 0; !isImmutable && wait < 15; wait++) {
+      await sleep(2000)
+      ;({ isDraft, isImmutable } = check())
+    }
     assert.deepEqual([isDraft, isImmutable], [false, true], 'The release can still be changed.')
     console.log(`Plyhouse ${version} is signed and public, and GitHub locked its files.`)
   } finally {
@@ -207,13 +158,7 @@ async function signRelease(withReserve: boolean): Promise<void> {
   }
 }
 
-async function main(): Promise<void> {
-  const [option] = process.argv.slice(2)
-  if (option === '--new-keys') makeKeys()
-  else await signRelease(option === '--reserve')
-}
-
-main().catch((error) => {
+signRelease(process.argv[2] === '--reserve').catch((error) => {
   console.error(error)
   process.exitCode = 1
 })

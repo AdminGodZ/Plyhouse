@@ -7,10 +7,10 @@ import type { UpdateCheck, UpdateNotice } from '../../../../shared/types'
 
 type Found = UpdateCheck | { state: 'checking' } | { state: 'offline' }
 
-const fromNotice = ({ version, action }: UpdateNotice): Found => ({
-  state: action === 'restart' ? 'ready' : 'available',
-  version
-})
+const fromNotice = ({ version, action }: UpdateNotice): Found =>
+  action === 'refuse'
+    ? { state: 'unsigned' }
+    : { state: action === 'restart' ? 'ready' : 'available', version }
 
 async function askForUpdates(): Promise<Found> {
   try {

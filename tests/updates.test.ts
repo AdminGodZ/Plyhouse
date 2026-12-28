@@ -18,8 +18,8 @@ const release = (version: string): Release => ({ version, files: {} })
 function setup(
   installer: UpdateInstaller | null,
   latest: () => Promise<Release> = async () => release('1.2.0')
-): { updates: Updates; announced: UpdateNotice[] } {
-  const announced: UpdateNotice[] = []
+): { updates: Updates; announced: (UpdateNotice | null)[] } {
+  const announced: (UpdateNotice | null)[] = []
   const updates = new Updates({
     current: '1.1.0',
     installer,
@@ -102,6 +102,22 @@ test('a failed download offers the file, and the next check tries again', () =>
       { version: '1.2.0', action: 'download' },
       { version: '1.2.0', action: 'restart' }
     ])
+  }))
+
+test('a file that is not the signed one is refused, and the next check tries again', () =>
+  quiet(async () => {
+    let arrives: Promise<unknown> = Promise.reject(new UnsignedRelease('another file'))
+    const { updates, announced } = setup({
+      start: async () => ({ downloaded: arrives }),
+      installAndRestart: () => assert.fail('nothing to install')
+    })
+    await updates.check()
+    await new Promise((resolve) => setImmediate(resolve))
+    const refused = { version: '1.2.0', action: 'refuse' }
+    assert.deepEqual([announced, updates.notice], [[refused], refused])
+    arrives = new Promise(() => {})
+    assert.deepEqual(await updates.check(), { state: 'downloading', version: '1.2.0' })
+    assert.deepEqual([announced, updates.notice], [[refused, null], null])
   }))
 
 test('the updater only starts for a newer version', async () => {

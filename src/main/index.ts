@@ -324,7 +324,8 @@ async function getUpdate(): Promise<void> {
     // The window saves the open game first. The installer starts once the app really quits.
     restartToUpdate = true
     app.quit()
-  } else if (notice) await shell.openExternal(downloadUrl(packageKind(), notice.version))
+  } else if (notice?.action === 'download')
+    await shell.openExternal(downloadUrl(packageKind(), notice.version))
 }
 
 /** For the menu. About Plyhouse also looks for updates, so it answers "Check for updates" as well. */

@@ -6,8 +6,8 @@ import { UnsignedRelease, type Release } from './signed-release'
 /** The system's way to install updates by itself: the Windows installer or the AppImage updater. */
 export interface UpdateInstaller {
   /**
-   * Starts to download a newer release. Null when it doesn't run on this system. Rejects with an
-   * UnsignedRelease when GitHub offers something else than what was signed.
+   * Starts to download a newer release. Null when it doesn't run on this system. This and the download
+   * reject with an UnsignedRelease when GitHub has something else than what was signed.
    */
   start(release: Release): Promise<{ downloaded: Promise<unknown> } | null>
   /** Installs the downloaded version and opens it. Only while the app quits. */
@@ -42,7 +42,8 @@ export class Updates {
       installer: UpdateInstaller | null
       /** The newest release. Rejects without a connection, or with an UnsignedRelease. */
       latest: () => Promise<Release>
-      announce: (notice: UpdateNotice) => void
+      /** Null takes the last one back. */
+      announce: (notice: UpdateNotice | null) => void
     }
   ) {}
 
@@ -79,11 +80,13 @@ export class Updates {
         // It downloads. If that fails, people can still get the file themselves, and the next check
         // tries again.
         this.downloading = version
+        if (this.notice?.action === 'refuse') this.deps.announce((this.notice = null))
         void update.downloaded.then(
           () => this.announce({ version, action: 'restart' }),
           (error) => {
             console.error('Could not download the update:', error)
-            this.announce({ version, action: 'download' })
+            const action = error instanceof UnsignedRelease ? 'refuse' : 'download'
+            this.announce({ version, action })
           }
         )
         return { state: 'downloading', version }
@@ -106,7 +109,14 @@ export class Updates {
 
 const RELEASES = 'https://github.com/AdminGodZ/Plyhouse/releases'
 
-export type PackageKind = 'windows' | 'mac-arm64' | 'mac-x64' | 'appimage' | 'deb'
+export const FILES = {
+  windows: 'plyhouse-windows-x64.exe',
+  'mac-arm64': 'plyhouse-macos-arm64.dmg',
+  'mac-x64': 'plyhouse-macos-x64.dmg',
+  appimage: 'plyhouse-linux-x86_64.AppImage',
+  deb: 'plyhouse-linux-amd64.deb'
+}
+export type PackageKind = keyof typeof FILES
 
 /**
  * An AppImage passes its variables on to every program it starts. So they only count when this app
@@ -129,12 +139,5 @@ export function runsFromAppImage(
  * files of a version once it is public. "Latest" could become another one.
  */
 export function downloadUrl(kind: PackageKind | null, version: string): string {
-  const files: Record<PackageKind, string> = {
-    windows: 'plyhouse-windows-x64.exe',
-    'mac-arm64': 'plyhouse-macos-arm64.dmg',
-    'mac-x64': 'plyhouse-macos-x64.dmg',
-    appimage: 'plyhouse-linux-x86_64.AppImage',
-    deb: 'plyhouse-linux-amd64.deb'
-  }
-  return kind ? `${RELEASES}/download/v${version}/${files[kind]}` : `${RELEASES}/tag/v${version}`
+  return kind ? `${RELEASES}/download/v${version}/${FILES[kind]}` : `${RELEASES}/tag/v${version}`
 }

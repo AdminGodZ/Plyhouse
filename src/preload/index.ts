@@ -80,7 +80,7 @@ const api: PlyhouseAPI = {
   updateNotice: () => ipcRenderer.invoke('plyhouse:update-notice'),
   getUpdate: () => ipcRenderer.invoke('plyhouse:get-update'),
   onUpdateNotice: (callback) => {
-    const listener = (_event: Electron.IpcRendererEvent, notice: UpdateNotice): void =>
+    const listener = (_event: Electron.IpcRendererEvent, notice: UpdateNotice | null): void =>
       callback(notice)
     ipcRenderer.on('plyhouse:update-notice', listener)
     return () => {

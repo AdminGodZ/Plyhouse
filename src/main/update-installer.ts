@@ -3,8 +3,8 @@ import { accessSync, constants, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AppImageUpdater, NsisUpdater } from 'electron-updater'
 import { network } from './confine-page'
-import { UnsignedRelease, assertSigned, readRelease, type Release } from './signed-release'
-import { runsFromAppImage, type PackageKind, type UpdateInstaller } from './updates'
+import { UnsignedRelease, keepSigned, readRelease, type Release } from './signed-release'
+import { FILES, runsFromAppImage, type PackageKind, type UpdateInstaller } from './updates'
 
 /** The newest release that scripts/sign-release.ts has signed and made public. */
 export async function latestRelease(): Promise<Release> {
@@ -63,13 +63,18 @@ export function updateInstaller(
         // It asks this before it downloads anything. Later, it compares the file with the SHA-512.
         const { isUpdateSupported } = updater
         updater.isUpdateSupported = (info) => {
-          assertSigned(info, signed)
+          keepSigned(info, signed, FILES[kind])
           return isUpdateSupported(info)
         }
       }
       const result = await updater.checkForUpdates()
       if (!result?.isUpdateAvailable || !result.downloadPromise) return null
-      return { downloaded: result.downloadPromise }
+      return {
+        downloaded: result.downloadPromise.catch((error) => {
+          if (error.code !== 'ERR_CHECKSUM_MISMATCH') throw error
+          throw new UnsignedRelease(error.message)
+        })
+      }
     },
     installAndRestart: () => updater?.quitAndInstall(true, true)
   }
