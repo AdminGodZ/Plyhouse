@@ -164,6 +164,11 @@ export function usePlyhouse(): PlyhouseController {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveChainRef = useRef<Promise<void>>(Promise.resolve())
   const lastTickRef = useRef(0)
+  /**
+   * The computer's engine has not said anything yet. It may still wait for the user's yes, so its
+   * clock shows the time but doesn't end the game.
+   */
+  const silentRef = useRef(false)
   const saveFailureRef = useRef<unknown>(null)
   const pendingSavesRef = useRef(0)
 
@@ -341,6 +346,16 @@ export function usePlyhouse(): PlyhouseController {
     setPlay(next)
   }, [cancelPlaySearch])
 
+  const setPlayClock = useCallback((side: Side, left: number): void => {
+    const current = playRef.current
+    const key = side === 'w' ? 'whiteMs' : 'blackMs'
+    const next = { ...current, [key]: left }
+    // Keep the exact elapsed time for moves, pauses and flag falls. Publish only
+    // a change the whole-second clocks actually display.
+    playRef.current = next
+    if (Math.ceil(current[key] / 1000) !== Math.ceil(left / 1000)) setPlay(next)
+  }, [])
+
   const tick = useCallback((): void => {
     const now = Date.now()
     const delta = Math.max(0, now - lastTickRef.current)
@@ -348,13 +363,9 @@ export function usePlyhouse(): PlyhouseController {
     const current = playRef.current
     const turn = turnOf(gameRef.current)
     if (current.status !== 'running' || !current.settings.clocks[turn].minutes) return
-    const key = turn === 'w' ? 'whiteMs' : 'blackMs'
-    const next = { ...current, [key]: Math.max(0, current[key] - delta) }
-    // Keep the exact elapsed time for moves, pauses and flag falls. Publish only
-    // a change the whole-second clocks actually display.
-    playRef.current = next
-    if (Math.ceil(current[key] / 1000) !== Math.ceil(next[key] / 1000)) setPlay(next)
-  }, [])
+    const left = current[turn === 'w' ? 'whiteMs' : 'blackMs'] - delta
+    setPlayClock(turn, Math.max(silentRef.current ? 1 : 0, left))
+  }, [setPlayClock])
 
   const finishPlay = useCallback(
     (result: string, reason: string) => {
@@ -495,6 +506,21 @@ export function usePlyhouse(): PlyhouseController {
     if (outcomeOf(g)) return
     const id = uid()
     const engineSide = humanSide === 'w' ? 'b' : 'w'
+    const timed = clocks[engineSide].minutes > 0
+    const before = playRef.current[engineSide === 'w' ? 'whiteMs' : 'blackMs']
+    /** The engine is there. Only the time that it really thought counts. */
+    const heard = (thoughtMs: number): void => {
+      if (!silentRef.current) return
+      silentRef.current = false
+      lastTickRef.current = Date.now()
+      setPlayClock(engineSide, Math.max(0, before - thoughtMs))
+    }
+    silentRef.current = timed
+    const off = timed
+      ? api.onEngineUpdate((update) => {
+          if (update.id === id) heard(0)
+        })
+      : noop
     playIdRef.current = id
     api
       .search({
@@ -507,9 +533,7 @@ export function usePlyhouse(): PlyhouseController {
         multiPV: 1,
         moveTime: playMoveTime(
           elo === null ? prefsRef.current.thinkSeconds * 1000 : LEVEL_MOVE_MS,
-          clocks[engineSide].minutes
-            ? playRef.current[engineSide === 'w' ? 'whiteMs' : 'blackMs']
-            : null,
+          timed ? before : null,
           clocks[engineSide].increment
         ),
         history: historyOf(g),
@@ -521,6 +545,7 @@ export function usePlyhouse(): PlyhouseController {
           playIdRef.current = null
           if (gameRef.current.currentId !== currentId || playRef.current.status !== 'running')
             return
+          heard(result.elapsedMs ?? 0)
           lastPlayLineRef.current = result.lines[0]
           // Its time can also be up.
           if (playMove(result.bestMove) || playRef.current.status !== 'running') return
@@ -531,6 +556,7 @@ export function usePlyhouse(): PlyhouseController {
           if (playIdRef.current !== id) return
           playIdRef.current = null
           if (isCancelled(e)) return
+          heard(0)
           reportError(e)
           // The game can go on once the engine works again.
           playRef.current = { ...playRef.current, status: 'paused' }
@@ -538,6 +564,8 @@ export function usePlyhouse(): PlyhouseController {
         }
       )
     return () => {
+      off()
+      silentRef.current = false
       if (playIdRef.current === id) cancelPlaySearch()
     }
   }, [
@@ -550,6 +578,7 @@ export function usePlyhouse(): PlyhouseController {
     fen,
     currentId,
     playMove,
+    setPlayClock,
     cancelPlaySearch,
     resetPlay,
     reportError,
@@ -744,6 +773,8 @@ export function usePlyhouse(): PlyhouseController {
           matchIdRef.current = null
           stopClock()
           if (isCancelled(e)) return
+          // An engine that fails after its time is up has lost this game, not the whole match.
+          if (clock && !spend(Date.now() - started)) return
           reportError(e)
           resetMatch()
         }

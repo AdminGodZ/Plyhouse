@@ -89,6 +89,26 @@ export function startPosition(): CheckersPosition {
   return parseFen(START_FEN)
 }
 
+interface Listed {
+  king: boolean
+  first: number
+  last: number
+}
+
+function readListed(token: string): Listed | null {
+  const match = /^([Kk]?)(\d{1,2})(?:-(\d{1,2}))?$/.exec(token)
+  if (!match) return null
+  const first = Number(match[2])
+  return { king: match[1] !== '', first, last: match[3] === undefined ? first : Number(match[3]) }
+}
+
+/** Every single piece as toFen writes it. Studies hold thousands of them. */
+const PIECE_TEXTS = new Map(
+  Array.from({ length: 32 }, (_, i) => [`${i + 1}`, `K${i + 1}`])
+    .flat()
+    .map((text) => [text, readListed(text)!])
+)
+
 /**
  * Parses a PDN FEN such as `B:W21,22:B1,K30`. Accepts what Regicide accepts (either letter case,
  * spaces around squares, ranges like `21-32` or `K1-3`, fields in any order) plus a trailing
@@ -113,11 +133,9 @@ export function parseFen(fen: string): CheckersPosition {
     for (const rawToken of field.slice(1).split(',')) {
       const token = rawToken.trim()
       if (!token) continue
-      const match = /^([Kk]?)(\d{1,2})(?:-(\d{1,2}))?$/.exec(token)
-      if (!match) throw new Error(`Invalid FEN "${quoted(fen)}": cannot read "${quoted(token)}".`)
-      const king = match[1] !== ''
-      const first = Number(match[2])
-      const last = match[3] === undefined ? first : Number(match[3])
+      const listed = PIECE_TEXTS.get(token) ?? readListed(token)
+      if (!listed) throw new Error(`Invalid FEN "${quoted(fen)}": cannot read "${quoted(token)}".`)
+      const { king, first, last } = listed
       if (first < 1 || last > 32 || first > last)
         throw new Error(
           `Invalid FEN "${quoted(fen)}": squares run from 1 to 32 ("${quoted(token)}").`

@@ -7,12 +7,12 @@ import { mainline } from '../game'
 import { quoted } from '../game-file'
 import {
   START_FEN,
-  applyMove,
   exportPdn,
   findMove,
   gameOutcome,
   importPdn,
   parseFen,
+  playMove,
   toFen,
   type CheckersGame,
   type CheckersPosition
@@ -73,7 +73,7 @@ export function playCheckersMove(game: GameDocument, move: string): GameDocument
       ...game.nodes,
       [parent.id]: { ...parent, children: [...parent.children, nodeId] },
       [nodeId]: {
-        ...rootNode(nodeId, toFen(applyMove(position, legal))),
+        ...rootNode(nodeId, toFen(playMove(position, legal))),
         parentId: parent.id,
         san: legal.text,
         uci: legal.text

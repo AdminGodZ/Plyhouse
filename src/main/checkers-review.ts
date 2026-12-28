@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { RegicideEngine } from './regicide'
 import { GAMES } from '../shared/games'
 import { checkersOutcome } from '../shared/games/checkers-document'
-import { applyMove, legalMoves, parseFen, toFen } from '../shared/games/checkers'
+import { legalMoves, parseFen, playMove, toFen } from '../shared/games/checkers'
 import { sideScore } from '../shared/analysis'
 import {
   BALLOT_PLIES,
@@ -130,7 +130,7 @@ export async function reviewCheckersMoves(
       evaluate(index, move.fen, [...played.slice(0, index), move.text], to)
     const others = legalMoves(position)
       .filter(({ text }) => text !== played[index])
-      .map((move) => ({ text: move.text, fen: toFen(applyMove(position, move)) }))
+      .map((move) => ({ text: move.text, fen: toFen(playMove(position, move)) }))
     if (!obvious) {
       const glances: EngineLine[] = []
       for (const move of others) glances.push(await look(move, Math.min(GLANCE_DEPTH, depth)))

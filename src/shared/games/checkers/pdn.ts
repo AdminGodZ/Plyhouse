@@ -20,7 +20,7 @@ import {
 } from '../../game-file'
 import type { Arrow } from '../../types'
 import { START_FEN, parseFen, toFen, type CheckersPosition } from './board'
-import { applyMove, findMove, type CheckersMove } from './moves'
+import { findMove, playMove, type CheckersMove } from './moves'
 
 export interface CheckersGameNode {
   id: string
@@ -114,7 +114,7 @@ function checkersChild(
       `Illegal or ambiguous move: ${quoted(typeof move === 'string' ? move : move.text)}`
     )
   const existing = parent.children.find((child) => game.nodes[child].move === legal.text)
-  const next = applyMove(position, legal)
+  const next = playMove(position, legal)
   if (existing) return { node: game.nodes[existing], position: next }
   const node = {
     id: newId(),

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
-import type { PlyhouseAPI, UpdateCheck } from '../src/shared/types'
+import type { PlyhouseAPI, SearchRequest, UpdateCheck } from '../src/shared/types'
 
 const GAME = '1. e4 e5 2. Nf3 d6 3. d4 Bg4'
 
@@ -605,6 +605,72 @@ async function askAboutEngine(folder: string): Promise<void> {
   })
 }
 
+/** Only an engine that thinks uses up its time. Here, the test decides when it answers. */
+async function keepTime(page: Page, app: ElectronApplication): Promise<void> {
+  const button = (name: string | RegExp): Locator =>
+    page.getByRole('button', { name, exact: typeof name === 'string' })
+  const says = (text: string): Promise<void> => page.getByText(text, { exact: true }).waitFor()
+  type Answer = { bestMove: string; elapsedMs: number } | null
+  type Waiting = { waiting?: (answer: Answer) => void }
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('plyhouse:search')
+    ipcMain.handle(
+      'plyhouse:search',
+      (_, { id, channel }: SearchRequest) =>
+        new Promise((done, fail) => {
+          if (channel !== 'play') return
+          ;(globalThis as Waiting).waiting = (answer) =>
+            answer ? done({ id, lines: [], engineName: '', ...answer }) : fail(new Error('Hung'))
+        })
+    )
+  })
+  const asked = (): Promise<void> =>
+    waitUntil(() => app.evaluate(() => !!(globalThis as Waiting).waiting))
+  const answer = (value: Answer): Promise<void> =>
+    app.evaluate((_, value) => {
+      const { waiting } = globalThis as Waiting
+      delete (globalThis as Waiting).waiting
+      waiting!(value)
+    }, value)
+  const skipMinute = (): Promise<void> =>
+    page.evaluate(() => {
+      const now = Date.now.bind(Date)
+      Date.now = () => now() + 61_000
+    })
+
+  await button('Chess').click()
+  await button('New board').click()
+  await button('Play').click()
+  await button('1 min').click()
+  await button('Start game').click()
+  await page.locator('[data-square="e2"]').click()
+  await page.locator('[data-square="e4"]').click()
+  await asked()
+  await skipMinute()
+  await says('0:01')
+  await answer({ bestMove: 'e7e5', elapsedMs: 3500 })
+  await says('0:57')
+  await skipMinute()
+  await page.getByText(/^Black wins on time/).waitFor()
+
+  await button('Plyhouse home').click()
+  await button(/^Engine match/).click()
+  for (const side of ['White', 'Black']) {
+    await page.getByRole('combobox', { name: `${side} time`, exact: true }).click()
+    await page.getByRole('option', { name: '1 min', exact: true }).click()
+  }
+  await page.getByRole('spinbutton', { name: 'Number of games' }).click()
+  await page.keyboard.type('2')
+  await page.keyboard.press('Enter')
+  await button('Start match').click()
+  await asked()
+  await skipMinute()
+  await says('0:00')
+  await answer(null)
+  await page.getByText(/^Game 2 of 2/).waitFor()
+  await button('Stop match').click()
+}
+
 /** An engine match takes any time and number of games, and starts from the board you set up. */
 async function setUpMatch(page: Page): Promise<void> {
   const button = (name: string | RegExp): Locator =>
@@ -1109,6 +1175,7 @@ async function main(): Promise<void> {
     await withApp(sounds, checkEngines)
     await withApp(sounds, addCheckersEngine)
     await askAboutEngine(foreign)
+    await withApp(sounds, keepTime)
     await withApp(sounds, setUpMatch)
     await withApp(sounds, checkVersion)
     await withApp(sounds, keepWayOut)
@@ -1138,7 +1205,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engines that need a yes, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
