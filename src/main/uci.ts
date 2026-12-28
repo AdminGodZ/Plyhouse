@@ -93,6 +93,12 @@ export function engineTransport(
     env: profile.bundled ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env
   }
 }
+/** Both clocks in the words of UCI, for the engine to plan its time with. */
+export function clockLimit({ w, b }: NonNullable<SearchRequest['clock']>): string {
+  const ms = (time: number): number => Math.max(1, Math.round(time))
+  return `wtime ${ms(w.left)} btime ${ms(b.left)} winc ${Math.round(w.increment)} binc ${Math.round(b.increment)}`
+}
+
 export class UciEngine {
   private transportStart = performance.now()
   private trace?: (event: UciTraceEvent) => void
@@ -401,7 +407,11 @@ export class UciEngine {
               this.fail(new Error('Engine search timed out. Choose a lower depth.'))
             }, 10000)
           },
-          Math.max(120000, (request.moveTime || 0) + 15000)
+          Math.max(
+            120000,
+            (request.moveTime ?? Math.max(request.clock?.w.left ?? 0, request.clock?.b.left ?? 0)) +
+              15000
+          )
         )
         this.active = {
           request,
@@ -424,11 +434,13 @@ export class UciEngine {
         const limit =
           request.nodes !== undefined
             ? `nodes ${request.nodes}`
-            : request.moveTime
-              ? `movetime ${request.moveTime}`
-              : request.depth === 0
-                ? 'infinite'
-                : `depth ${request.depth}`
+            : request.clock
+              ? clockLimit(request.clock)
+              : request.moveTime
+                ? `movetime ${request.moveTime}`
+                : request.depth === 0
+                  ? 'infinite'
+                  : `depth ${request.depth}`
         this.send(
           `go ${limit}${request.searchMoves?.length ? ' searchmoves ' + request.searchMoves.join(' ') : ''}`
         )

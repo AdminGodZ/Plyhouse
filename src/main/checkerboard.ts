@@ -38,6 +38,7 @@ import type {
   SearchRequest,
   SearchResult
 } from '../shared/types'
+import { checkersMoveTime } from '../shared/validation'
 
 type ScoreSide = NonNullable<EngineProfile['scoreSide']>
 
@@ -449,7 +450,7 @@ export class CheckerBoardEngine {
     const stops = this.stops
     const task = this.queue.then(async (): Promise<SearchResult> => {
       await this.started
-      const startedAt = performance.now()
+      let startedAt = performance.now()
       const result = (bestMove: string, lines: EngineLine[]): SearchResult => ({
         id: request.id,
         bestMove,
@@ -489,11 +490,14 @@ export class CheckerBoardEngine {
       this.game = { initialFen, plies: played.length }
 
       if (stops !== this.stops) throw new Error('Search cancelled')
-      const timed = request.moveTime !== undefined && request.moveTime > 0
+      const time = checkersMoveTime(request)
+      const timed = !!time
       let last: EngineLine | undefined
+      // Loading its database is not the engine's thinking time.
+      startedAt = performance.now()
       const { move, board } = await this.go(
         position,
-        timed ? request.moveTime! / 1000 : null,
+        timed ? time / 1000 : null,
         newGame,
         (status) => {
           const pv = [...forced, ...readLine(position, status.moves)]

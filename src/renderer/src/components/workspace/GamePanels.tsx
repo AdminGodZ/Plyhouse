@@ -14,20 +14,36 @@ import {
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import type { PlyhouseController } from '@/lib/controller-types'
-import { DEFAULT_MATCH_SETUP, matchLabel, matchPlayer, secondsText } from '@/lib/match'
+import {
+  DEFAULT_MATCH_SETUP,
+  clockName,
+  matchLabel,
+  matchPlayer,
+  secondsText,
+  sharedTime
+} from '@/lib/match'
 import type { Clock, EngineProfile, MatchPlayer, MatchSetup, Side } from '../../../../shared/types'
 import { Choice } from '@/components/ui/choice'
 import { NumberField } from '@/components/ui/number-field'
 import { Stepper } from '@/components/ui/stepper'
 import { enginePlays, engineIdFor, gameKind, hasLevels, rulesFor } from '../../../../shared/games'
 import {
+  MAX_INCREMENT,
   MAX_MATCH_GAMES,
   MAX_MATCH_MOVE_MS,
+  MAX_MINUTES,
   MIN_MATCH_MOVE_MS
 } from '../../../../shared/validation'
 
 const STRENGTHS = [600, 800, 1000, 1200, 1500, 1800, 2200, 2600, 3000]
 const MOVE_TIMES = [100, 500, 1000, 2000, 5000]
+const MATCH_CLOCKS: Clock[] = [
+  { minutes: 1, increment: 0 },
+  { minutes: 3, increment: 2 },
+  { minutes: 5, increment: 0 },
+  { minutes: 10, increment: 0 },
+  { minutes: 15, increment: 10 }
+]
 const CONFIRM_MS = 3000
 
 const sideName = (side: Side): string => (side === 'w' ? 'White' : 'Black')
@@ -40,7 +56,7 @@ const winnerOf = (c: PlyhouseController, result: string): Side | null => {
 }
 const sideToMove = (c: PlyhouseController): Side =>
   rulesFor(c.game).turn(c.game.nodes[c.game.currentId].fen)
-const clockName = ({ minutes, increment }: Clock): string =>
+const clockWords = ({ minutes, increment }: Clock): string =>
   minutes ? `${minutes} min${increment ? ` + ${increment}s` : ''}` : 'no clock'
 
 function StatusLine({
@@ -104,13 +120,13 @@ export function PlayPanel({
   const { w, b } = settings.clocks
   const [mine, theirs] = settings.humanSide === 'w' ? [w, b] : [b, w]
   const timeControl =
-    clockName(w) === clockName(b)
+    clockWords(w) === clockWords(b)
       ? w.minutes
-        ? clockName(w)
+        ? clockWords(w)
         : 'Unlimited time'
       : vsEngine
-        ? `${clockName(mine)}, computer ${clockName(theirs)}`
-        : `White ${clockName(w)}, Black ${clockName(b)}`
+        ? `${clockWords(mine)}, computer ${clockWords(theirs)}`
+        : `White ${clockWords(w)}, Black ${clockWords(b)}`
 
   if (status === 'ended') {
     const canReview =
@@ -234,55 +250,116 @@ export function PlayPanel({
   )
 }
 
-/** An engine's time per move, from the list or typed in after "Custom". */
-function MoveTimeChoice({
-  label,
-  value,
+/** An engine's time, per move or as a clock for the game: from the list, or typed in. */
+function TimeChoice({
+  side,
+  player,
   onChange
 }: {
-  label: string
-  value: number
-  onChange: (value: number) => void
+  side: string
+  player: MatchPlayer
+  onChange: (time: Pick<MatchPlayer, 'moveTime' | 'clock'>) => void
 }): React.JSX.Element {
   const [typing, setTyping] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const times = [...new Set([...MOVE_TIMES, value])].sort((a, b) => a - b)
+  const fieldsRef = useRef<HTMLDivElement>(null)
+  const { moveTime, clock } = player
+  const moveTimes = [...new Set([...MOVE_TIMES, moveTime])].sort((a, b) => a - b)
+  const known = (own: Clock): boolean =>
+    MATCH_CLOCKS.some(
+      ({ minutes, increment }) => minutes === own.minutes && increment === own.increment
+    )
+  const clocks = [...MATCH_CLOCKS, ...(clock && !known(clock) ? [clock] : [])].sort(
+    (a, b) => a.minutes - b.minutes || a.increment - b.increment
+  )
+  const pick = (value: string): void => {
+    const [kind, first, second] = value.split(' ')
+    if (first === 'custom') setTyping(true)
+    if (kind === 'move') onChange({ moveTime: Number(first) || moveTime, clock: undefined })
+    else
+      onChange({
+        moveTime,
+        clock:
+          first === 'custom'
+            ? (clock ?? { minutes: 10, increment: 0 })
+            : { minutes: Number(first), increment: Number(second) }
+      })
+  }
   return (
-    <div className="ph-move-time" data-typing={typing}>
+    <div className="ph-match-time" data-typing={typing}>
       <Choice
-        label={label}
-        value={String(value)}
-        onChange={(time) => (time === 'custom' ? setTyping(true) : onChange(Number(time)))}
+        label={`${side} time`}
+        value={clock ? `clock ${clock.minutes} ${clock.increment}` : `move ${moveTime}`}
+        onChange={pick}
         // Closing the list hands the keyboard to the field instead of back to the list.
         onCloseAutoFocus={(event) => {
-          if (!inputRef.current) return
+          const field = fieldsRef.current?.querySelector('input')
+          if (!field) return
           event.preventDefault()
-          inputRef.current.focus()
+          field.focus()
         }}
         items={[
-          ...times.map((ms) => ({ value: String(ms), label: `${secondsText(ms)} per move` })),
-          { value: 'custom', label: 'Custom…' }
+          ...moveTimes.map((ms) => ({
+            value: `move ${ms}`,
+            label: `${secondsText(ms)} per move`,
+            group: 'Time per move'
+          })),
+          { value: 'move custom', label: 'Custom…', group: 'Time per move' },
+          ...clocks.map((clock) => ({
+            value: `clock ${clock.minutes} ${clock.increment}`,
+            label: clockName(clock),
+            group: 'Clock for the game'
+          })),
+          { value: 'clock custom', label: 'Custom…', group: 'Clock for the game' }
         ]}
       />
       {typing && (
-        <label
-          // A click on the unit stays in the field.
-          onMouseDown={(event) => event.target !== inputRef.current && event.preventDefault()}
-          onBlur={() => setTyping(false)}
+        <div
+          ref={fieldsRef}
+          // A click between the fields stays in them.
+          onMouseDown={(event) =>
+            !(event.target instanceof HTMLInputElement) && event.preventDefault()
+          }
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setTyping(false)
+          }}
         >
-          <NumberField
-            ref={inputRef}
-            autoFocus
-            label={`${label} in seconds`}
-            title={`From ${MIN_MATCH_MOVE_MS / 1000} to ${MAX_MATCH_MOVE_MS / 1000} seconds`}
-            value={value / 1000}
-            min={MIN_MATCH_MOVE_MS / 1000}
-            max={MAX_MATCH_MOVE_MS / 1000}
-            step={0.1}
-            onChange={(seconds) => onChange(Math.round(seconds * 1000))}
-          />
-          s per move
-        </label>
+          {clock ? (
+            <>
+              <NumberField
+                autoFocus
+                label={`${side} minutes`}
+                value={clock.minutes}
+                min={1}
+                max={MAX_MINUTES}
+                onChange={(minutes) => onChange({ moveTime, clock: { ...clock, minutes } })}
+              />
+              <span>min +</span>
+              <NumberField
+                label={`${side} extra seconds`}
+                title="Extra seconds for each move"
+                value={clock.increment}
+                min={0}
+                max={MAX_INCREMENT}
+                onChange={(increment) => onChange({ moveTime, clock: { ...clock, increment } })}
+              />
+              <span>sec</span>
+            </>
+          ) : (
+            <>
+              <NumberField
+                autoFocus
+                label={`${side} seconds per move`}
+                title={`From ${MIN_MATCH_MOVE_MS / 1000} to ${MAX_MATCH_MOVE_MS / 1000} seconds`}
+                value={moveTime / 1000}
+                min={MIN_MATCH_MOVE_MS / 1000}
+                max={MAX_MATCH_MOVE_MS / 1000}
+                step={0.1}
+                onChange={(seconds) => onChange({ moveTime: Math.round(seconds * 1000) })}
+              />
+              <span>s per move</span>
+            </>
+          )}
+        </div>
       )}
     </div>
   )
@@ -331,10 +408,10 @@ function MatchPlayerCard({
           ...STRENGTHS.map((elo) => ({ value: String(elo), label: `Level ${elo}` }))
         ]}
       />
-      <MoveTimeChoice
-        label={`${sideName(side)} time per move`}
-        value={player.moveTime}
-        onChange={(moveTime) => onChange({ ...player, moveTime })}
+      <TimeChoice
+        side={sideName(side)}
+        player={player}
+        onChange={(time) => onChange({ ...player, ...time })}
       />
     </div>
   )
@@ -507,6 +584,7 @@ export function MatchPanel({
   const m = c.match
   if (m.status === 'idle') return <MatchForm c={c} onSetUpBoard={onSetUpBoard} />
 
+  const time = sharedTime(m.settings)
   const nameA = matchLabel(c.engines, m.settings, m.settings.a)
   const nameB = matchLabel(c.engines, m.settings, m.settings.b)
   const aSide: Side = matchPlayer(m, 'w') === m.settings.a ? 'w' : 'b'
@@ -530,9 +608,7 @@ export function MatchPanel({
         </h2>
         <span className="text-xs text-muted-foreground">
           Game {Math.min(m.game + 1, m.settings.games)} of {m.settings.games}
-          {m.settings.a.moveTime === m.settings.b.moveTime
-            ? ` · ${secondsText(m.settings.a.moveTime)}/move`
-            : ''}
+          {time && ` · ${time}`}
         </span>
       </div>
       <div className="flex flex-col gap-2">

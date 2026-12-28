@@ -213,6 +213,15 @@ export function playMoveTime(wantedMs: number, clockMs: number | null, increment
   const allowed = clockMs === null ? wantedMs : clockMs / 20 + increment * 800
   return Math.round(Math.max(50, Math.min(wantedMs, allowed)))
 }
+/**
+ * The milliseconds a checkers engine gets for a move: the fixed ones, or a share of what its clock
+ * has left, because these engines know no clocks. Undefined without a time limit.
+ */
+export function checkersMoveTime({ clock, fen, moveTime }: SearchRequest): number | undefined {
+  if (!clock) return moveTime
+  const { left, increment } = clock[parseFen(fen).turn === 'white' ? 'w' : 'b']
+  return playMoveTime(Infinity, left, increment / 1000)
+}
 function validateLimits(request: SearchRequest): void {
   // Depth 0 is unlimited: live analysis that runs until it is cancelled.
   const lowest = request.channel === 'live' ? 0 : 1
@@ -232,8 +241,22 @@ function validateLimits(request: SearchRequest): void {
     (!Number.isSafeInteger(request.nodes) || request.nodes < 1 || request.nodes > 1000000000)
   )
     throw new Error('Search nodes must be an integer between 1 and 1000000000.')
-  if (request.nodes !== undefined && request.moveTime !== undefined)
-    throw new Error('Choose either a node limit or a move time.')
+  if (
+    request.clock &&
+    ![request.clock.w, request.clock.b].every(
+      (clock) =>
+        clock &&
+        Number.isFinite(clock.left) &&
+        clock.left > 0 &&
+        clock.left <= MAX_CLOCK_MS &&
+        Number.isFinite(clock.increment) &&
+        clock.increment >= 0 &&
+        clock.increment <= MAX_INCREMENT * 1000
+    )
+  )
+    throw new Error('Invalid clock.')
+  if ([request.nodes, request.moveTime, request.clock].filter(Boolean).length > 1)
+    throw new Error('Choose either a node limit, a move time or a clock.')
   if (
     request.elo !== undefined &&
     (!Number.isFinite(request.elo) || request.elo < 400 || request.elo > 3500)
@@ -263,20 +286,27 @@ export const defaultPreferences: Preferences = {
 /** The longest clock of a game. */
 export const MAX_MINUTES = 180
 export const MAX_INCREMENT = 60
+/** The most a clock can grow to with its extra seconds. */
+const MAX_CLOCK_MS = 86_400_000
 
 /** What an engine match can be set to. */
 export const MIN_MATCH_MOVE_MS = 100
 export const MAX_MATCH_MOVE_MS = 600_000
 export const MAX_MATCH_GAMES = 1000
 
+const within = (number: number, min: number, max: number): boolean =>
+  Number.isInteger(number) && number >= min && number <= max
+
+function validClock(clock: Clock, minMinutes = 0): boolean {
+  return within(clock.minutes, minMinutes, MAX_MINUTES) && within(clock.increment, 0, MAX_INCREMENT)
+}
+
 function validNewGame(value?: NewGame): NewGame | undefined {
   if (!value) return undefined
   const { elo, minutes, increment, opponent } = value
-  const within = (number: number, min: number, max: number): boolean =>
-    Number.isInteger(number) && number >= min && number <= max
-  const valid = (clock: Clock): boolean =>
-    within(clock.minutes, 0, MAX_MINUTES) && within(clock.increment, 0, MAX_INCREMENT)
-  return (elo === null || within(elo, 1, 4000)) && valid(value) && (!opponent || valid(opponent))
+  return (elo === null || within(elo, 1, 4000)) &&
+    validClock(value) &&
+    (!opponent || validClock(opponent))
     ? {
         elo,
         minutes,
@@ -294,19 +324,24 @@ function validMatch(value?: MatchSetup): MatchSetup | undefined {
   const player = (p?: MatchPlayer): boolean =>
     !!p &&
     isId(p.engineId) &&
-    (p.elo === null || (Number.isInteger(p.elo) && p.elo >= 400 && p.elo <= 3500)) &&
+    (p.elo === null || within(p.elo, 400, 3500)) &&
     Number.isFinite(p.moveTime) &&
     p.moveTime >= MIN_MATCH_MOVE_MS &&
-    p.moveTime <= MAX_MATCH_MOVE_MS
+    p.moveTime <= MAX_MATCH_MOVE_MS &&
+    (!p.clock || validClock(p.clock, 1))
+  const copy = ({ engineId, elo, moveTime, clock }: MatchPlayer): MatchPlayer => ({
+    engineId,
+    elo,
+    moveTime,
+    ...(clock && { clock: { minutes: clock.minutes, increment: clock.increment } })
+  })
   return player(a) &&
     player(b) &&
-    Number.isInteger(games) &&
-    games >= 1 &&
-    games <= MAX_MATCH_GAMES &&
+    within(games, 1, MAX_MATCH_GAMES) &&
     typeof swapColors === 'boolean'
     ? {
-        a: { engineId: a.engineId, elo: a.elo, moveTime: a.moveTime },
-        b: { engineId: b.engineId, elo: b.elo, moveTime: b.moveTime },
+        a: copy(a),
+        b: copy(b),
         games,
         swapColors
       }

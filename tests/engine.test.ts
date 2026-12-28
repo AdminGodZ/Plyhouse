@@ -106,6 +106,38 @@ async function reviewFixture(
   }
 }
 
+test(
+  'your own chess engine keeps running through a game at full strength',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const f = await reviewFixture(`
+    console.log('info depth 1 score cp 1 nodes ' + process.pid + ' pv e2e4');
+    console.log('bestmove e2e4');
+  `)
+    try {
+      const path = join(f.directory, 'own-engine')
+      const script = await readFile(join(f.directory, 'stockfish-19.js'), 'utf8')
+      await writeFile(path, `#!${process.execPath}\n${script}`, { mode: 0o755 })
+      await f.storage.updateEngine({ id: 'own', name: 'Own', bundled: false, path, options: {} })
+      const { fen } = Object.values(createGame().nodes)[0]
+      const clock = { w: { left: 60_000, increment: 0 }, b: { left: 5000, increment: 1000 } }
+      const search = async (elo?: number): Promise<number | undefined> => {
+        const request = { id: 'move', engineId: 'own', channel: 'play', fen, depth: 1, multiPV: 1 }
+        const result = await f.manager.search({ ...request, clock, elo } as SearchRequest, () => {})
+        return result.lines[0].nodes
+      }
+      const first = await search()
+      assert.equal(await search(), first)
+      // A weaker player must not know what a stronger search found.
+      assert.notEqual(await search(1500), first)
+      const commands = await readFile(join(f.directory, 'commands.txt'), 'utf8')
+      assert.match(commands, /^go wtime 60000 btime 5000 winc 0 binc 1000$/m)
+    } finally {
+      await f.dispose()
+    }
+  }
+)
+
 test('bundled searches reuse only their channel, and only a weaker player loses its memory', async (t) => {
   const f = await reviewFixture(`
     console.log('info depth 1 score cp ' + searches + ' nodes ' + process.pid + ' pv e2e4');

@@ -11,6 +11,7 @@ import { NumberField } from '@/components/ui/number-field'
 import { SegmentedThumb } from '@/components/ui/segmented'
 import { Switch } from '@/components/ui/switch'
 import type { PlyhouseController, PlaySettings } from '@/lib/controller-types'
+import { clockName } from '@/lib/match'
 import { segmentedProps } from '@/lib/segmented'
 import {
   GAMES,
@@ -43,9 +44,6 @@ const TIMES = [
   [30, 0],
   [0, 0]
 ] as const
-
-const timeName = (minutes: number, increment: number): string =>
-  !minutes ? 'No clock' : increment ? `${minutes} + ${increment}` : `${minutes} min`
 
 function LevelPiece({ kind, level }: { kind: GameKind; level: number }): React.JSX.Element {
   if (kind === 'chess') return <ChessPiece color="w" type={LEVELS[level].piece} />
@@ -288,7 +286,7 @@ export function GameSetup({
                     )
                   }
                 >
-                  {timeName(each, extra)}
+                  {clockName({ minutes: each, increment: extra })}
                 </button>
               )
             })}

@@ -40,6 +40,7 @@ import type {
   SearchRequest,
   SearchResult
 } from '../shared/types'
+import { checkersMoveTime } from '../shared/validation'
 
 /** Score constants of Regicide's src/eval.hpp. */
 export const REGICIDE_SCORES = {
@@ -182,13 +183,14 @@ export function regicideGoCommand(request: SearchRequest): string {
   const strength =
     request.channel === 'play' && request.elo !== undefined ? regicideStrength(request.elo) : null
   const limits: string[] = []
+  const time = checkersMoveTime(request)
   if (request.nodes !== undefined)
     limits.push(`nodes ${strength ? Math.min(request.nodes, strength.nodes) : request.nodes}`)
-  else if (request.moveTime) limits.push(`movetime ${Math.round(request.moveTime)}`)
+  else if (time) limits.push(`movetime ${Math.round(time)}`)
   else limits.push(`depth ${strength ? Math.min(request.depth, strength.depth) : request.depth}`)
   if (strength) {
     if (request.nodes === undefined) limits.push(`nodes ${strength.nodes}`)
-    if (request.nodes !== undefined || request.moveTime) limits.push(`depth ${strength.depth}`)
+    if (request.nodes !== undefined || time) limits.push(`depth ${strength.depth}`)
   }
   return `go ${limits.join(' ')}`
 }
@@ -472,7 +474,7 @@ export class RegicideEngine {
               this.finish(active, last.pv[0])
               this.dispose()
             },
-            Math.max(120000, (request.moveTime || 0) + 15000)
+            Math.max(120000, (checkersMoveTime(request) ?? 0) + 15000)
           )
         this.active = active
         this.send(positionCommand(request))
