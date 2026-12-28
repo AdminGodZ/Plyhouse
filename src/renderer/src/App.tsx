@@ -8,7 +8,6 @@ import { gameKind, rulesFor, type GameKind } from '../../shared/games'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
-import { X } from 'lucide-react'
 import { BoardAppearanceContext } from '@/components/chess/piece-theme'
 import HomePage from '@/components/workspace/HomePage'
 import {
@@ -34,7 +33,8 @@ import { AboutDialog } from '@/components/workspace/AboutDialog'
 import { AnalysisPanel } from '@/components/workspace/AnalysisPanel'
 import { WorkspaceDialogs, type DialogKey } from '@/components/workspace/Dialogs'
 import { shortcutFor } from '@/lib/shortcuts'
-import { ScreenshotMessage } from '@/components/workspace/ScreenshotMessage'
+import { Message } from '@/components/workspace/Message'
+import { ScreenshotCard } from '@/components/workspace/ScreenshotCard'
 import { useScreenshot, type Correction } from '@/hooks/use-screenshot'
 
 /** Home usually follows within a few hundredths of a second, too soon for a message. */
@@ -59,7 +59,6 @@ export default function App(): React.JSX.Element {
   const [opponentType, setOpponentType] = useState<PlaySettings['opponent']>('engine')
   const kind = c.page === 'home' && homeKind ? homeKind : gameKind(c.game)
   const update = useUpdateNotice()
-  const [closedUpdate, setClosedUpdate] = useState<typeof update>(null)
   // 0 is closed. Every other number opens it afresh, so that it looks for updates again.
   const [about, setAbout] = useState(window.location.hash === '#about' ? 1 : 0)
   const showAbout = useCallback(() => setAbout((opened) => opened + 1), [])
@@ -78,7 +77,11 @@ export default function App(): React.JSX.Element {
     setCorrection(null)
     setDialog(key)
   }, [])
-  const { navigate, flip, newStudy, goHome, setMode, page } = c
+  const { navigate, flip, newStudy, goHome, setMode, page, dismissProblem } = c
+  // Whoever opens a dialog has read it, so it doesn't come back afterwards.
+  useEffect(() => {
+    if (dialog) dismissProblem((problem) => !!problem.passing)
+  }, [dialog, dismissProblem])
   const playing = c.play.status === 'running' || c.play.status === 'paused'
   const matching =
     c.match.status === 'running' || c.match.status === 'paused' || c.match.status === 'between'
@@ -220,6 +223,14 @@ export default function App(): React.JSX.Element {
   // Drawing is no move: it also works while someone else thinks.
   const onArrowsChange = c.transitioning ? undefined : c.updateArrows
   const opponent = orientation === 'w' ? 'b' : 'w'
+  // A dialog says itself what goes wrong in it.
+  const message = (
+    <Message
+      problem={dialog ? null : c.problem}
+      reading={screenshots.reading && !dialog}
+      onClose={c.dismissProblem}
+    />
+  )
 
   return (
     <BoardAppearanceContext value={boardAppearance}>
@@ -233,9 +244,8 @@ export default function App(): React.JSX.Element {
                 onKindChange={setHomeKind}
                 onDialogChange={showDialog}
                 onAbout={showAbout}
-                update={update === closedUpdate || update?.action === 'refuse' ? null : update}
-                onUpdateClose={() => setClosedUpdate(update)}
-                message={<ScreenshotMessage screenshots={screenshots} />}
+                update={update?.action === 'refuse' ? null : update}
+                message={message}
                 onPlay={(opponent) => {
                   setOpponentType(opponent)
                   setDialog('play')
@@ -250,10 +260,10 @@ export default function App(): React.JSX.Element {
                   onAction={requestAction}
                 />
                 <main className="relative flex min-h-0 flex-col">
-                  <ScreenshotMessage screenshots={screenshots} />
                   <ResizablePanelGroup orientation="horizontal" className="h-full">
                     <ResizablePanel defaultSize="62%" minSize="520px">
                       <div className="ph-stage">
+                        {message}
                         <div className="ph-board-stack" data-play={isPlay}>
                           <ClockStrip c={c} side={opponent} />
                           <div className="ph-board-row">
@@ -325,6 +335,9 @@ export default function App(): React.JSX.Element {
                             key={c.game.id}
                             c={c}
                             onManageEngines={() => showDialog('engines')}
+                            screenshot={
+                              screenshots.opened && <ScreenshotCard {...screenshots.opened} />
+                            }
                           />
                         ) : (
                           <section className="ph-history" aria-label="Move history">
@@ -344,18 +357,6 @@ export default function App(): React.JSX.Element {
               </div>
             )}
           </div>
-          {!dialog && c.error && (
-            <div
-              className="ph-error flex items-center justify-between gap-2"
-              role="alert"
-              style={{ position: 'absolute', bottom: 12, left: 12, right: 12 }}
-            >
-              <span className="max-h-40 overflow-y-auto text-sm">{c.error}</span>
-              <Button size="icon" variant="ghost" aria-label="Dismiss" onClick={c.clearError}>
-                <X className="size-4" />
-              </Button>
-            </div>
-          )}
         </div>
         <Dialog
           open={!!pending}
@@ -396,6 +397,7 @@ export default function App(): React.JSX.Element {
           opponent={opponentType}
           onDialogChange={showDialog}
           onPicture={(picture) => void screenshots.open(picture)}
+          reading={screenshots.reading}
           correction={correction}
         />
         <AboutDialog opened={about} info={aboutInfo} update={update} onClose={() => setAbout(0)} />

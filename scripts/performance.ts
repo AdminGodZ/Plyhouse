@@ -194,8 +194,9 @@ const SCENARIOS: ((checkout: Checkout) => Promise<void>)[] = [
         for (let i = 0; i < 4; i++)
           runs.push(
             await page.evaluate(async (base64) => {
-              const said = (): boolean =>
-                document.body.innerText.includes('Position from your screenshot.')
+              // Every study brings its own.
+              const board = document.querySelector('.ph-board-size')
+              const opened = (): boolean => document.querySelector('.ph-board-size') !== board
               const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
               const clipboardData = new DataTransfer()
               clipboardData.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
@@ -208,14 +209,9 @@ const SCENARIOS: ((checkout: Checkout) => Promise<void>)[] = [
                 last = now
               })
               window.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }))
-              const until = async (shown: boolean, limit: number): Promise<void> => {
-                while (said() !== shown && performance.now() - start < limit)
-                  await new Promise((done) => setTimeout(done, 4))
-              }
-              // The message of the last picture goes first.
-              await until(false, 100)
-              await until(true, 15_000)
-              if (!said()) throw new Error('The screenshot was not read.')
+              while (!opened() && performance.now() - start < 15_000)
+                await new Promise((done) => setTimeout(done, 4))
+              if (!opened()) throw new Error('The screenshot was not read.')
               const total = performance.now() - start
               await new Promise((done) => setTimeout(done, 150))
               clearInterval(timer)

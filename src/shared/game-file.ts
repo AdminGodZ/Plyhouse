@@ -44,6 +44,38 @@ export const MAX_MOVE_TEXT = 100
 export const isAnnotation = (nag: unknown): nag is number =>
   Number.isInteger(nag) && Number(nag) >= 0 && Number(nag) <= 255
 
+/** The text holds no game at all, unlike a game with a mistake in it. */
+export class NoGame extends Error {
+  constructor(message = 'Paste moves, PGN, PDN, FEN or a picture of a board.') {
+    super(message)
+  }
+}
+
+/** A move that the rules forbid after the last one of `game`. */
+export class WrongMove<Game = unknown> extends Error {
+  constructor(
+    readonly move: string,
+    readonly game: Game
+  ) {
+    super(`Invalid move: ${quoted(move)}`)
+  }
+}
+
+/** What to throw for a move that cannot be played. Text that is no game fails at its first word. */
+export function refusedMove<Game>(move: string, game: Game, first: boolean, body: string): Error {
+  if (first && /^https?:/.test(move))
+    return new NoGame('Plyhouse doesn’t open links. Copy the game’s PGN instead.')
+  const looksLikeMoves = /^\s*(?:\d+\s*\.|[NBRQK]?[a-h]?[1-8]?x?[a-h][1-8]|O-O|0-0|\d+[-x]\d)/.test(
+    body
+  )
+  return first && !looksLikeMoves ? new NoGame() : new WrongMove(move, game)
+}
+
+export const UNBALANCED = 'A bracket around a variation is missing.'
+export const SEVERAL_GAMES = 'There is more than one game in it. Paste one at a time.'
+export const TOO_MANY_MOVES = 'A game has at most 10,000 moves.'
+export const EARLY_VARIATION = 'A variation starts before the first move.'
+
 interface TreeNode {
   parentId: string | null
   children: string[]

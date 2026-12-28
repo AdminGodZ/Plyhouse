@@ -164,11 +164,7 @@ export class UciEngine {
         stderr: (text) => this.observe('stderr', text),
         error: (error) => this.fail(new Error(`Engine could not start: ${error.message}`)),
         exit: (said) =>
-          this.fail(
-            new Error(
-              `Engine stopped unexpectedly.${said ? ' ' + said : ''} Start analysis again to restart it.`
-            )
-          )
+          this.fail(new Error(`Engine stopped unexpectedly.${said ? ' ' + said : ''}`))
       },
       { env: transport.env, group: ownGroup && !profile.bundled }
     )

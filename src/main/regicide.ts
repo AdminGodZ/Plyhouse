@@ -299,11 +299,7 @@ export class RegicideEngine {
         error: (error) =>
           this.fail(new Error(`${this.kind.name} could not start: ${error.message}`)),
         exit: (said) =>
-          this.fail(
-            new Error(
-              `${this.kind.name} stopped unexpectedly.${said ? ' ' + said : ''} Start analysis again to restart it.`
-            )
-          )
+          this.fail(new Error(`${this.kind.name} stopped unexpectedly.${said ? ' ' + said : ''}`))
       },
       { env, group: own }
     )

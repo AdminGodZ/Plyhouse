@@ -8,10 +8,12 @@ import { boardImage, useBoardAppearance } from '@/components/chess/piece-theme'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SegmentedThumb } from '@/components/ui/segmented'
+import { messageOf } from '@/lib/requests'
 import { segmentedProps } from '@/lib/segmented'
 import { GAMES, type GameKind } from '../../../../shared/games'
 import { parseFen, pieceAt } from '../../../../shared/games/checkers'
 import type { Side } from '../../../../shared/types'
+import { ProblemNote } from './Message'
 
 /** The color and the type: `wq` is a white queen, `bm` a black man. */
 type Piece = string
@@ -141,7 +143,7 @@ export function PositionEditor({
   const [setup, setSetup] = useState<Setup>(() => rules.read(initial))
   const [fen, setFen] = useState(initial)
   const [bottom, setBottom] = useState(orientation)
-  const [error, setError] = useState(problem)
+  const [error, setError] = useState(() => problem && messageOf(problem))
   const [copied, setCopied] = useState(false)
   /** Picked with a click, for the next click on the board. */
   const [held, setHeld] = useState<Held | null>(null)
@@ -387,11 +389,7 @@ export function PositionEditor({
           <p>Drag pieces onto the board. Drag one off to remove it.</p>
         </section>
         <div className="flex-1" />
-        {error && (
-          <p className="ph-error" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ProblemNote problem={error} />}
         <div className="ph-setup-fen">
           <Input
             aria-label="FEN"
@@ -430,7 +428,7 @@ export function PositionEditor({
             try {
               onApply(GAMES[kind].setupPosition(fen))
             } catch (problem) {
-              setError(problem instanceof Error ? problem.message : String(problem))
+              setError(messageOf(problem))
             }
           }}
         >

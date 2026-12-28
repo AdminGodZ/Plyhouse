@@ -171,7 +171,7 @@ test('boards of other kinds of draughts are turned down with a reason', () => {
   }
   const turkish = toCheckersPosition(seen)
   assert.ok(turkish instanceof UnsupportedBoard)
-  assert.match(turkish.message, /not supported/)
+  assert.match(turkish.message, /another kind of draughts/)
   const crowded = reading(START_FEN)
   const extra = placeOf(14, {}) * 5
   crowded.pieces[extra] = 0

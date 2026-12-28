@@ -13,7 +13,7 @@ async function decodePicture(file: Blob): Promise<Picture> {
     const context = new OffscreenCanvas(width, height).getContext('2d', {
       willReadFrequently: true
     })
-    if (!context) throw new Error('This picture could not be opened.')
+    if (!context) throw new Error('No canvas for the picture.')
     context.drawImage(bitmap, 0, 0, width, height)
     return context.getImageData(0, 0, width, height)
   } finally {
@@ -25,8 +25,7 @@ async function read({ id, picture }: ScreenshotRequest): Promise<ScreenshotReply
   try {
     return { id, position: await readScreenshot(await decodePicture(picture)) }
   } catch (error) {
-    const known = error instanceof UnsupportedBoard
-    return { id, problem: known ? error.message : 'This picture could not be opened.' }
+    return { id, problem: error instanceof UnsupportedBoard ? error.message : null }
   }
 }
 

@@ -28,6 +28,7 @@ import { DEFAULT_MATCH_SETUP, matchLabel, matchPlayer, playerLabel } from '@/lib
 import { useLiveAnalysis } from './use-live-analysis'
 import { saveOrDiscard } from '@/lib/close-request'
 import { isCancelled, messageOf, uid } from '@/lib/requests'
+import { importProblem, problemOf, type Problem } from '@/lib/problems'
 import { importGame } from '../../../shared/import-game'
 import { defaultPreferences, playMoveTime, playSearchDepth } from '../../../shared/validation'
 import {
@@ -139,7 +140,7 @@ export function usePlyhouse(): PlyhouseController {
   const [preferences, setPrefsState] = useState<Preferences>(DEFAULT_PREFERENCES)
   const [mode, setModeState] = useState<Mode>('analyze')
   const [page, setPage] = useState<'home' | 'workspace'>('home')
-  const [error, setError] = useState<string | null>(null)
+  const [problem, setProblem] = useState<Problem | null>(null)
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error'>('saved')
   const [liveEnabled, setLiveEnabled] = useState(true)
   const [away, setAway] = useState(false)
@@ -177,7 +178,11 @@ export function usePlyhouse(): PlyhouseController {
     setMatchState(next)
   }, [])
 
-  const reportError = useCallback((e: unknown) => setError(messageOf(e)), [])
+  /** Takes back the message about something that works again. */
+  const solved = useCallback(
+    (what: Problem['until']) => setProblem((last) => (last?.until === what ? null : last)),
+    []
+  )
 
   const confirmDiscard = useCallback(
     (action: 'Close' | 'Leave', e: unknown) =>
@@ -187,36 +192,45 @@ export function usePlyhouse(): PlyhouseController {
     []
   )
 
-  const persist = useCallback((): Promise<void> => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = null
-    if (!api) return Promise.resolve()
-    if (!dirtyRef.current)
-      return saveChainRef.current.then(() => {
-        if (saveFailureRef.current) throw saveFailureRef.current
-      })
-    dirtyRef.current = false
-    const snapshot = gameRef.current
-    setSaveStatus('saving')
-    pendingSavesRef.current++
-    const task = saveChainRef.current
-      .then(() => api.saveGame(snapshot))
-      .finally(() => pendingSavesRef.current--)
-      .then((entry) => {
-        saveFailureRef.current = null
-        setLibrary((prev) => [entry, ...prev.filter((e) => e.id !== entry.id)])
-        if (!dirtyRef.current) setSaveStatus('saved')
-      })
-      .catch((e: unknown) => {
-        saveFailureRef.current = e
-        if (gameRef.current.id === snapshot.id) dirtyRef.current = true
-        setSaveStatus('error')
-        setError(`Could not save study: ${messageOf(e)}`)
-        throw e
-      })
-    saveChainRef.current = task.catch(noop)
-    return task
-  }, [api])
+  const persist = useCallback(
+    function save(): Promise<void> {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+      if (!api) return Promise.resolve()
+      if (!dirtyRef.current)
+        return saveChainRef.current.then(() => {
+          if (saveFailureRef.current) throw saveFailureRef.current
+        })
+      dirtyRef.current = false
+      const snapshot = gameRef.current
+      setSaveStatus('saving')
+      pendingSavesRef.current++
+      const task = saveChainRef.current
+        .then(() => api.saveGame(snapshot))
+        .finally(() => pendingSavesRef.current--)
+        .then((entry) => {
+          saveFailureRef.current = null
+          solved('saved')
+          setLibrary((prev) => [entry, ...prev.filter((e) => e.id !== entry.id)])
+          if (!dirtyRef.current) setSaveStatus('saved')
+        })
+        .catch((e: unknown) => {
+          saveFailureRef.current = e
+          if (gameRef.current.id === snapshot.id) dirtyRef.current = true
+          setSaveStatus('error')
+          setProblem(
+            problemOf('Your study isn’t saved', e, {
+              until: 'saved',
+              action: { name: 'Try again', run: () => void save().catch(noop) }
+            })
+          )
+          throw e
+        })
+      saveChainRef.current = task.catch(noop)
+      return task
+    },
+    [api, solved]
+  )
 
   useEffect(
     () =>
@@ -278,7 +292,7 @@ export function usePlyhouse(): PlyhouseController {
       },
       (e: unknown) => {
         if (cancelled) return
-        setError(`Could not load workspace: ${messageOf(e)}`)
+        setProblem(problemOf('Your studies can’t be loaded', e))
         setReady(true)
       }
     )
@@ -456,6 +470,18 @@ export function usePlyhouse(): PlyhouseController {
     () => game.review?.moves.find((move) => move.nodeId === game.currentId)?.after,
     [game.review, game.currentId]
   )
+  const onAnalysisEnd = useCallback(
+    (e?: unknown) => {
+      if (e === undefined) return solved('analyzing')
+      setProblem(
+        problemOf('The analysis stopped', e, {
+          until: 'analyzing',
+          action: { name: 'Try again', run: () => setEngineRevision((revision) => revision + 1) }
+        })
+      )
+    },
+    [solved]
+  )
   const live = useLiveAnalysis({
     api,
     active: liveActive,
@@ -472,7 +498,7 @@ export function usePlyhouse(): PlyhouseController {
     multiPV: matchEvaluating ? 1 : preferences.multiPV,
     // A match's bar waits for each finished search (see MATCH_EVAL_DEPTH).
     finishedOnly: matchEvaluating,
-    onError: reportError
+    onEnd: onAnalysisEnd
   })
 
   useEffect(() => {
@@ -549,7 +575,7 @@ export function usePlyhouse(): PlyhouseController {
           lastPlayLineRef.current = result.lines[0]
           // Its time can also be up.
           if (playMove(result.bestMove) || playRef.current.status !== 'running') return
-          setError(`${badMove(result)} The game was stopped.`)
+          setProblem({ title: 'The game was stopped', text: badMove(result) })
           resetPlay()
         },
         (e: unknown) => {
@@ -557,8 +583,8 @@ export function usePlyhouse(): PlyhouseController {
           playIdRef.current = null
           if (isCancelled(e)) return
           heard(0)
-          reportError(e)
-          // The game can go on once the engine works again.
+          setProblem(problemOf('Your game is paused', e, { until: 'playing' }))
+          // It can go on once the engine works again.
           playRef.current = { ...playRef.current, status: 'paused' }
           setPlay(playRef.current)
         }
@@ -581,7 +607,6 @@ export function usePlyhouse(): PlyhouseController {
     setPlayClock,
     cancelPlaySearch,
     resetPlay,
-    reportError,
     engineRevision
   ])
 
@@ -762,7 +787,7 @@ export function usePlyhouse(): PlyhouseController {
               if (matchRef.current.status !== 'running') return
               if (clock) setClock(matchRef.current.clocks[side] + clock.increment * 1000)
               if (applyMove(result.bestMove)) return
-              setError(`${badMove(result)} The match was stopped.`)
+              setProblem({ title: 'The match was stopped', text: badMove(result) })
               resetMatch()
             },
             Math.max(0, MATCH_MOVE_MIN_MS - (Date.now() - started))
@@ -775,7 +800,7 @@ export function usePlyhouse(): PlyhouseController {
           if (isCancelled(e)) return
           // An engine that fails after its time is up has lost this game, not the whole match.
           if (clock && !spend(Date.now() - started)) return
-          reportError(e)
+          setProblem(problemOf('The match was stopped', e))
           resetMatch()
         }
       )
@@ -795,7 +820,6 @@ export function usePlyhouse(): PlyhouseController {
     finishMatchGame,
     setMatch,
     resetMatch,
-    reportError,
     engineRevision
   ])
 
@@ -804,9 +828,11 @@ export function usePlyhouse(): PlyhouseController {
       const next = { ...prefsRef.current, ...patch }
       prefsRef.current = next
       setPrefsState(next)
-      api?.savePreferences(next).catch(reportError)
+      api
+        ?.savePreferences(next)
+        .catch((e: unknown) => setProblem(problemOf('Your settings aren’t saved', e)))
     },
-    [api, reportError]
+    [api]
   )
 
   const setMode = useCallback(
@@ -850,15 +876,16 @@ export function usePlyhouse(): PlyhouseController {
         if (discarded) {
           dirtyRef.current = false
           saveFailureRef.current = null
-          setError(null)
           setSaveStatus('saved')
         }
+        // Whatever it was about, that is over now.
+        setProblem(null)
         await action(token)
       } catch (e) {
         if (token !== loadTokenRef.current) return
         // Still there, because the other study didn't open.
         if (discarded) dirtyRef.current = true
-        reportError(e)
+        setProblem(problemOf('This study can’t be opened', e))
       } finally {
         if (token === loadTokenRef.current) {
           transitioningRef.current = false
@@ -866,7 +893,7 @@ export function usePlyhouse(): PlyhouseController {
         }
       }
     },
-    [persist, resetPlay, resetMatch, reportError, confirmDiscard]
+    [persist, resetPlay, resetMatch, confirmDiscard]
   )
 
   const newStudy = useCallback(
@@ -954,10 +981,10 @@ export function usePlyhouse(): PlyhouseController {
           setSaveStatus('saved')
         }
       } catch (e) {
-        reportError(e)
+        setProblem(problemOf('This study can’t be deleted', e))
       }
     },
-    [api, replaceGame, reportError]
+    [api, replaceGame]
   )
 
   const renameStudy = useCallback(
@@ -969,13 +996,13 @@ export function usePlyhouse(): PlyhouseController {
   )
 
   const importText = useCallback(
-    async (text: string, onError: (message: string) => void = setError) => {
+    async (text: string, onProblem: (problem: Problem) => void = setProblem) => {
       // Parse once, before leaving the current game. Keep the dialog open on failure.
       let imported: GameDocument
       try {
         imported = importGame(text)
       } catch (e) {
-        onError(`Could not import: ${messageOf(e)}`)
+        onProblem(importProblem(e))
         return false
       }
       await transition(async () => {
@@ -1011,9 +1038,9 @@ export function usePlyhouse(): PlyhouseController {
       link.click()
       URL.revokeObjectURL(url)
     } catch (e) {
-      reportError(e)
+      setProblem(problemOf('The file wasn’t written', e))
     }
-  }, [api, persist, reportError])
+  }, [api, persist])
 
   const updateNode = useCallback(
     (patch: Partial<{ comment: string; arrows: Arrow[] }>) => {
@@ -1095,9 +1122,10 @@ export function usePlyhouse(): PlyhouseController {
     // Chess reviews with Stockfish (main picks it); checkers with the study's checkers engine.
     const engineId = engineIdFor(gameKind(gameRef.current), prefs)
     if (!api || !engineId) {
-      setError(
-        api ? 'Select an engine before running a review.' : 'Game review requires the desktop app.'
-      )
+      setProblem({
+        title: 'This game can’t be reviewed',
+        text: api ? 'Choose an engine first.' : 'Reviews need the desktop app.'
+      })
       return
     }
     // A second click while the study is still saving would start a duplicate review.
@@ -1114,7 +1142,7 @@ export function usePlyhouse(): PlyhouseController {
     const g = gameRef.current
     const total = mainline(g).length
     if (total === 0) {
-      setError('Add moves to the mainline before reviewing.')
+      setProblem({ title: 'There is nothing to review yet', text: 'Add moves first.' })
       return
     }
     const id = uid()
@@ -1138,7 +1166,8 @@ export function usePlyhouse(): PlyhouseController {
         void persist().catch(noop)
       }
     } catch (e) {
-      if (reviewIdRef.current === id && !isCancelled(e)) reportError(e)
+      if (reviewIdRef.current === id && !isCancelled(e))
+        setProblem(problemOf('The review stopped', e))
     } finally {
       if (reviewIdRef.current === id) {
         reviewIdRef.current = null
@@ -1146,17 +1175,16 @@ export function usePlyhouse(): PlyhouseController {
         setPartialMoves([])
       }
     }
-  }, [api, cancelPendingReview, persist, commit, reportError])
+  }, [api, cancelPendingReview, persist, commit])
 
   const startGame = useCallback(
     async (settings: PlaySettings, startFen: string, kind: GameKind) => {
       const engineId = engineIdFor(kind, prefsRef.current)
       if (settings.opponent === 'engine' && (!api || !engineId)) {
-        setError(
-          api
-            ? 'Select an engine before playing against it.'
-            : 'Engine play requires the desktop app.'
-        )
+        setProblem({
+          title: 'The game can’t start',
+          text: api ? 'Choose an engine first.' : 'Engines need the desktop app.'
+        })
         return
       }
       await transition(async () => {
@@ -1184,7 +1212,7 @@ export function usePlyhouse(): PlyhouseController {
           })
           void persist().catch(noop)
         } catch (e) {
-          reportError(e)
+          setProblem(problemOf('The game can’t start', e))
           return
         }
         const next: PlayState = {
@@ -1212,8 +1240,7 @@ export function usePlyhouse(): PlyhouseController {
       setPreferences,
       cancelPendingReview,
       cancelPlaySearch,
-      commit,
-      reportError
+      commit
     ]
   )
 
@@ -1247,12 +1274,12 @@ export function usePlyhouse(): PlyhouseController {
   const startMatch = useCallback(
     async (settings: MatchSettings, kind?: GameKind) => {
       if (!api) {
-        setError('Engine matches require the desktop app.')
+        setProblem({ title: 'The match can’t start', text: 'Engines need the desktop app.' })
         return
       }
       const known = (id: string): boolean => engines.some((e) => e.id === id)
       if (!known(settings.a.engineId) || !known(settings.b.engineId)) {
-        setError('Choose an engine for both players.')
+        setProblem({ title: 'The match can’t start', text: 'Choose an engine for both players.' })
         return
       }
       const source = gameRef.current
@@ -1302,8 +1329,9 @@ export function usePlyhouse(): PlyhouseController {
     } else if (p.status === 'paused') {
       playRef.current = { ...p, status: 'running' }
       setPlay(playRef.current)
+      solved('playing')
     }
-  }, [tick, cancelPlaySearch])
+  }, [tick, cancelPlaySearch, solved])
 
   const resign = useCallback(() => {
     const p = playRef.current
@@ -1357,30 +1385,30 @@ export function usePlyhouse(): PlyhouseController {
       try {
         return await api.chooseFolder(title)
       } catch (e) {
-        reportError(e)
+        setProblem(problemOf('This folder can’t be used', e))
         return null
       }
     },
-    [api, reportError]
+    [api]
   )
 
   const addEngine = useCallback(
     async (kind: GameKind) => {
       if (!api) {
-        setError('Adding engines requires the desktop app.')
+        setProblem({ title: 'No engine added', text: 'Engines need the desktop app.' })
         return
       }
-      setError(null)
+      setProblem(null)
       try {
         const profile = await api.addEngine(kind)
         if (!profile) return
         upsertEngine(profile)
         setPreferences(chosenEngine(kind, profile.id))
       } catch (e) {
-        reportError(e)
+        setProblem(problemOf('No engine added', e))
       }
     },
-    [api, upsertEngine, setPreferences, reportError]
+    [api, upsertEngine, setPreferences]
   )
 
   const inspectEngine = useCallback(
@@ -1391,11 +1419,11 @@ export function usePlyhouse(): PlyhouseController {
         upsertEngine(profile)
         return profile
       } catch (e) {
-        reportError(e)
+        setProblem(problemOf('This engine doesn’t start', e))
         throw e
       }
     },
-    [api, upsertEngine, reportError]
+    [api, upsertEngine]
   )
 
   const saveEngine = useCallback(
@@ -1405,10 +1433,10 @@ export function usePlyhouse(): PlyhouseController {
         upsertEngine(await api.updateEngine(engine))
         setEngineRevision((revision) => revision + 1)
       } catch (e) {
-        reportError(e)
+        setProblem(problemOf('This change isn’t saved', e))
       }
     },
-    [api, upsertEngine, reportError]
+    [api, upsertEngine]
   )
 
   const removeEngine = useCallback(
@@ -1425,13 +1453,17 @@ export function usePlyhouse(): PlyhouseController {
               chosenEngine(kind, remaining.find((engine) => enginePlays(engine, kind))?.id ?? '')
             )
       } catch (e) {
-        reportError(e)
+        setProblem(problemOf('This engine can’t be removed', e))
       }
     },
-    [api, engines, setPreferences, reportError]
+    [api, engines, setPreferences]
   )
 
-  const clearError = useCallback(() => setError(null), [])
+  const dismissProblem = useCallback(
+    (these: (problem: Problem) => boolean = () => true) =>
+      setProblem((last) => (last && these(last) ? null : last)),
+    []
+  )
   const cancelReview = useCallback(() => cancelPendingReview(), [cancelPendingReview])
 
   const goHome = useCallback(async () => {
@@ -1441,6 +1473,11 @@ export function usePlyhouse(): PlyhouseController {
       setPage('home')
     })
   }, [transition, cancelPendingReview])
+
+  // Nobody waits for an analysis or a game that is over.
+  const outdated =
+    (problem?.until === 'analyzing' && !liveActive) ||
+    (problem?.until === 'playing' && playStatus !== 'paused')
 
   return {
     ready,
@@ -1455,8 +1492,9 @@ export function usePlyhouse(): PlyhouseController {
     page,
     goHome,
     setMode,
-    error,
-    clearError,
+    problem: outdated ? null : problem,
+    report: setProblem,
+    dismissProblem,
     saveStatus,
     newStudy,
     setStartPosition,

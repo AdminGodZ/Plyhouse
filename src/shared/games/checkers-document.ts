@@ -4,7 +4,7 @@
  */
 import type { GameDocument, GameNode } from '../types'
 import { mainline } from '../game'
-import { quoted } from '../game-file'
+import { WrongMove, quoted } from '../game-file'
 import {
   START_FEN,
   exportPdn,
@@ -87,7 +87,14 @@ export function importCheckers(text: string): GameDocument {
   const trimmed = text.trim()
   if (/^[BW]:/i.test(trimmed) && !trimmed.includes('\n'))
     return createCheckersStudy(trimmed, 'Custom position')
-  const imported = importPdn(trimmed)
+  try {
+    return studyOf(importPdn(trimmed))
+  } catch (error) {
+    throw error instanceof WrongMove ? new WrongMove(error.move, studyOf(error.game)) : error
+  }
+}
+
+function studyOf(imported: CheckersGame): GameDocument {
   const nodes: Record<string, GameNode> = {}
   for (const node of Object.values(imported.nodes))
     nodes[node.id] = {

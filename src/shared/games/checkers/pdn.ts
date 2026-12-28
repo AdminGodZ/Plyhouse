@@ -9,13 +9,19 @@
  */
 import { CHECKERS_SQUARES, readDrawings, writeDrawings } from '../../drawings'
 import {
+  EARLY_VARIATION,
   MAX_GAME_TEXT,
   MAX_MOVE_TEXT,
+  NoGame,
+  SEVERAL_GAMES,
+  TOO_MANY_MOVES,
+  UNBALANCED,
   commentIn,
   gameTokens,
   isAnnotation,
   joinComments,
   quoted,
+  refusedMove,
   writeMoves
 } from '../../game-file'
 import type { Arrow } from '../../types'
@@ -151,7 +157,7 @@ export function gamePositions(game: CheckersGame, nodeId = game.currentId): Chec
 export function importPdn(input: string): CheckersGame {
   if (input.length > MAX_GAME_TEXT) throw new Error('PDN exceeds the 2 MB limit.')
   const text = input.trim()
-  if (!text) throw new Error('Paste a PDN game or FEN position.')
+  if (!text) throw new NoGame()
   if (/^[BW]\s*:/i.test(text) && !text.includes('[')) return createCheckersGame(text)
   // Tag pairs only form the header section before the movetext. The same pattern inside a
   // comment is comment text, not a header.
@@ -177,6 +183,8 @@ export function importPdn(input: string): CheckersGame {
   let positionAt = game.rootId
   let moves = 0
   let finished = false
+  const refused = (move: string): Error =>
+    refusedMove(move, game, moves === 1 && !Object.keys(headers).length, body)
   /** Comments read after "(" but before the variation's first move. */
   let leading: string[] | null = null
   const annotate = (nodeId: string, token: string): void => {
@@ -194,13 +202,13 @@ export function importPdn(input: string): CheckersGame {
       else annotate(game.currentId, token)
     } else if (token === '(') {
       const parentId = game.nodes[game.currentId].parentId
-      if (!parentId) throw new Error('Variation has no preceding move.')
+      if (!parentId) throw new Error(EARLY_VARIATION)
       stack.push(game.currentId)
       game.currentId = parentId
       leading = []
     } else if (token === ')') {
       const currentId = stack.pop()
-      if (!currentId) throw new Error('Unbalanced PDN variations.')
+      if (!currentId) throw new Error(UNBALANCED)
       for (const comment of leading ?? []) annotate(game.currentId, comment)
       leading = null
       game.currentId = currentId
@@ -213,9 +221,9 @@ export function importPdn(input: string): CheckersGame {
         finished = true
       }
     } else if (token !== '...') {
-      if (finished && !stack.length) throw new Error('Import one game at a time.')
-      if (++moves > 10000) throw new Error('Game exceeds the 10,000 move limit.')
-      if (token.length > MAX_MOVE_TEXT) throw new Error(`Invalid PDN move: ${quoted(token)}`)
+      if (finished && !stack.length) throw new Error(SEVERAL_GAMES)
+      if (++moves > 10000) throw new Error(TOO_MANY_MOVES)
+      if (token.length > MAX_MOVE_TEXT) throw refused(token)
       const suffix = token.match(/[!?]+$/)?.[0] ?? ''
       try {
         // This tree is private until parsing succeeds. Avoid copying every node for each move.
@@ -230,7 +238,7 @@ export function importPdn(input: string): CheckersGame {
         position = played.position
         game.currentId = positionAt = node.id
       } catch {
-        throw new Error(`Invalid PDN move: ${quoted(token)}`)
+        throw refused(token)
       }
       const nag = (
         { '!': 1, '?': 2, '!!': 3, '??': 4, '!?': 5, '?!': 6 } as Record<string, number>
@@ -241,9 +249,8 @@ export function importPdn(input: string): CheckersGame {
       leading = null
     }
   }
-  if (stack.length) throw new Error('Unbalanced PDN variations.')
-  if (!moves && !Object.keys(headers).length)
-    throw new Error('No checkers moves found. Paste a PDN game or a valid FEN.')
+  if (stack.length) throw new Error(UNBALANCED)
+  if (!moves && !Object.keys(headers).length) throw new NoGame()
   return { ...game, currentId: game.rootId }
 }
 
