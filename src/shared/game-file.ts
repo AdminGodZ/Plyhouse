@@ -14,6 +14,21 @@ export function commentIn(token: string): string {
   return token.startsWith('{') ? token.slice(1).replace(/\}$/, '') : token.slice(1)
 }
 
+/** The longest comment that a study may hold on one position. */
+export const MAX_COMMENT_LENGTH = 100_000
+
+export function checkComment(comment: string): void {
+  if (comment.length > MAX_COMMENT_LENGTH)
+    throw new Error('A comment has at most 100,000 characters.')
+}
+
+/** A comment and one more on the same move. Checked at once: joining thousands of them takes long. */
+export function joinComments(before: string, next: string): string {
+  const comment = [before, next].filter(Boolean).join(' ')
+  checkComment(comment)
+  return comment
+}
+
 /** The start of a stranger's text, for a message about it. */
 export function quoted(text: string): string {
   return text.length > 40 ? `${text.slice(0, 40)}…` : text

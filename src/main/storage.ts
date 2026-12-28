@@ -20,7 +20,13 @@ import {
   validatePreferences
 } from '../shared/validation'
 import { toLibraryEntry } from '../shared/game'
-import { REGICIDE_ID, REGICIDE_NAME, bundledEngines, isBundledEngineId } from './bundled-engines'
+import {
+  REGICIDE_ID,
+  REGICIDE_NAME,
+  bundledEngines,
+  isBundledEngineId,
+  shortName
+} from './bundled-engines'
 import { REGICIDE_DEFAULT_OPTIONS, REGICIDE_OPTIONS } from './regicide'
 
 const validateGame = (value: unknown): GameDocument =>
@@ -28,6 +34,9 @@ const validateGame = (value: unknown): GameDocument =>
 
 /** A study has at most 10 million characters, and none takes more than three bytes. */
 const MAX_FILE_SIZE = 30_000_000
+
+/** After this time without a deleted study, the index forgets it too. */
+const FORGET_MS = 500
 
 /** Refuses what would never end or fill the memory: pipes, devices and huge files. */
 async function fileInfo(file: string): Promise<{ mtimeMs: number; size: number }> {
@@ -86,7 +95,8 @@ function isIndexed(value: unknown): value is IndexedGame {
       (text) => typeof text === 'string'
     ) &&
     typeof entry.moves === 'number' &&
-    (entry.fen === undefined || typeof entry.fen === 'string') &&
+    // Home draws the position.
+    (entry.fen === undefined || (typeof entry.fen === 'string' && entry.fen.length <= 200)) &&
     (entry.kind === undefined || entry.kind === 'chess' || entry.kind === 'checkers')
   )
 }
@@ -130,6 +140,7 @@ function storedEngine(value: unknown): EngineProfile[] {
   return [
     {
       ...(engine as unknown as EngineProfile),
+      name: shortName(value.name),
       // The engine names its options again when it starts.
       availableOptions: Array.isArray(availableOptions)
         ? availableOptions.filter(isAvailableOption)
@@ -163,6 +174,8 @@ export class Storage {
   private entries: LibraryEntry[] = []
   private queue: Promise<unknown> = Promise.resolve()
   private recovery: Promise<void> | null = null
+  /** The files of deleted studies that the index still knows. */
+  private forgotten: string[] = []
   /**
    * `availability` says why an engine cannot run (a bundled engine that is not built), so the
    * engine list can show it as unavailable.
@@ -384,19 +397,22 @@ export class Storage {
   }
   deleteGame(id: string): Promise<void> {
     safeId(id)
-    const deleted = this.locked(async () => {
+    return this.locked(async () => {
       await unlink(join(this.directory, 'games', id + '.json'))
       this.entries = this.entries.filter((entry) => entry.id !== id)
       if (this.state.lastId === id) this.state.lastId = null
       await this.saveState()
+      // The index holds the title and the players as well. Once for all that are deleted in a row.
+      if (!this.forgotten.length) setTimeout(() => void this.forget(), FORGET_MS)
+      this.forgotten.push(id + '.json')
     })
-    // The index holds the title and the players as well. Nobody has to wait for that.
-    void this.locked(async () => {
+  }
+  private forget(): Promise<void> {
+    return this.locked(async () => {
       const index = await this.readIndex()
-      if (index.delete(id + '.json'))
-        await this.writeIndex(index).catch(() => unlink(this.indexPath))
+      const known = this.forgotten.splice(0).filter((file) => index.delete(file))
+      if (known.length) await this.writeIndex(index).catch(() => unlink(this.indexPath))
     }).catch(() => undefined)
-    return deleted
   }
   savePreferences(value: Preferences): Promise<void> {
     const preferences = validatePreferences(value)

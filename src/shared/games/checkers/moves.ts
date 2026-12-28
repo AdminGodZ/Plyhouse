@@ -17,7 +17,6 @@ import {
   isCrowningSquare,
   opponent,
   piece,
-  type CheckersColor,
   type CheckersPiece,
   type CheckersPosition
 } from './board'
@@ -37,10 +36,7 @@ export interface CheckersMove {
 
 const bit = (square: number): number => 2 ** (square - 1)
 
-function directions(color: CheckersColor, king: boolean): readonly number[] {
-  if (king) return [0, 1, 2, 3]
-  return color === 'white' ? [0, 1] : [2, 3]
-}
+const DIRECTIONS = { king: [0, 1, 2, 3], white: [0, 1], black: [2, 3] } as const
 
 function makeMove(path: number[], captures: number[], crowns: boolean): CheckersMove {
   return {
@@ -49,7 +45,7 @@ function makeMove(path: number[], captures: number[], crowns: boolean): Checkers
     path,
     captures,
     crowns,
-    text: path.join(captures.length ? 'x' : '-')
+    text: captures.length ? path.join('x') : `${path[0]}-${path[1]}`
   }
 }
 
@@ -60,7 +56,7 @@ function generateCaptures(position: CheckersPosition): CheckersMove[] {
   for (const from of ENGINE_ORDER) {
     const mover = squares[from - 1]
     if (mover?.color !== turn) continue
-    const dirs = directions(turn, mover.king)
+    const dirs = DIRECTIONS[mover.king ? 'king' : turn]
     const extend = (cur: number, path: number[], captures: number[], mask: number): void => {
       let extended = false
       for (const d of dirs) {

@@ -1,13 +1,15 @@
 import { session, type WebContents } from 'electron'
+import { leadsTo } from './own-link'
 
 /**
  * What the page may do. It shows games, names and pictures from strangers. Should one of them ever
- * manage to run a script there, it finds no files, no network and no devices.
+ * manage to run a script there, it finds no files, no devices and no connection. It could only make
+ * the computer look up names of other servers.
  */
 export function confinePage(page: WebContents, folder: string): void {
   // A page from a file may read every other file of the computer, whatever its policy says.
   page.session.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, ({ url }, answer) =>
-    answer({ cancel: !url.startsWith(folder) })
+    answer({ cancel: !leadsTo(url, folder) })
   )
   // For "Copy". Without an answer, Electron grants everything: camera, microphone, clipboard.
   const allowed = 'clipboard-sanitized-write'

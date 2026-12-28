@@ -1,21 +1,26 @@
 /** Launch the built desktop app with a disposable library and use the player controls. */
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
-import type { UpdateCheck } from '../src/shared/types'
+import type { PlyhouseAPI, SearchRequest, UpdateCheck } from '../src/shared/types'
 
 const GAME = '1. e4 e5 2. Nf3 d6 3. d4 Bg4'
 
 async function withApp(
   library: string,
-  run: (page: Page, app: ElectronApplication) => Promise<void>
+  run: (page: Page, app: ElectronApplication) => Promise<void>,
+  cwd = resolve('.')
 ): Promise<void> {
   const env = { ...process.env } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
-  const app = await _electron.launch({ args: ['.'], env: { ...env, PLYHOUSE_USER_DATA: library } })
+  const app = await _electron.launch({
+    args: ['.'],
+    cwd,
+    env: { ...env, PLYHOUSE_USER_DATA: library }
+  })
   try {
     const page = await app.firstWindow()
     const errors: string[] = []
@@ -530,7 +535,8 @@ async function askAboutEngine(folder: string): Promise<void> {
     `#!${process.execPath}
     require('node:fs').writeFileSync(__dirname + '/started', '')
     require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
-      if (line === 'uci') console.log('id name Strange Engine\\nuciok')
+      if (line === 'uci')
+        console.log('id name Strange Engine\\noption name Hash type spin default 16 min 1 max 64\\nuciok')
       if (line === 'isready') console.log('readyok')
       if (line === 'quit') process.exit()
       if (line.startsWith('go')) console.log('bestmove e2e5')
@@ -538,7 +544,9 @@ async function askAboutEngine(folder: string): Promise<void> {
     { mode: 0o755 }
   )
   await mkdir(join(folder, 'library'))
-  const engine = { id: 'strange', name: 'Strange', path, bundled: false, options: {} }
+  // An older version of the engine had another option.
+  const options = { Contempt: 1, Hash: 16 }
+  const engine = { id: 'strange', name: 'Strange', path, bundled: false, options }
   await writeFile(join(folder, 'library', 'state.json'), JSON.stringify({ engines: [engine] }))
   await withApp(folder, async (page, app) => {
     const button = (name: string | RegExp): Locator =>
@@ -567,22 +575,100 @@ async function askAboutEngine(folder: string): Promise<void> {
     await settings.getByText('strange may not start. To allow it, add the engine again.').waitFor()
     assert.deepEqual(await asked(), ['Start strange?'])
     assert.equal(await started(), false)
+    await settings.getByRole('button', { name: 'Done' }).click()
+    // The game waits until the engine works.
+    await button('Play').click()
+    await button('Start game').click()
+    await page.locator('[data-square="e2"]').click()
+    await page.locator('[data-square="e4"]').click()
+    await page.getByRole('alert').getByText('strange may not start.').waitFor()
+    await page.getByText('Paused', { exact: true }).waitFor()
+    await button('Settings').click()
+    await button('Engine settings').click()
     // Whoever chooses it in the system's own window has said yes.
     await settings.getByRole('button', { name: /^Add your own engine/ }).click()
     await settings.getByText('Strange Engine').waitFor()
     assert.equal((await asked()).length, 1)
     assert.equal(await started(), true)
+    const saved = await page.evaluate((engine) => {
+      const { api } = window as unknown as { api: PlyhouseAPI }
+      return api.updateEngine({ ...engine, options: { ...engine.options, Hash: 32 } })
+    }, engine)
+    assert.deepEqual(saved.options, { Hash: 32 })
     await settings.getByRole('button', { name: 'Done' }).click()
-    await button('Play').click()
-    await button('Start game').click()
-    await page.locator('[data-square="e2"]').click()
-    await page.locator('[data-square="e4"]').click()
+    await button('Resume').click()
     await page
       .getByRole('alert')
       .getByText('Strange Engine made an illegal move: e2e5. The game was stopped.')
       .waitFor()
     await button('New game').waitFor()
   })
+}
+
+/** Only an engine that thinks uses up its time. Here, the test decides when it answers. */
+async function keepTime(page: Page, app: ElectronApplication): Promise<void> {
+  const button = (name: string | RegExp): Locator =>
+    page.getByRole('button', { name, exact: typeof name === 'string' })
+  const says = (text: string): Promise<void> => page.getByText(text, { exact: true }).waitFor()
+  type Answer = { bestMove: string; elapsedMs: number } | null
+  type Waiting = { waiting?: (answer: Answer) => void }
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('plyhouse:search')
+    ipcMain.handle(
+      'plyhouse:search',
+      (_, { id, channel }: SearchRequest) =>
+        new Promise((done, fail) => {
+          if (channel !== 'play') return
+          ;(globalThis as Waiting).waiting = (answer) =>
+            answer ? done({ id, lines: [], engineName: '', ...answer }) : fail(new Error('Hung'))
+        })
+    )
+  })
+  const asked = (): Promise<void> =>
+    waitUntil(() => app.evaluate(() => !!(globalThis as Waiting).waiting))
+  const answer = (value: Answer): Promise<void> =>
+    app.evaluate((_, value) => {
+      const { waiting } = globalThis as Waiting
+      delete (globalThis as Waiting).waiting
+      waiting!(value)
+    }, value)
+  const skipMinute = (): Promise<void> =>
+    page.evaluate(() => {
+      const now = Date.now.bind(Date)
+      Date.now = () => now() + 61_000
+    })
+
+  await button('Chess').click()
+  await button('New board').click()
+  await button('Play').click()
+  await button('1 min').click()
+  await button('Start game').click()
+  await page.locator('[data-square="e2"]').click()
+  await page.locator('[data-square="e4"]').click()
+  await asked()
+  await skipMinute()
+  await says('0:01')
+  await answer({ bestMove: 'e7e5', elapsedMs: 3500 })
+  await says('0:57')
+  await skipMinute()
+  await page.getByText(/^Black wins on time/).waitFor()
+
+  await button('Plyhouse home').click()
+  await button(/^Engine match/).click()
+  for (const side of ['White', 'Black']) {
+    await page.getByRole('combobox', { name: `${side} time`, exact: true }).click()
+    await page.getByRole('option', { name: '1 min', exact: true }).click()
+  }
+  await page.getByRole('spinbutton', { name: 'Number of games' }).click()
+  await page.keyboard.type('2')
+  await page.keyboard.press('Enter')
+  await button('Start match').click()
+  await asked()
+  await skipMinute()
+  await says('0:00')
+  await answer(null)
+  await page.getByText(/^Game 2 of 2/).waitFor()
+  await button('Stop match').click()
 }
 
 /** An engine match takes any time and number of games, and starts from the board you set up. */
@@ -1041,6 +1127,12 @@ async function confinePage(page: Page, app: ElectronApplication): Promise<void> 
     }
   }, elsewhere)
   assert.deepEqual(found, { own: true, file: false, devices: false })
+  // "Start again" after a crash, in a window that was opened with About Plyhouse.
+  await page.evaluate(() => {
+    window.location.hash = 'about'
+    window.location.reload()
+  })
+  await page.getByRole('dialog', { name: 'Plyhouse', exact: true }).waitFor()
   // A page that hangs can't answer. People can still close it.
   const child = app.process()
   const closed = new Promise((done) => child.once('exit', done))
@@ -1060,19 +1152,30 @@ async function confinePage(page: Page, app: ElectronApplication): Promise<void> 
   await closed
 }
 
+/** Plyhouse in a folder whose name looks different in an address. */
+async function moveTo(parent: string): Promise<string> {
+  const folder = join(parent, 'a~b [1] 100%')
+  for (const part of ['out', 'package.json', 'resources/icon.png'])
+    await cp(part, join(folder, part), { recursive: true })
+  await symlink(resolve('node_modules'), join(folder, 'node_modules'), 'junction')
+  return folder
+}
+
 async function main(): Promise<void> {
   const library = await mkdtemp(join(tmpdir(), 'plyhouse-player-'))
   const pictures = await mkdtemp(join(tmpdir(), 'plyhouse-pictures-'))
   const sounds = await mkdtemp(join(tmpdir(), 'plyhouse-sounds-'))
   const foreign = await mkdtemp(join(tmpdir(), 'plyhouse-foreign-'))
+  const elsewhere = await mkdtemp(join(tmpdir(), 'plyhouse-elsewhere-'))
   try {
     await withApp(pictures, readScreenshots)
     await withApp(pictures, drawOnBoards)
-    await withApp(pictures, confinePage)
+    await withApp(pictures, confinePage, await moveTo(elsewhere))
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
     await withApp(sounds, addCheckersEngine)
     await askAboutEngine(foreign)
+    await withApp(sounds, keepTime)
     await withApp(sounds, setUpMatch)
     await withApp(sounds, checkVersion)
     await withApp(sounds, keepWayOut)
@@ -1102,13 +1205,14 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engines that need a yes, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
     await rm(pictures, { recursive: true, force: true, maxRetries: 5 })
     await rm(sounds, { recursive: true, force: true, maxRetries: 5 })
     await rm(foreign, { recursive: true, force: true, maxRetries: 5 })
+    await rm(elsewhere, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 void main().catch((error) => {

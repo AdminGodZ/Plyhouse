@@ -6,6 +6,7 @@ import {
   commentIn,
   gameTokens,
   isAnnotation,
+  joinComments,
   quoted,
   writeMoves
 } from './game-file'
@@ -119,9 +120,14 @@ export function addMove(
 }
 
 /** Resolve a legal child without changing the tree. Interactive edits copy it, import owns it. */
-function chessChild(game: GameDocument, from: string, to?: string, promotion = 'q'): GameNode {
+function chessChild(
+  game: GameDocument,
+  from: string,
+  to?: string,
+  promotion = 'q',
+  chess = new Chess(game.nodes[game.currentId].fen)
+): GameNode {
   const parent = game.nodes[game.currentId]
-  const chess = new Chess(parent.fen)
   const move = to ? chess.move({ from, to, promotion }) : chess.move(from)
   const uci = move.from + move.to + (move.promotion || '')
   const existing = parent.children.find((child) => game.nodes[child].uci === uci)
@@ -255,6 +261,9 @@ export function importPgn(input: string): GameDocument {
   game.headers = { ...game.headers, ...headers }
   const tokens = gameTokens(body)
   const stack: string[] = []
+  // One board follows the moves. Setting up a new one for each took most of the time.
+  let board = new Chess(game.nodes[game.rootId].fen)
+  let boardAt = game.rootId
   let moves = 0
   let finished = false
   /** Comments read after "(" but before the variation's first move. */
@@ -262,7 +271,7 @@ export function importPgn(input: string): GameDocument {
   const annotate = (node: GameNode, token: string): void => {
     const { text, drawings } = readDrawings(commentIn(token), CHESS_SQUARES)
     node.arrows.push(...drawings)
-    node.comment = [node.comment, text].filter(Boolean).join(' ')
+    node.comment = joinComments(node.comment, text)
   }
   for (const raw of tokens) {
     const token =
@@ -299,12 +308,13 @@ export function importPgn(input: string): GameDocument {
       if (++moves > 10000) throw new Error('Game exceeds the 10,000 move limit.')
       if (token.length > MAX_MOVE_TEXT) throw new Error(`Invalid PGN move: ${quoted(token)}`)
       try {
-        const node = chessChild(game, token)
+        if (boardAt !== game.currentId) board = new Chess(game.nodes[game.currentId].fen)
+        const node = chessChild(game, token, undefined, undefined, board)
         if (!game.nodes[node.id]) {
           game.nodes[game.currentId].children.push(node.id)
           game.nodes[node.id] = node
         }
-        game.currentId = node.id
+        game.currentId = boardAt = node.id
         const suffix = token.match(/([!?]+)$/)?.[1]
         const annotation = suffix
           ? ({ '!': 1, '?': 2, '!!': 3, '??': 4, '!?': 5, '?!': 6 } as Record<string, number>)[

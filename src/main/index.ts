@@ -23,7 +23,7 @@ import { migrateUserData } from './migrate-user-data'
 import { aboutInfo } from './about'
 import { watchAway } from './away'
 import { confinePage } from './confine-page'
-import { isOwnLink } from './own-link'
+import { isOwnLink, leadsTo } from './own-link'
 import { installMenu } from './menu'
 import { Updates, downloadUrl } from './updates'
 import { latestVersion, packageKind, updateInstaller } from './update-installer'
@@ -233,7 +233,8 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
     })
   })
   handle('update-engine', async (value: EngineProfile) => {
-    const inspected = await engines.describe(storage.engine(value.id))
+    const stored = storage.engine(value.id)
+    const inspected = await engines.describe(stored)
     if (
       !value.options ||
       typeof value.options !== 'object' ||
@@ -249,6 +250,11 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
       )
         throw new Error('Invalid engine option.')
       const definition = inspected.availableOptions?.find((item) => item.name === name)
+      // An older version of the engine had it, or Plyhouse no longer offers it.
+      if (!definition && Object.hasOwn(stored.options, name)) {
+        delete value.options[name]
+        continue
+      }
       if (!definition || definition.type === 'button')
         throw new Error(`Unsupported engine option: ${name}`)
       if (
@@ -299,7 +305,7 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
 /** Asks about an engine of the library that nobody has chosen on this computer. */
 async function askToStart(path: string): Promise<boolean> {
   // Signs that can't be seen could make the path look like another one.
-  const shown = path.replace(/\p{C}/gu, '�')
+  const shown = path.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '�')
   const { response } = await dialog.showMessageBox(mainWindow!, {
     type: 'question',
     message: `Start ${basename(shown)}?`,
@@ -399,18 +405,16 @@ function createWindow(about = false): void {
   })
   // `npm run dev` serves the page itself. Otherwise it is a file.
   const served = is.dev ? process.env.ELECTRON_RENDERER_URL : undefined
-  const folder = pathToFileURL(join(__dirname, '../renderer/')).href
+  const folder = join(__dirname, '../renderer')
+  const file = join(folder, 'index.html')
   if (!served) confinePage(mainWindow.webContents, folder)
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    const allowed = served
-      ? url.startsWith(served + '/') || url === served
-      : url === `${folder}index.html`
+    const allowed = served ? url.startsWith(served + '/') || url === served : leadsTo(url, file)
     if (!allowed) event.preventDefault()
   })
   // The page opens About Plyhouse itself when its address says so.
-  const hash = about ? 'about' : ''
-  if (served) void mainWindow.loadURL(`${served}#${hash}`)
-  else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash })
+  const address = served ?? pathToFileURL(file).href
+  void mainWindow.loadURL(address + (about ? '#about' : ''))
 }
 app
   .whenReady()

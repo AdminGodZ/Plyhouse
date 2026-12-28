@@ -16,7 +16,7 @@ import type {
   SearchRequest
 } from './types'
 import { LineBoard, setupPosition } from './game'
-import { isAnnotation } from './game-file'
+import { checkComment, isAnnotation } from './game-file'
 import { applyMove, parseFen, toFen } from './games/checkers'
 import {
   DEFAULT_BOARD_STYLE,
@@ -27,8 +27,6 @@ import {
   currentPieceStyle
 } from './appearance'
 
-/** Longest comment a saved study may hold on one position. */
-export const MAX_COMMENT_LENGTH = 100_000
 export const MAX_TITLE_LENGTH = 200
 const MAX_STUDY_LENGTH = 10_000_000
 /** The date of a study whose own date is unreadable: older than all others, so it comes last. */
@@ -44,8 +42,11 @@ export function safeId(id: unknown): string {
   if (!isId(id)) throw new Error('Invalid identifier.')
   return id
 }
-export function validateGame(value: unknown): GameDocument {
-  const game = validateOwnedGame(structuredClone(value))
+export const validateGame = (value: unknown): GameDocument => checkGame(structuredClone(value))
+
+/** Checks a game that nobody else holds. What is damaged is repaired in place. */
+export function checkGame(value: unknown): GameDocument {
+  const game = validateOwnedGame(value)
   if (JSON.stringify(game).length > MAX_STUDY_LENGTH)
     throw new Error('Study exceeds the 10 MB limit.')
   return game
@@ -114,8 +115,7 @@ function validateOwnedGame(value: unknown): GameDocument {
       !Array.isArray(node.arrows)
     )
       throw new Error('Invalid move node.')
-    if (node.comment.length > MAX_COMMENT_LENGTH)
-      throw new Error('A comment has at most 100,000 characters.')
+    checkComment(node.comment)
     checkPosition(node.fen)
     // What only decorates a move is dropped when it is damaged. The moves are worth more.
     const { nags, arrows }: { nags: unknown[]; arrows: unknown[] } = node

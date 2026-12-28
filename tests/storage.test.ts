@@ -62,7 +62,9 @@ test('invalid saved preferences do not discard engines, engine options or the la
     const game = createGame()
     await mkdir(join(directory, 'games'), { recursive: true })
     await writeFile(join(directory, 'games', `${game.id}.json`), JSON.stringify(game))
-    const engine = { id: 'custom-engine', name: 'Custom', bundled: false, path: '/x', options: {} }
+    // The names of two engines have to fit into the title of a study.
+    const name = 'Custom'.repeat(40)
+    const engine = { id: 'custom-engine', name, bundled: false, path: '/x', options: {} }
     await writeFile(
       join(directory, 'state.json'),
       JSON.stringify({
@@ -77,6 +79,7 @@ test('invalid saved preferences do not discard engines, engine options or the la
     const storage = new Storage(directory)
     await storage.initialize()
     assert.equal(storage.engine('custom-engine').path, '/x')
+    assert.equal(storage.engine('custom-engine').name, name.slice(0, 79) + '…')
     assert.equal(storage.engine('stockfish').options.Hash, 96)
     assert.equal(storage.engine('stockfish-lite').options.Hash, 24)
     const data = await storage.bootstrap()
@@ -201,6 +204,7 @@ test('wrong entries of the index are read again from the study', async () => {
       null,
       { ...known, entry: null },
       { ...known, entry: { ...known.entry, title: 'Wrong', updatedAt: 5 } },
+      { ...known, entry: { ...known.entry, title: 'Wrong', fen: '8/'.repeat(1000) } },
       { ...known, entry: { ...known.entry, title: 'Wrong', id: 'another' } }
     ]) {
       index.games[`${game.id}.json`] = wrong
@@ -241,8 +245,9 @@ test('deleting a study also removes its title and players from the index', async
     const index = (): Promise<string> => readFile(join(directory, 'index.json'), 'utf8')
     assert.match(await index(), /Deleted/)
     await storage.deleteGame(deleted.id)
-    // Saving waits for everything before it.
-    await storage.savePreferences(defaultPreferences)
+    // Not at once, so that deleting many studies in a row writes the index once.
+    for (let i = 0; i < 100 && (await index()).includes('Deleted'); i++)
+      await new Promise((done) => setTimeout(done, 50))
     assert.doesNotMatch(await index(), /Deleted/)
     assert.match(await index(), /Kept/)
   })

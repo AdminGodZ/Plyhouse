@@ -67,7 +67,7 @@ import type {
   GameNode,
   Side
 } from '../../../../shared/types'
-import { MAX_COMMENT_LENGTH } from '../../../../shared/validation'
+import { MAX_COMMENT_LENGTH } from '../../../../shared/game-file'
 import type { DialogKey } from './Dialogs'
 import { QualityMark } from './MoveQuality'
 import { PlyhouseMark } from './PlyhouseMark'

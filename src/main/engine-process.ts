@@ -24,6 +24,8 @@ export class EngineProcess {
   private rest = ''
   private diagnostics = ''
   private ended = false
+  /** Its process is gone, and the number of it can belong to another program by now. */
+  private gone = false
   private grouped: boolean
   constructor(
     executable: string,
@@ -55,6 +57,7 @@ export class EngineProcess {
     this.child.on('exit', () => {
       // Whatever the engine started itself ends with it.
       if (this.grouped) this.kill('SIGKILL')
+      this.gone = true
       own.delete(this)
       events.exit(this.diagnostics.trim())
     })
@@ -66,7 +69,7 @@ export class EngineProcess {
       this.rest = ''
       start = end + 1
       if (line.length > MAX_LINE) return this.tooLong()
-      this.events.line(line.endsWith('\r') ? line.slice(0, -1) : line)
+      this.events.line(line.trimEnd())
     }
     if (this.ended) return
     this.rest += text.slice(start)
@@ -84,6 +87,7 @@ export class EngineProcess {
   }
   kill(signal: NodeJS.Signals): void {
     this.ended = true
+    if (this.gone) return
     if (!this.grouped || !this.child.pid) this.child.kill(signal)
     else
       try {

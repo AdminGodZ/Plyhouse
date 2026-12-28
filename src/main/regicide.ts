@@ -28,7 +28,7 @@
  */
 import { homedir } from 'node:os'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
-import { MAX_THREADS, maxHash } from './engine-limits'
+import { MAX_LINE_MOVES, MAX_THREADS, keepDepth, maxHash } from './engine-limits'
 import { EngineProcess } from './engine-process'
 import { parseFen, toFen, type CheckersPosition } from '../shared/games/checkers/board'
 import { findMove, legalMoves, playMove } from '../shared/games/checkers/moves'
@@ -128,7 +128,8 @@ export function parseRegicideInfo(
   if (!text.startsWith('info ') || !text.includes(' pv ')) return null
   const score = text.match(/\bscore (-?\d+)\b/)
   if (!score) return null
-  const pv = normalizeRegicideLine(position, text.split(' pv ')[1].trim().split(/\s+/), first)
+  const moves = text.split(' pv ')[1].trim().split(/\s+/, MAX_LINE_MOVES)
+  const pv = normalizeRegicideLine(position, moves, first)
   if (!pv.length) return null
   const n = (key: string): number =>
     Number(text.match(new RegExp('\\b' + key + ' (\\d+)'))?.[1] || 0)
@@ -364,7 +365,7 @@ export class RegicideEngine {
       // A capture written with its end squares only can be ambiguous; the bestmove resolves it.
       active.lastInfo = info ? null : line
       if (info) {
-        active.iterations.set(info.depth, info)
+        keepDepth(active.iterations, info.depth, info)
         active.update(info)
       }
       return
@@ -376,7 +377,7 @@ export class RegicideEngine {
           ? parseRegicideInfo(active.lastInfo, active.position, bestMove)
           : null
       if (resolved) {
-        active.iterations.set(resolved.depth, resolved)
+        keepDepth(active.iterations, resolved.depth, resolved)
         active.update(resolved)
       }
       this.finish(active, bestMove)

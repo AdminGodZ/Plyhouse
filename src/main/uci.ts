@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { Chess } from 'chess.js'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
-import { engineLimit } from './engine-limits'
+import { MAX_LINE_MOVES, engineLimit, keepDepth } from './engine-limits'
 import { EngineProcess } from './engine-process'
 import type {
   EngineLine,
@@ -51,7 +51,7 @@ export function parseInfo(text: string, fen: string): EngineLine | null {
     mate,
     nodes: n('nodes'),
     nps: n('nps'),
-    pv: text.split(' pv ')[1].trim().split(/\s+/),
+    pv: text.split(' pv ')[1].trim().split(/\s+/, MAX_LINE_MOVES),
     ...(wdl
       ? {
           wdl: (sign === 1
@@ -296,7 +296,7 @@ export class UciEngine {
       this.active.lines.set(info.multipv, info)
       const iteration = this.active.iterations.get(info.depth) ?? new Map<number, EngineLine>()
       iteration.set(info.multipv, info)
-      this.active.iterations.set(info.depth, iteration)
+      keepDepth(this.active.iterations, info.depth, iteration)
       this.active.update(info)
     }
     if (line.startsWith('bestmove ')) {

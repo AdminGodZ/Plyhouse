@@ -14,7 +14,15 @@ export {
   type CheckersPiece,
   type CheckersPosition
 } from './board'
-export { applyMove, findMove, legalMoves, parseMove, perft, type CheckersMove } from './moves'
+export {
+  applyMove,
+  findMove,
+  legalMoves,
+  parseMove,
+  perft,
+  playMove,
+  type CheckersMove
+} from './moves'
 export { NO_PROGRESS_PLIES, gameOutcome, reversiblePlies, type CheckersOutcome } from './outcome'
 export {
   addCheckersMove,

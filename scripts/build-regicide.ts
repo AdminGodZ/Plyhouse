@@ -27,8 +27,9 @@
  *                                     NNUE then uses its scalar code (AVX2 needs x86-64-v3)
  * macOS builds also target macOS 12, Electron's minimum.
  */
-import { spawnSync, type SpawnSyncOptions } from 'node:child_process'
+import { spawn, spawnSync, type SpawnSyncOptions } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -96,17 +97,21 @@ function smokeTest(binary: string): string {
 }
 
 /** Lets the host run the small engine that is built with it. */
-function hostSmokeTest(binary: string, engine: string): void {
-  const result = spawnSync(binary, [engine], {
-    input: `cmd set hashsize 99\ngo b 0 0 ${'b'.repeat(12)}${'.'.repeat(8)}${'w'.repeat(12)}\n`,
-    encoding: 'utf8',
-    timeout: 60000
+async function hostSmokeTest(binary: string, engine: string): Promise<void> {
+  const child = spawn(binary, [engine], { stdio: ['pipe', 'pipe', 'inherit'], timeout: 60000 })
+  let said = ''
+  child.stdout.setEncoding('utf8').on('data', (text) => {
+    // As Plyhouse does, it says nothing before the engine is ready. Loading must not wait for that.
+    if (!said)
+      child.stdin.end(
+        `cmd set hashsize 99\ngo b 0 0 ${'b'.repeat(12)}${'.'.repeat(8)}${'w'.repeat(12)}\n`
+      )
+    said += text
   })
+  await once(child, 'close')
   // It moves 12-16.
-  if (!result.stdout?.includes(`done 3 ${'b'.repeat(11)}....b....${'w'.repeat(12)}`))
-    throw new Error(
-      `The built host did not run an engine.\n${result.stdout ?? ''}${result.stderr ?? ''}`
-    )
+  if (!said.includes(`done 3 ${'b'.repeat(11)}....b....${'w'.repeat(12)}`))
+    throw new Error(`The built host did not run an engine.\n${said}`)
   // An engine that hangs while it loads must not keep the host from ending.
   const hanging = spawnSync(binary, [engine], {
     input: 'quit\n',
@@ -180,13 +185,13 @@ writeFileSync(
     2
   ) + '\n'
 )
-if (arch === process.arch)
-  hostSmokeTest(
+
+async function tryOut(): Promise<string> {
+  if (arch !== process.arch) return `for ${arch}, not tried out on this ${process.arch} computer`
+  await hostSmokeTest(
     hostBinary,
     join(hostBuild, platform === 'win32' ? 'test-engine.dll' : 'test-engine.so')
   )
-const proof =
-  arch === process.arch
-    ? `first move from the start: ${smokeTest(binary)}`
-    : `for ${arch}, not tried out on this ${process.arch} computer`
-console.log(`Regicide built: ${binary} (${proof})`)
+  return `first move from the start: ${smokeTest(binary)}`
+}
+void tryOut().then((proof) => console.log(`Regicide built: ${binary} (${proof})`))
