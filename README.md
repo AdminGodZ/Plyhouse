@@ -138,7 +138,7 @@ The board has to be flat and seen straight from above. A picture can't show whet
 
 In **Analyze**, the engine name and depth appear above the moves. Open **Analysis settings** next to the live analysis switch to change them.
 
-- **Search depth** controls live analysis. Choose 1–30 or **Unlimited**. Chess can display up to five lines.
+- **Search depth** controls live analysis. Choose 1–30 or **Unlimited**. Unlimited analysis pauses while Plyhouse is minimized or hidden. Chess can display up to five lines.
 - **Review depth** controls a full pass through the game. Both depths default to **14** and can be set independently.
 - In an **engine match**, the selected analysis engine evaluates both sides at depth 14 for the evaluation bar.
 

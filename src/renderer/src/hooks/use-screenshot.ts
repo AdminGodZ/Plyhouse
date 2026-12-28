@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  UnsupportedBoard,
-  readScreenshot,
-  type ScreenshotPosition
-} from '../../../shared/screenshot'
+import type { ScreenshotPosition } from '../../../shared/screenshot'
 import { GAMES, gameKind, type GameKind } from '../../../shared/games'
-import { decodePicture, pictureIn } from '@/lib/screenshot-picture'
+import { pictureIn, readPicture } from '@/lib/screenshot-reader'
 import type { PlyhouseController } from '@/lib/controller-types'
 import type { Side } from '../../../shared/types'
 
@@ -74,31 +70,24 @@ export function useScreenshot(
     async (picture: Blob) => {
       const request = ++latestRef.current
       setNotice({ state: 'reading' })
-      // Reading keeps the page busy for a moment, so show the message first.
-      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
-      try {
-        const position = await readScreenshot(await decodePicture(picture))
-        if (request !== latestRef.current) return
-        if (!position) return setNotice({ state: 'failed', message: NO_BOARD })
-        const { kind = 'chess', fen, problem, bottom } = position
-        const time = new Date().toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })
-        const study = (fen: string): Promise<string | null> =>
-          newStudy(fen, kind, `Screenshot, ${time}`)
-        setNotice(null)
-        leave(() => {
-          setPreferences({ orientation: bottom })
-          if (problem) return onCorrect({ kind, fen, problem, onApply: study })
-          void study(fen).then((gameId) => {
-            if (gameId && request === latestRef.current)
-              setNotice({ state: 'opened', gameId, position })
-          })
+      const result = await readPicture(picture)
+      if (request !== latestRef.current) return
+      if ('problem' in result) return setNotice({ state: 'failed', message: result.problem })
+      const { position } = result
+      if (!position) return setNotice({ state: 'failed', message: NO_BOARD })
+      const { kind = 'chess', fen, problem, bottom } = position
+      const time = new Date().toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })
+      const study = (fen: string): Promise<string | null> =>
+        newStudy(fen, kind, `Screenshot, ${time}`)
+      setNotice(null)
+      leave(() => {
+        setPreferences({ orientation: bottom })
+        if (problem) return onCorrect({ kind, fen, problem, onApply: study })
+        void study(fen).then((gameId) => {
+          if (gameId && request === latestRef.current)
+            setNotice({ state: 'opened', gameId, position })
         })
-      } catch (error) {
-        if (request !== latestRef.current) return
-        const known = error instanceof UnsupportedBoard
-        const message = known ? error.message : 'This picture could not be opened.'
-        setNotice({ state: 'failed', message })
-      }
+      })
     },
     [leave, newStudy, setPreferences, onCorrect]
   )

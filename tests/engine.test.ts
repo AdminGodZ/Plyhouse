@@ -572,6 +572,66 @@ test('restarting interactive searches for new engine settings leaves a running r
   }
 })
 
+test('changing a setting does not start the engine again, unless its file is another one', async () => {
+  const f = await reviewFixture('')
+  try {
+    const starts = async (): Promise<number | undefined> =>
+      (await readFile(join(f.directory, 'commands.txt'), 'utf8')).match(/^uci$/gm)?.length
+    const first = await f.manager.describe(f.storage.engine('stockfish'))
+    const options = { Hash: 64 }
+    const again = await f.manager.describe({ ...f.storage.engine('stockfish'), options })
+    assert.deepEqual(again, { ...first, options })
+    assert.equal(await starts(), 1)
+    await f.manager.inspect(f.storage.engine('stockfish'))
+    assert.equal(await starts(), 2, 'Opening the settings still asks the engine itself.')
+
+    // Someone's own engine can be replaced by a newer version.
+    const path = join(f.directory, 'own-engine')
+    const script = (name: string): string =>
+      `#!${process.execPath}\nrequire('node:readline').createInterface({input:process.stdin}).on('line', line => {
+        if (line === 'uci') console.log('id name ${name}\\nuciok');
+        else if (line === 'isready') console.log('readyok');
+        else if (line === 'quit') process.exit(0);
+      })`
+    await writeFile(path, script('Own 1'), { mode: 0o755 })
+    const own = { id: 'own', name: 'own', bundled: false, path, options: {} }
+    if (process.platform === 'win32') return
+    assert.equal((await f.manager.describe(own)).name, 'Own 1')
+    await writeFile(path, script('Own 20'))
+    assert.equal((await f.manager.describe(own)).name, 'Own 20')
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a review can be cancelled while its engines still start', async () => {
+  const f = await reviewFixture('')
+  const manager = new EngineManager(
+    f.storage,
+    join(f.directory, 'stockfish-19.js'),
+    undefined,
+    undefined,
+    () => 3
+  )
+  try {
+    const review = manager.review(
+      {
+        id: 'review',
+        game: importPgn('1. a4 h5 2. a5 h4 3. a6 h3 4. axb7 hxg2 5. bxa8=Q gxh1=Q *'),
+        engineId: 'stockfish',
+        depth: 1,
+        rating: 1500
+      },
+      () => {}
+    )
+    manager.cancelReview('review')
+    await assert.rejects(review, /cancelled/i)
+  } finally {
+    manager.dispose()
+    await f.dispose()
+  }
+})
+
 test('a forced played score overtaking the root gets one unrestricted verification', async () => {
   const f = await reviewFixture(`
     const depth = Number(line.match(/depth (\\d+)/)[1]);

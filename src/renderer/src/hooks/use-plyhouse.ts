@@ -135,6 +135,7 @@ export function usePlyhouse(): PlyhouseController {
   const [error, setError] = useState<string | null>(null)
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error'>('saved')
   const [liveEnabled, setLiveEnabled] = useState(true)
+  const [away, setAway] = useState(false)
   const [reviewRunning, setReviewRunning] = useState(false)
   const [reviewCompleted, setReviewCompleted] = useState(0)
   const [reviewTotal, setReviewTotal] = useState(0)
@@ -269,6 +270,8 @@ export function usePlyhouse(): PlyhouseController {
       cancelled = true
     }
   }, [api, commit])
+
+  useEffect(() => api?.onAway?.(setAway), [api])
 
   useEffect(() => {
     if (!api) return
@@ -416,10 +419,11 @@ export function usePlyhouse(): PlyhouseController {
   }, [matchEvaluating])
 
   // Analysis mode's live lines, and in a match the search behind the eval bar (same channel: the
-  // two modes never run together).
-  const liveActive =
-    page === 'workspace' &&
-    ((mode === 'analyze' && liveEnabled && analysisAvailable) || matchEvaluating)
+  // two modes never run together). Unlimited analysis would go on forever, so it rests while
+  // nobody can see the window.
+  const analyzing =
+    mode === 'analyze' && liveEnabled && analysisAvailable && !(away && preferences.depth === 0)
+  const liveActive = page === 'workspace' && (analyzing || matchEvaluating)
   // A primitive key keeps comment edits independent of searches. Clocks and live lines do
   // not need to walk the tree on each render.
   const historyMoves = useMemo(

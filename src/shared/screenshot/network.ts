@@ -105,7 +105,9 @@ export const CHECKERS: Shape = {
  * biases (both 32-bit floats) and its bytes.
  */
 export function readNetwork(base64: string, shape = CHESS): Network {
-  const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+  const text = atob(base64)
+  const bytes = new Uint8Array(text.length)
+  for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i)
   const view = new DataView(bytes.buffer)
   let at = 0
   const floats = (count: number): Float32Array => {
@@ -118,8 +120,8 @@ export function readNetwork(base64: string, shape = CHESS): Network {
     const bias = floats(outputs)
     const each = (inputs / groups) * size * size
     const weights = new Float32Array(outputs * each)
-    for (let i = 0; i < weights.length; i++)
-      weights[i] = view.getInt8(at++) * scales[Math.floor(i / each)]
+    for (let output = 0, i = 0; output < outputs; output++)
+      for (const last = i + each; i < last; i++) weights[i] = view.getInt8(at++) * scales[output]
     return { inputs, outputs, size, stride, groups, weights, bias }
   }
   const stem = layer(3, shape.stem, 3, 2)
@@ -148,33 +150,73 @@ export function readNetwork(base64: string, shape = CHESS): Network {
   return { shape, stem, blocks, comparisons, squares, edge, side }
 }
 
-/** Adds up a layer over a square input `side` pixels wide, zero beyond its edges. */
-function convolve(layer: Layer, input: Float32Array, side: number, relu: boolean): Float32Array {
-  const { inputs, outputs, size, stride, groups, weights, bias } = layer
-  const pad = (size - 1) / 2
+/** Turns everything below zero into zero. */
+function relu(values: Float32Array): Float32Array {
+  for (let i = 0; i < values.length; i++) if (values[i] < 0) values[i] = 0
+  return values
+}
+
+/** Slides filters of 3 × 3 over a square input `side` pixels wide, zero beyond its edges. */
+function filter(layer: Layer, input: Float32Array, side: number): Float32Array {
+  const { inputs, outputs, stride, groups, weights, bias } = layer
   const out = side / stride
   const output = new Float32Array(outputs * out * out)
-  let next = 0
-  for (let o = 0; o < outputs; o++) {
-    const plane = output.subarray(o * out * out, (o + 1) * out * out).fill(bias[o])
-    for (let i = groups === 1 ? 0 : o; i < (groups === 1 ? inputs : o + 1); i++) {
-      const source = input.subarray(i * side * side, (i + 1) * side * side)
-      for (let dy = -pad; dy <= pad; dy++)
-        for (let dx = -pad; dx <= pad; dx++) {
-          const weight = weights[next++]
-          if (weight === 0) continue
-          const firstX = dx < 0 ? Math.ceil(-dx / stride) : 0
-          const lastX = Math.min(out - 1, Math.floor((side - 1 - dx) / stride))
-          for (let y = dy < 0 ? Math.ceil(-dy / stride) : 0; y < out; y++) {
-            const row = y * stride + dy
-            if (row >= side) break
-            let from = row * side + firstX * stride + dx
-            for (let to = y * out + firstX; to <= y * out + lastX; to++, from += stride)
-              plane[to] += weight * source[from]
-          }
+  for (let o = 0; o < outputs; o++) output.fill(bias[o], o * out * out, (o + 1) * out * out)
+  // A frame of zeros around each channel, so that no pixel needs to know whether it is at an edge.
+  const wide = side + 2
+  const framed = new Float32Array(wide * wide)
+  for (let i = 0; i < inputs; i++) {
+    for (let y = 0; y < side; y++)
+      framed.set(
+        input.subarray((i * side + y) * side, (i * side + y + 1) * side),
+        (y + 1) * wide + 1
+      )
+    for (let o = groups === 1 ? 0 : i; o < (groups === 1 ? outputs : i + 1); o++) {
+      const first = (groups === 1 ? o * inputs + i : i) * 9
+      const [a, b, c, d, e, f, g, h, k] = weights.subarray(first, first + 9)
+      let to = o * out * out
+      for (let y = 0; y < out; y++) {
+        let above = y * stride * wide
+        for (let x = 0; x < out; x++, to++, above += stride) {
+          const here = above + wide
+          const below = here + wide
+          output[to] +=
+            a * framed[above] +
+            b * framed[above + 1] +
+            c * framed[above + 2] +
+            d * framed[here] +
+            e * framed[here + 1] +
+            f * framed[here + 2] +
+            g * framed[below] +
+            h * framed[below + 1] +
+            k * framed[below + 2]
         }
+      }
     }
-    if (relu) for (let i = 0; i < plane.length; i++) if (plane[i] < 0) plane[i] = 0
+  }
+  return relu(output)
+}
+
+/**
+ * Mixes all channels of each pixel. This is most of the work, so it adds up four channels at a time.
+ * Every layer has a multiple of that.
+ */
+function mix({ inputs, outputs, weights, bias }: Layer, input: Float32Array): Float32Array {
+  const pixels = input.length / inputs
+  const output = new Float32Array(outputs * pixels)
+  for (let o = 0; o < outputs; o++) {
+    const first = o * pixels
+    const last = first + pixels
+    output.fill(bias[o], first, last)
+    for (let i = 0; i < inputs; i += 4) {
+      const [a, b, c, d] = weights.subarray(o * inputs + i, o * inputs + i + 4)
+      let one = i * pixels
+      let two = one + pixels
+      let three = two + pixels
+      let four = three + pixels
+      for (let to = first; to < last; to++)
+        output[to] += a * input[one++] + b * input[two++] + c * input[three++] + d * input[four++]
+    }
   }
   return output
 }
@@ -204,7 +246,7 @@ const add = (values: Float32Array, more: Float32Array): Float32Array =>
   values.map((value, i) => value + more[i])
 
 function compare(layers: Comparison, values: Float32Array, key: number): Float32Array {
-  const look = convolve(layers.look, normalize(layers.lookNorm, values), 8, false)
+  const look = mix(layers.look, normalize(layers.lookNorm, values))
   const size = HEADS * key * 64
   const told = new Float32Array(size)
   const near = new Float32Array(64)
@@ -226,9 +268,9 @@ function compare(layers: Comparison, values: Float32Array, key: number): Float32
         told[at + square] = value / sum
       }
     }
-  const wiser = add(values, convolve(layers.found, told, 8, false))
-  const thought = convolve(layers.think, normalize(layers.thinkNorm, wiser), 8, true)
-  return add(wiser, convolve(layers.thought, thought, 8, false))
+  const wiser = add(values, mix(layers.found, told))
+  const thought = relu(mix(layers.think, normalize(layers.thinkNorm, wiser)))
+  return add(wiser, mix(layers.thought, thought))
 }
 
 /** Reads a board from three planes of 0–1 values, `BOARD_PIXELS` wide. */
@@ -236,18 +278,18 @@ export function readBoard(network: Network, colors: Float32Array): Reading {
   const { key, pieces: kinds, whole } = network.shape
   let values: Float32Array = Float32Array.from(colors, (value) => (value - 0.5) * 4)
   let side = BOARD_PIXELS
-  values = convolve(network.stem, values, side, true)
+  values = filter(network.stem, values, side)
   side /= network.stem.stride
-  for (const [filter, mix] of network.blocks) {
-    const result = convolve(mix, convolve(filter, values, side, true), side / filter.stride, true)
+  for (const [each, all] of network.blocks) {
+    const result = relu(mix(all, filter(each, values, side)))
     // Blocks that keep their shape only learn what to add.
-    const adds = filter.stride === 1 && mix.outputs === filter.inputs
+    const adds = each.stride === 1 && all.outputs === each.inputs
     values = adds ? add(values, result) : result
-    side /= filter.stride
+    side /= each.stride
   }
-  const edge = convolve(network.edge, values, side, true)
+  const edge = relu(mix(network.edge, values))
   for (const layers of network.comparisons) values = compare(layers, values, key)
-  const squares = convolve(network.squares, values, side, false)
+  const squares = mix(network.squares, values)
   const pieces = new Float32Array(64 * kinds)
   for (let square = 0; square < 64; square++)
     for (let piece = 0; piece < kinds; piece++)

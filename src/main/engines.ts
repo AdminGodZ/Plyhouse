@@ -55,6 +55,13 @@ const PARKED_MS = 60_000
 /** How long a program may take to say that it is a Regicide. Any program can be chosen. */
 const OWN_START_MS = 15_000
 
+/** Tells whether an engine's file is still the same one. Bundled engines never change. */
+function fileVersion({ bundled, path }: EngineProfile): string | undefined {
+  if (bundled) return 'bundled'
+  const file = statSync(path!, { throwIfNoEntry: false })
+  return file && `${path} ${file.mtimeMs} ${file.size}`
+}
+
 interface EngineChannel {
   engine: Engine
   /** The other engines sharing a review. */
@@ -72,6 +79,8 @@ export class EngineManager {
   private reviewAbort: AbortController | null = null
   private confirmationJobs = new Map<string, MateEvidenceController>()
   private ownedConfirmations = new Set<MateEvidenceController>()
+  /** What each engine said about itself, and the file it had then. */
+  private inspected = new Map<string, { file?: string; profile: EngineProfile }>()
   constructor(
     private storage: Storage,
     private bundledPath: string,
@@ -141,7 +150,20 @@ export class EngineManager {
   cancelReview(id: string): void {
     if (this.reviewId === id) this.cancel('review')
   }
+  /** Starts an engine to ask for its name and options. */
   async inspect(profile: EngineProfile): Promise<EngineProfile> {
+    const file = fileVersion(profile)
+    const found = await this.ask(profile)
+    this.inspected.set(profile.id, { file, profile: found })
+    return found
+  }
+  /** What the engine said when it was last inspected. Only starts it when its file is another one. */
+  async describe(profile: EngineProfile): Promise<EngineProfile> {
+    const known = this.inspected.get(profile.id)
+    if (!known?.file || known.file !== fileVersion(profile)) return this.inspect(profile)
+    return { ...known.profile, options: profile.options }
+  }
+  private async ask(profile: EngineProfile): Promise<EngineProfile> {
     if (profile.games?.includes('checkers')) {
       const engine = this.checkers({ ...profile, options: {} })
       try {
@@ -321,6 +343,7 @@ export class EngineManager {
         ? { Hash: bundled.hash, Threads: 1 }
         : { Hash: reviewEngine.options.Hash ?? 64, Threads: reviewEngine.options.Threads ?? 1 }
     }
+    const stretches = reviewStretches(game, nodes)
     this.cancel('review')
     const token = Symbol(value.id)
     this.reviewToken = token
@@ -329,7 +352,15 @@ export class EngineManager {
     this.reviewId = value.id
     const enginePath = bundledEnginePath(this.bundledPath, profile)
     const engine = new UciEngine(profile, enginePath)
-    const channel: EngineChannel = { engine }
+    const startHelpers = (): UciEngine[] =>
+      Array.from(
+        { length: Math.min(this.reviewEngines(profile), stretches.length) - 1 },
+        () => new UciEngine(profile, enginePath)
+      )
+    // Starting takes a moment, so all start together. Someone's own engine first has to tell
+    // whether it can review at all.
+    let helpers = bundled ? startHelpers() : []
+    const channel: EngineChannel = { engine, helpers }
     this.channels.set('review', channel)
     // Reads every file of the engine, while the engine itself starts.
     const snapshotting: Promise<EvidenceSnapshot | undefined> =
@@ -378,12 +409,7 @@ export class EngineManager {
       report.engineName = engineDisplayName(profile, identity.name)
       const snapshot = await snapshotting
       check()
-      const stretches = reviewStretches(game, nodes)
-      const helpers = Array.from(
-        { length: Math.min(this.reviewEngines(profile), stretches.length) - 1 },
-        () => new UciEngine(profile, enginePath)
-      )
-      channel.helpers = helpers
+      if (!bundled) channel.helpers = helpers = startHelpers()
       emit({ id: value.id, completed: 0, total: nodes.length })
       report.moves = await reviewMoves(
         {

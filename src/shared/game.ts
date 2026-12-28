@@ -131,6 +131,38 @@ export function chessAt(game: GameDocument, nodeId = game.currentId): Chess {
   for (const node of pathTo(game, nodeId)) chess.move(node.san)
   return chess
 }
+/**
+ * One board for line after line. The next one is mostly the last one and a move, so only the moves
+ * that differ are taken back and played.
+ */
+export class LineBoard {
+  private board = new Chess()
+  private initial: string | undefined
+  private moves: string[] = []
+  /** The board after `line` (in UCI) from `initial`. Throws at the first illegal move. */
+  after(initial: string, line: readonly string[]): Chess {
+    const { board, moves } = this
+    let common = 0
+    if (this.initial === initial)
+      while (common < line.length && moves[common] === line[common]) common++
+    // Start again for a jump near the start rather than taking back a whole game.
+    if (this.initial !== initial || moves.length - common > common) {
+      this.initial = undefined
+      board.load(initial)
+      this.initial = initial
+      moves.length = common = 0
+    }
+    while (moves.length > common) {
+      board.undo()
+      moves.pop()
+    }
+    for (const move of line.slice(common)) {
+      board.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] })
+      moves.push(move)
+    }
+    return board
+  }
+}
 /** Deletes a node and everything after it, leaving its parent as the current position. */
 export function removeNode(game: GameDocument, nodeId: string): GameDocument {
   const node = game.nodes[nodeId]

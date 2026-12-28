@@ -17,11 +17,16 @@ export function isScore(line: EngineLine): boolean {
   return line.mate === null && line.proof !== 'database'
 }
 
-/** Unsigned score for the eval bar; which end it sits at shows the side. */
+/** A score in pawns or men without its sign, short enough for the eval bar. */
+export function compactScore(cp: number): string {
+  const pawns = Math.abs(cp) / 100
+  return pawns >= 10 ? pawns.toFixed(0) : pawns.toFixed(1)
+}
+
+/** Unsigned evaluation for the eval bar; which end it sits at shows the side. */
 export function compactEvaluation(line: EngineLine, cp = line.cp): string {
   if (line.proof === 'database') return 'Win'
   if (line.mate !== null)
     return line.mate === 0 ? (line.cp >= 0 ? '1-0' : '0-1') : `M${Math.abs(line.mate)}`
-  const pawns = Math.abs(cp) / 100
-  return pawns >= 10 ? pawns.toFixed(0) : pawns.toFixed(1)
+  return compactScore(cp)
 }

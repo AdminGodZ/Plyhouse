@@ -301,6 +301,8 @@ export interface PlyhouseAPI {
   cancelReview(id: string): Promise<void>
   onEngineUpdate(callback: (update: EngineUpdate) => void): () => void
   onReviewProgress(callback: (progress: ReviewProgress) => void): () => void
+  /** The window has been minimized or hidden for a while, or is back. */
+  onAway?(callback: (away: boolean) => void): () => void
   about?(): Promise<AboutInfo>
   /** The menu asked for About Plyhouse. */
   onShowAbout?(callback: () => void): () => void

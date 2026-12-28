@@ -1,14 +1,10 @@
-import type { Picture } from '../../../shared/screenshot'
+import { UnsupportedBoard, readScreenshot, type Picture } from '../../../shared/screenshot'
+import type { ScreenshotReply, ScreenshotRequest } from './screenshot-reader'
 
 /** Bigger pictures shrink first. A 5K screen fits, and reading more only takes longer. */
 const LARGEST_SIDE = 5200
 
-/** The first picture among pasted or dropped files. */
-export function pictureIn(data: DataTransfer | null): File | null {
-  return [...(data?.files ?? [])].find((file) => file.type.startsWith('image/')) ?? null
-}
-
-export async function decodePicture(file: Blob): Promise<Picture> {
+async function decodePicture(file: Blob): Promise<Picture> {
   const bitmap = await createImageBitmap(file)
   try {
     const scale = Math.min(1, LARGEST_SIDE / Math.max(bitmap.width, bitmap.height))
@@ -24,3 +20,16 @@ export async function decodePicture(file: Blob): Promise<Picture> {
     bitmap.close()
   }
 }
+
+async function read({ id, picture }: ScreenshotRequest): Promise<ScreenshotReply> {
+  try {
+    return { id, position: await readScreenshot(await decodePicture(picture)) }
+  } catch (error) {
+    const known = error instanceof UnsupportedBoard
+    return { id, problem: known ? error.message : 'This picture could not be opened.' }
+  }
+}
+
+addEventListener('message', ({ data }: MessageEvent<ScreenshotRequest>) => {
+  void read(data).then((reply) => postMessage(reply))
+})

@@ -128,6 +128,39 @@ test('invalid move trees and unbounded engine requests are rejected', () => {
     })
   )
 })
+test('a search has to follow from its history, however the last one went', () => {
+  const start = new Chess().fen()
+  const check = (fen: string, moves: string[], initialFen = start): SearchRequest =>
+    validateSearch({
+      id: 'test',
+      engineId: 'stockfish',
+      channel: 'live',
+      fen,
+      depth: 10,
+      multiPV: 1,
+      history: { initialFen, moves }
+    })
+  const after = (moves: string[], fen = start): string => {
+    const board = new Chess(fen)
+    for (const move of moves) board.move(move)
+    return board.fen()
+  }
+  const line = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5', 'a7a6', 'b5a4', 'g8f6', 'e1g1']
+  // Forward, back, into a variation and from another start: each time a different way to get there.
+  for (let count = 0; count <= line.length; count++)
+    check(after(line.slice(0, count)), line.slice(0, count))
+  check(after(line.slice(0, 4)), line.slice(0, 4))
+  const other = [...line.slice(0, 5), 'g8f6', 'd2d3']
+  check(after(other), other)
+  const late = '4k3/P7/8/8/8/8/8/4K3 w - - 0 1'
+  check(after(['a7a8q'], late), ['a7a8q'], late)
+  check(after(line), line)
+  assert.throws(() => check(after(line), line.slice(0, -1)), /does not match/)
+  assert.throws(() => check(after(line), [...line, 'e1g1']), /illegal move/)
+  assert.throws(() => check(after(line), ['e4', ...line.slice(1)]), /illegal move/)
+  assert.throws(() => check(start, [], 'no position'))
+  check(after(line), line)
+})
 test('root comments, standard annotation suffixes and colored arrows survive PGN export', () => {
   const game = importPgn('{Root note} 1. e4! {[%cal Ge2e4,Rd2d4]} e5?! *')
   const nodes = mainline(game)

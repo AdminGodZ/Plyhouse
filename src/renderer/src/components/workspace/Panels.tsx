@@ -24,7 +24,8 @@ import {
   Swords,
   Trash2
 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { cn } from 'cn'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { SegmentedThumb } from '@/components/ui/segmented'
 import { KEY_MOVES, couldBeBetter, provisionalText } from '@/lib/quality'
 import { segmentedProps } from '@/lib/segmented'
@@ -59,7 +60,13 @@ import {
   variationLabels
 } from '../../../../shared/games'
 import { parseFen } from '../../../../shared/games/checkers'
-import type { EngineLine, GameNode, Side } from '../../../../shared/types'
+import type {
+  Classification,
+  EngineLine,
+  GameDocument,
+  GameNode,
+  Side
+} from '../../../../shared/types'
 import { MAX_COMMENT_LENGTH } from '../../../../shared/validation'
 import type { DialogKey } from './Dialogs'
 import { QualityMark } from './MoveQuality'
@@ -867,15 +874,28 @@ export function MoveCard({ c }: { c: PlyhouseController }): React.JSX.Element {
   )
 }
 
-type HistoryProps = Pick<PlyhouseController, 'game' | 'navigate'> & { disabled: boolean }
+interface ListProps {
+  /** The study the moves come from. Its `currentId` can be an older one (see `useMoves`). */
+  game: GameDocument
+  /** The current move, or null when it is in another row. */
+  currentId: string | null
+  navigate: (id: string) => void
+  disabled: boolean
+}
 
+// Worked out once: a large study lists thousands of these.
+const variationMove = cn(
+  buttonVariants({ variant: 'ghost', size: 'sm' }),
+  'h-6 px-1 font-mono text-xs'
+)
 function Variation({
   game,
+  currentId,
   navigate,
   disabled,
   id,
   depth = 0
-}: HistoryProps & {
+}: ListProps & {
   id: string
   depth?: number
 }): React.JSX.Element {
@@ -898,21 +918,22 @@ function Variation({
     <span>
       {nodes.map((node, i) => (
         <Fragment key={node.id}>
-          <Button
-            variant="ghost"
-            size="sm"
-            className={`h-6 px-1 font-mono text-xs ${game.currentId === node.id ? 'bg-accent' : ''}`}
+          <button
+            type="button"
+            data-slot="button"
+            className={currentId === node.id ? `${variationMove} bg-accent` : variationMove}
             disabled={disabled}
-            aria-current={game.currentId === node.id ? 'true' : undefined}
+            aria-current={currentId === node.id ? 'true' : undefined}
             onClick={() => navigate(node.id)}
           >
             {labels[i]}
-          </Button>
+          </button>
           {depth < 12
             ? node.children.slice(1).map((child) => (
                 <span key={child} className="ph-variation">
                   <Variation
                     game={game}
+                    currentId={currentId}
                     navigate={navigate}
                     disabled={disabled}
                     id={child}
@@ -926,6 +947,35 @@ function Variation({
     </span>
   )
 }
+
+/** Whether two studies list the same moves. Notes and drawings make no difference. */
+function sameMoves(one: GameDocument, other: GameDocument): boolean {
+  if (one.id !== other.id) return false
+  if (one.nodes === other.nodes) return true
+  const ids = Object.keys(other.nodes)
+  return (
+    ids.length === Object.keys(one.nodes).length &&
+    ids.every((id) => {
+      const before = one.nodes[id]
+      const after = other.nodes[id]
+      return (
+        before === after ||
+        (before?.san === after.san &&
+          before.fen === after.fen &&
+          before.children === after.children)
+      )
+    })
+  )
+}
+
+/** `game`, but still the same object after changes that do not touch the listed moves. */
+function useMoves(game: GameDocument): GameDocument {
+  const [listed, setListed] = useState(game)
+  if (sameMoves(listed, game)) return listed
+  setListed(game)
+  return game
+}
+
 export function MoveHistory({ c }: { c: PlyhouseController }): React.JSX.Element {
   const disabled =
     c.transitioning ||
@@ -935,94 +985,162 @@ export function MoveHistory({ c }: { c: PlyhouseController }): React.JSX.Element
     c.match.status === 'paused' ||
     c.match.status === 'between'
   return (
-    <MoveList game={c.game} navigate={c.navigate} disabled={disabled} reviewMoves={c.reviewMoves} />
+    <MoveList
+      game={useMoves(c.game)}
+      currentId={c.game.currentId}
+      navigate={c.navigate}
+      disabled={disabled}
+      reviewMoves={c.reviewMoves}
+    />
   )
 }
 
+/** One move of each side and the variations next to them. */
+interface MoveRowData {
+  number: number
+  first?: GameNode
+  second?: GameNode
+  branches: string[]
+}
+
+/** Columns follow the game: White then Black in chess, Black then White in checkers. */
+function moveRows(game: GameDocument): MoveRowData[] {
+  const { firstSide } = rulesFor(game)
+  const rows: MoveRowData[] = []
+  for (const node of mainline(game)) {
+    const { number, side } = moveNumberOf(game, node.id)
+    let row = rows.at(-1)
+    if (side === firstSide || !row) {
+      row = { number, branches: [] }
+      rows.push(row)
+    }
+    if (side === firstSide) row.first = node
+    else row.second = node
+    row.branches.push(...game.nodes[node.parentId!].children.slice(1))
+  }
+  return rows
+}
+
+const sideName = (side: Side): string => (side === 'w' ? 'White' : 'Black')
+
+const MoveRow = memo(function MoveRow({
+  game,
+  currentId,
+  navigate,
+  disabled,
+  row,
+  firstQuality,
+  secondQuality
+}: ListProps & {
+  row: MoveRowData
+  firstQuality?: Classification
+  secondQuality?: Classification
+}): React.JSX.Element {
+  const first = rulesFor(game).firstSide
+  const second: Side = first === 'w' ? 'b' : 'w'
+  return (
+    <>
+      <span data-num>{row.number}.</span>
+      {[row.first, row.second].map((node, i) => {
+        if (!node) return <span key={i} />
+        const quality = i ? secondQuality : firstQuality
+        return (
+          <button
+            type="button"
+            disabled={disabled}
+            className={`ph-move ${node.id === currentId ? 'ph-move-current' : ''}`}
+            aria-label={`Go to ${row.number} ${sideName(i ? second : first).toLowerCase()} ${node.san}${quality ? `, ${quality}` : ''}`}
+            aria-current={node.id === currentId ? 'true' : undefined}
+            key={node.id}
+            onClick={() => navigate(node.id)}
+          >
+            <span>{node.san}</span>
+            {quality && KEY_MOVES.has(quality) ? (
+              <span
+                role="img"
+                aria-label={capitalize(quality)}
+                title={capitalize(quality)}
+                className="ph-quality"
+                data-c={quality}
+              >
+                <QualityMark quality={quality} />
+              </span>
+            ) : null}
+          </button>
+        )
+      })}
+      {row.branches.map((id) => (
+        <div key={id} className="ph-variation">
+          <Variation
+            game={game}
+            currentId={currentId}
+            navigate={navigate}
+            disabled={disabled}
+            id={id}
+          />
+        </div>
+      ))}
+    </>
+  )
+})
+
 // Clocks, live evaluations and engine progress update the controller many times per second.
-// Pass only the values used here so those updates can skip the entire move tree.
+// Pass only the values used here so those updates can skip the entire move tree. A step to
+// another move changes two rows, however long the study is.
 const MoveList = memo(function MoveList({
   game,
+  currentId,
   navigate,
   disabled,
   reviewMoves
-}: HistoryProps & Pick<PlyhouseController, 'reviewMoves'>): React.JSX.Element {
-  const line = useMemo(() => mainline(game), [game])
+}: ListProps & {
+  currentId: string
+} & Pick<PlyhouseController, 'reviewMoves'>): React.JSX.Element {
+  const rows = useMemo(() => moveRows(game), [game])
   const reviews = useMemo(
     () => new Map(reviewMoves.map((move) => [move.nodeId, move.classification])),
     [reviewMoves]
   )
+  const rowOf = useMemo(
+    () =>
+      new Map(
+        rows.flatMap((row) =>
+          [row.first?.id, row.second?.id, ...row.branches].map((id) => [id, row] as const)
+        )
+      ),
+    [rows]
+  )
+  // A move inside a variation belongs to the row that shows the variation.
+  let shown: string | null = currentId
+  while (shown && !rowOf.has(shown)) shown = game.nodes[shown].parentId
+  const currentRow = shown ? rowOf.get(shown) : undefined
   const first = rulesFor(game).firstSide
-  // Columns follow the game: White then Black in chess, Black then White in checkers.
-  const rows: { number: number; first?: GameNode; second?: GameNode; branches: string[] }[] = []
-  for (const node of line) {
-    const parent = game.nodes[node.parentId!]
-    const { number, side } = moveNumberOf(game, node.id)
-    let row = rows.at(-1)
-    if (side === first || !row) {
-      row = { number, branches: [] }
-      rows.push(row)
-    }
-    if (side === first) row.first = node
-    else row.second = node
-    row.branches.push(...parent.children.slice(1))
-  }
-  const sideName = (side: Side): string => (side === 'w' ? 'White' : 'Black')
-  const second: Side = first === 'w' ? 'b' : 'w'
   // Keep the current move in view as it changes: keys, the board, a game in progress, a study
   // opened at its last move.
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [game.currentId, game.id])
+  }, [currentId, game.id])
   return (
     <div className="ph-moves" aria-label="Moves" ref={listRef}>
       {rows.length ? (
         <>
           <span />
           <span className="ph-moves-side">{sideName(first)}</span>
-          <span className="ph-moves-side">{sideName(second)}</span>
+          <span className="ph-moves-side">{sideName(first === 'w' ? 'b' : 'w')}</span>
+          {rows.map((row) => (
+            <MoveRow
+              key={row.number}
+              game={game}
+              currentId={row === currentRow ? currentId : null}
+              navigate={navigate}
+              disabled={disabled}
+              row={row}
+              firstQuality={row.first && reviews.get(row.first.id)}
+              secondQuality={row.second && reviews.get(row.second.id)}
+            />
+          ))}
         </>
-      ) : null}
-      {rows.length ? (
-        rows.map((row) => (
-          <Fragment key={row.number}>
-            <span data-num>{row.number}.</span>
-            {[row.first, row.second].map((node, i) => {
-              if (!node) return <span key={i} />
-              const quality = reviews.get(node.id)
-              return (
-                <button
-                  type="button"
-                  disabled={disabled}
-                  className={`ph-move ${node.id === game.currentId ? 'ph-move-current' : ''}`}
-                  aria-label={`Go to ${row.number} ${sideName(i ? second : first).toLowerCase()} ${node.san}${quality ? `, ${quality}` : ''}`}
-                  aria-current={node.id === game.currentId ? 'true' : undefined}
-                  key={node.id}
-                  onClick={() => navigate(node.id)}
-                >
-                  <span>{node.san}</span>
-                  {quality && KEY_MOVES.has(quality) ? (
-                    <span
-                      role="img"
-                      aria-label={capitalize(quality)}
-                      title={capitalize(quality)}
-                      className="ph-quality"
-                      data-c={quality}
-                    >
-                      <QualityMark quality={quality} />
-                    </span>
-                  ) : null}
-                </button>
-              )
-            })}
-            {row.branches.map((id) => (
-              <div key={id} className="ph-variation">
-                <Variation game={game} navigate={navigate} disabled={disabled} id={id} />
-              </div>
-            ))}
-          </Fragment>
-        ))
       ) : (
         <p className="col-span-3 py-6 text-xs text-muted-foreground">Moves will appear here.</p>
       )}

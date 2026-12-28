@@ -4,7 +4,16 @@
  */
 import { Chess, DEFAULT_POSITION } from 'chess.js'
 import type { EngineProfile, GameDocument, GameKind, Side } from '../types'
-import { addMove, createGame, exportPgn, importPgn, pathTo, pvToSan, setupPosition } from '../game'
+import {
+  LineBoard,
+  addMove,
+  createGame,
+  exportPgn,
+  importPgn,
+  pathTo,
+  pvToSan,
+  setupPosition
+} from '../game'
 import { START_FEN, legalMoves as checkersMoves, parseFen, toFen } from './checkers'
 import {
   checkersOutcome,
@@ -63,34 +72,9 @@ export interface GameRules {
   whiteScore(result: string): number | null
 }
 
-// A variation can reach the same board with a different repetition count. Match the entire
-// shared move prefix and keep this private replay cursor separate from callers of chessAt.
-let replay: { initial: string; board: Chess; moves: string[] } | undefined
-function outcomeBoard(game: GameDocument, nodeId: string): Chess {
-  const initial = game.nodes[game.rootId].fen
-  const line = pathTo(game, nodeId)
-  if (!replay || replay.initial !== initial)
-    replay = { initial, board: new Chess(initial), moves: [] }
-  const { board, moves } = replay
-  let common = 0
-  while (common < line.length && moves[common] === line[common].san) common++
-  // Reset for a jump near the root rather than undoing a whole game.
-  if (moves.length - common > common) {
-    board.load(initial)
-    moves.length = 0
-    common = 0
-  }
-  while (moves.length > common) {
-    board.undo()
-    moves.pop()
-  }
-  for (let i = common; i < line.length; i++) {
-    board.move(line[i].san)
-    moves.push(line[i].san)
-  }
-  return board
-}
-
+// A variation can reach the same board with a different repetition count, so an outcome needs the
+// whole line. Kept apart from callers of chessAt.
+const outcomes = new LineBoard()
 /** Board, clocks and engine panels ask for the same result during every live update. */
 function cachedOutcome(evaluate: GameRules['outcome']): GameRules['outcome'] {
   const cache = new WeakMap<GameDocument['nodes'], Map<string, GameOutcome | null>>()
@@ -135,7 +119,8 @@ const chess: GameRules = {
   importText: importPgn,
   exportText: exportPgn,
   outcome: cachedOutcome((game, nodeId = game.currentId) => {
-    const board = outcomeBoard(game, nodeId)
+    const line = pathTo(game, nodeId).map((node) => node.uci)
+    const board = outcomes.after(game.nodes[game.rootId].fen, line)
     if (board.isCheckmate())
       return board.turn() === 'w'
         ? { result: '0-1', reason: 'Black wins by checkmate' }

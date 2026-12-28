@@ -20,6 +20,8 @@ export default defineConfig({
   renderer: {
     // Ship optional piece sets as local assets so the renderer only reads the chosen set.
     build: { minify: true, assetsInlineLimit: 0 },
+    // The screenshot reader loads its networks only when it needs them.
+    worker: { format: 'es' },
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),

@@ -183,6 +183,8 @@ export class UciEngine {
       this.send('isready')
       await this.waitFor('readyok', this.startMs)
     })
+    // It can be closed before anyone waits for it.
+    this.ready.catch(() => {})
     this.send('uci')
   }
   private waitFor(event: string, ms: number): Promise<void> {

@@ -19,6 +19,7 @@ import { EngineManager } from './engines'
 import { mateEvidenceUtilityPath } from './mate-evidence-paths'
 import { migrateUserData } from './migrate-user-data'
 import { aboutInfo } from './about'
+import { watchAway } from './away'
 import { installMenu } from './menu'
 import { Updates, downloadUrl } from './updates'
 import { latestVersion, packageKind, updateInstaller } from './update-installer'
@@ -218,8 +219,7 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
     })
   })
   handle('update-engine', async (value: EngineProfile) => {
-    const stored = storage.engine(value.id)
-    const inspected = await engines.inspect(stored)
+    const inspected = await engines.describe(storage.engine(value.id))
     if (
       !value.options ||
       typeof value.options !== 'object' ||
@@ -324,6 +324,7 @@ function createWindow(about = false): void {
     }
   })
   mainWindow.once('ready-to-show', () => mainWindow?.show())
+  watchAway(mainWindow, (away) => mainWindow?.webContents.send('plyhouse:away', away))
   mainWindow.on('close', (event) => {
     if (
       closeAuthorized ||
