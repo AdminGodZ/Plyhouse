@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Bot, Play, UsersRound } from 'lucide-react'
 import { CheckersPieceArt } from '@/components/checkers/CheckersPieceArt'
+import { CheckersPile } from '@/components/checkers/CheckersPile'
 import { ChessPiece } from '@/components/chess/ChessBoard'
 import { useBoardAppearance } from '@/components/chess/piece-theme'
 import { Button } from '@/components/ui/button'
@@ -19,17 +20,17 @@ import {
   hasLevels,
   type GameKind
 } from '../../../../shared/games'
-import type { Side } from '../../../../shared/types'
+import type { Clock, NewGame, Side } from '../../../../shared/types'
 import { MAX_INCREMENT, MAX_MINUTES } from '../../../../shared/validation'
 
 /** The stronger the level, the more a piece is worth. In checkers, the pile grows. */
 const LEVELS = [
-  { elo: 600, piece: 'p', text: 'Good for your first games' },
-  { elo: 1000, piece: 'n', text: 'Plays like a beginner' },
-  { elo: 1500, piece: 'b', text: 'Plays like a good club player' },
-  { elo: 2000, piece: 'r', text: 'Plays like an expert' },
-  { elo: 2600, piece: 'q', text: 'Plays like a grandmaster' },
-  { elo: null, piece: 'k', text: 'As strong as it gets' }
+  { elo: 600, piece: 'p' },
+  { elo: 1000, piece: 'n' },
+  { elo: 1500, piece: 'b' },
+  { elo: 2000, piece: 'r' },
+  { elo: 2600, piece: 'q' },
+  { elo: null, piece: 'k' }
 ] as const
 
 /** Minutes for each side and extra seconds per move. */
@@ -43,24 +44,12 @@ const TIMES = [
   [0, 0]
 ] as const
 
-const count = (number: number, unit: string): string =>
-  `${number} ${unit}${number === 1 ? '' : 's'}`
 const timeName = (minutes: number, increment: number): string =>
   !minutes ? 'No clock' : increment ? `${minutes} + ${increment}` : `${minutes} min`
-const timeText = (minutes: number, increment: number): string =>
-  !minutes
-    ? 'Take as long as you like'
-    : `${count(minutes, 'minute')} each${increment ? `, ${count(increment, 'extra second')} per move` : ''}`
 
 function LevelPiece({ kind, level }: { kind: GameKind; level: number }): React.JSX.Element {
   if (kind === 'chess') return <ChessPiece color="w" type={LEVELS[level].piece} />
-  return (
-    <span className="ph-pile">
-      {Array.from({ length: Math.min(level + 1, 5) }, (_, i) => (
-        <CheckersPieceArt key={i} piece={{ color: 'white', king: level === 5 && i === 4 }} />
-      ))}
-    </span>
-  )
+  return <CheckersPile count={Math.min(level + 1, 5)} king={level === 5} />
 }
 
 /** The king, or the man in checkers, of each color you would play. */
@@ -85,6 +74,41 @@ function SidePiece({ kind, sides }: { kind: GameKind; sides: Side[] }): React.JS
   )
 }
 
+/** One player's own time. */
+function ClockRow({
+  name,
+  clock,
+  open,
+  onChange
+}: {
+  name: string
+  clock: Clock
+  /** Whether this side may play without a clock. */
+  open: boolean
+  onChange: (clock: Partial<Clock>) => void
+}): React.JSX.Element {
+  return (
+    <>
+      <b>{name}</b>
+      <Stepper
+        label={`Minutes for ${name.toLowerCase()}`}
+        value={clock.minutes}
+        min={open ? 0 : 1}
+        max={MAX_MINUTES}
+        zero="∞"
+        onChange={(minutes) => onChange({ minutes })}
+      />
+      <Stepper
+        label={`Extra seconds for ${name.toLowerCase()}`}
+        value={clock.increment}
+        min={0}
+        max={MAX_INCREMENT}
+        onChange={(increment) => onChange({ increment })}
+      />
+    </>
+  )
+}
+
 export function GameSetup({
   c,
   kind,
@@ -105,31 +129,35 @@ export function GameSetup({
   const [vsEngine, setVsEngine] = useState(!!engineId && opponent === 'engine')
   const [side, setSide] = useState<Side | 'random'>(rules.firstSide)
   // The level and the time of your last game.
-  const [choice, setChoice] = useState(
+  const [choice, setChoice] = useState<NewGame>(
     () => c.preferences.newGame ?? { elo: 1500, minutes: 10, increment: 0 }
   )
   const { minutes, increment } = choice
+  const other = choice.opponent
   const engine = engines.find((engine) => engine.id === engineId)
   const levels = !engine || hasLevels(engine)
   const elo = levels ? choice.elo : null
   const [custom, setCustom] = useState(
-    () => !TIMES.some(([each, extra]) => each === minutes && extra === increment)
+    () => !!other || !TIMES.some(([each, extra]) => each === minutes && extra === increment)
   )
+  const names = vsEngine ? ['You', 'Computer'] : ['White', 'Black']
   const [fromCurrent, setFromCurrent] = useState(false)
   const current = c.game.nodes[c.game.currentId].fen
   const allowCurrent = c.page === 'workspace' && current !== rules.startFen
-  const level = LEVELS.find((level) => level.elo === elo)
 
   const start = (): void => {
     c.setPreferences({
       newGame: choice,
       ...(vsEngine && engineId ? chosenEngine(kind, engineId) : {})
     })
+    const humanSide = side === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : side
+    const clock = { minutes, increment }
+    const yours = vsEngine ? humanSide : 'w'
     const settings: PlaySettings = {
-      ...choice,
       elo,
       opponent: vsEngine ? 'engine' : 'human',
-      humanSide: side === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : side,
+      humanSide,
+      clocks: yours === 'w' ? { w: clock, b: other ?? clock } : { w: other ?? clock, b: clock },
       fromCurrent
     }
     void c.startPlay(settings, kind).then(close)
@@ -157,10 +185,12 @@ export function GameSetup({
       {vsEngine && (
         <>
           <section className="ph-choice" aria-label="Level">
-            <h3>
-              Level <span>{levels ? level?.text : 'This engine always gives its best'}</span>
-            </h3>
-            <div className="ph-tiles" style={{ '--columns': 6 } as React.CSSProperties}>
+            <h3>Level</h3>
+            <div
+              className="ph-tiles"
+              style={{ '--columns': 6 } as React.CSSProperties}
+              title={levels ? undefined : 'This engine always plays at full strength'}
+            >
               {LEVELS.map((level, i) => (
                 <button
                   key={level.piece}
@@ -168,7 +198,6 @@ export function GameSetup({
                   className="ph-level"
                   aria-pressed={level.elo === elo}
                   aria-label={level.elo ? `Level ${level.elo}` : 'Full strength'}
-                  title={level.text}
                   disabled={!levels && level.elo !== null}
                   onClick={() => setChoice({ ...choice, elo: level.elo })}
                 >
@@ -204,19 +233,17 @@ export function GameSetup({
         </>
       )}
       <section className="ph-choice" aria-label="Time">
-        <h3>
-          Time <span>{timeText(minutes, increment)}</span>
-        </h3>
+        <h3>Time</h3>
         <div className="ph-tiles" style={{ '--columns': 4 } as React.CSSProperties}>
           {TIMES.map(([each, extra]) => (
             <button
               key={`${each} ${extra}`}
               type="button"
               aria-pressed={!custom && each === minutes && extra === increment}
-              title={timeText(each, extra)}
+              title={extra ? `${each} minutes each, ${extra} extra seconds per move` : undefined}
               onClick={() => {
                 setCustom(false)
-                setChoice({ ...choice, minutes: each, increment: extra })
+                setChoice({ ...choice, minutes: each, increment: extra, opponent: undefined })
               }}
             >
               {timeName(each, extra)}
@@ -236,22 +263,35 @@ export function GameSetup({
         </div>
         {custom && (
           <div className="ph-custom-time">
+            <label>
+              <Switch
+                checked={!other}
+                onCheckedChange={(same) =>
+                  setChoice({
+                    ...choice,
+                    minutes: minutes || other?.minutes || 10,
+                    opponent: same ? undefined : { minutes, increment }
+                  })
+                }
+              />
+              Same for both
+            </label>
             <span aria-hidden="true">Minutes</span>
-            <Stepper
-              label="Minutes for each side"
-              value={minutes}
-              min={1}
-              max={MAX_MINUTES}
-              onChange={(minutes) => setChoice({ ...choice, minutes })}
-            />
             <span aria-hidden="true">Extra seconds</span>
-            <Stepper
-              label="Extra seconds per move"
-              value={increment}
-              min={0}
-              max={MAX_INCREMENT}
-              onChange={(increment) => setChoice({ ...choice, increment })}
+            <ClockRow
+              name={other ? names[0] : 'Each side'}
+              clock={choice}
+              open={!!other}
+              onChange={(clock) => setChoice({ ...choice, ...clock })}
             />
+            {other && (
+              <ClockRow
+                name={names[1]}
+                clock={other}
+                open
+                onChange={(clock) => setChoice({ ...choice, opponent: { ...other, ...clock } })}
+              />
+            )}
           </div>
         )}
       </section>
@@ -263,7 +303,7 @@ export function GameSetup({
       )}
       <DialogFooter className="ph-quiet-footer">
         {!vsEngine ? (
-          <p>You take turns on this device.</p>
+          <span />
         ) : engines.length > 1 ? (
           <Choice
             className="ph-quiet-choice"

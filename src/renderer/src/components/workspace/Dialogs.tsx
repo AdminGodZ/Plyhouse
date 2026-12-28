@@ -103,6 +103,7 @@ export function WorkspaceDialogs({
     position: () => {
       const current = c.page === 'workspace' && gameKind(c.game) === kind
       const start = current ? c.game.nodes[c.game.currentId].fen : GAMES[kind].startFen
+      const forMatch = c.page === 'workspace' && c.mode === 'match' && !correction
       return (
         <PositionEditor
           key={correction?.fen}
@@ -110,8 +111,12 @@ export function WorkspaceDialogs({
           initial={correction?.fen ?? start}
           orientation={c.preferences.orientation}
           problem={correction?.problem}
+          action={forMatch ? 'Use for the match' : 'Open position'}
           onApply={(fen) => {
-            const open = correction?.onApply ?? ((fen: string) => c.newStudy(fen, kind))
+            const open =
+              correction?.onApply ??
+              ((fen: string) =>
+                forMatch ? c.openWorkspace('match', kind, fen) : c.newStudy(fen, kind))
             void Promise.resolve(open(fen)).then(close)
           }}
         />

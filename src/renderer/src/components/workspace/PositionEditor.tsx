@@ -124,6 +124,7 @@ export function PositionEditor({
   initial,
   orientation,
   problem = '',
+  action,
   onApply
 }: {
   kind: GameKind
@@ -131,6 +132,8 @@ export function PositionEditor({
   initial: string
   orientation: Side
   problem?: string
+  /** What the button that ends the setup says. */
+  action: string
   onApply: (fen: string) => void
 }): React.JSX.Element {
   const { boardStyle, appColor } = useBoardAppearance()
@@ -431,7 +434,7 @@ export function PositionEditor({
             }
           }}
         >
-          Open position
+          {action}
         </Button>
       </div>
       {drag &&

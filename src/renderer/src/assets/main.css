@@ -292,6 +292,21 @@
 .ph-segmented > button:disabled {
   opacity: 0.5;
 }
+/* A part to type in looks like the others until it is used. */
+.ph-segmented > input {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+  outline: none;
+}
+.ph-segmented > input::placeholder {
+  color: inherit;
+  opacity: 1;
+}
+.ph-segmented > input:focus::placeholder {
+  opacity: 0;
+}
+.ph-segmented > input[data-chosen='true'],
 .ph-segmented > :not(.ph-segmented-thumb):enabled:hover,
 .ph-segmented > [data-state='active'],
 .ph-segmented > [aria-pressed='true'] {
@@ -299,6 +314,9 @@
 }
 .ph-segmented > :not(.ph-segmented-thumb):focus-visible {
   box-shadow: 0 0 0 2px var(--ring);
+}
+.ph-segmented > input:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--ring);
 }
 
 /* A single toolbar also holds the window drag region on macOS. */
@@ -1956,16 +1974,6 @@ body:has(.ph-setup-drag) {
   display: grid;
   gap: 9px;
 }
-.ph-choice > h3 {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-}
-.ph-choice > h3 > span {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--muted-foreground);
-}
 .ph-tiles {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
@@ -2011,28 +2019,6 @@ body:has(.ph-setup-drag) {
 .ph-level:is(:hover:not(:disabled), [aria-pressed='true']) > :first-child {
   opacity: 1;
 }
-.ph-pile {
-  position: relative;
-}
-.ph-pile > svg {
-  position: absolute;
-  bottom: 0;
-  left: 7px;
-  width: 28px;
-  height: 28px;
-}
-.ph-pile > svg:nth-child(2) {
-  bottom: 4px;
-}
-.ph-pile > svg:nth-child(3) {
-  bottom: 8px;
-}
-.ph-pile > svg:nth-child(4) {
-  bottom: 12px;
-}
-.ph-pile > svg:nth-child(5) {
-  bottom: 16px;
-}
 .ph-tiles > .ph-color {
   justify-content: flex-start;
   gap: 11px;
@@ -2068,15 +2054,39 @@ body:has(.ph-setup-drag) {
   flex-direction: column;
   gap: 20px;
 }
+/* Both players' own times fit into the smallest window, too. */
+@media (max-height: 760px) {
+  .ph-game-setup:has(.ph-custom-time) {
+    gap: 9px;
+  }
+  .ph-game-setup > .ph-quiet-footer {
+    position: sticky;
+    bottom: -24px;
+    min-height: 0;
+    margin-bottom: -24px;
+    padding-block: 11px 24px;
+    background: var(--popover);
+  }
+}
 .ph-custom-time {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: 1fr auto auto;
   align-items: center;
-  gap: 10px;
+  gap: 8px 22px;
   padding-top: 5px;
 }
-.ph-custom-time > :nth-child(3) {
-  padding-left: 14px;
+.ph-custom-time > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.ph-custom-time > span {
+  justify-self: center;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.ph-custom-time > b {
+  font-weight: 500;
 }
 
 /* A static board: in the library, on the start page and where a game is picked. */
@@ -2471,9 +2481,57 @@ textarea.ph-fen {
   gap: 14px;
   border-bottom: 1px solid var(--border);
 }
-.ph-match-setup .ph-segmented > button {
+.ph-match-setup .ph-segmented > :is(button, input) {
   padding-inline: 1px;
   font-size: 12px;
+}
+.ph-match-start {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ph-match-start > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: -2px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+/* A time for each engine, next to its color. */
+.ph-match-time {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ph-match-time[data-each='true'] {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.ph-match-start > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: -5px -8px;
+  padding: 5px 8px;
+  border-radius: var(--r-md);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ph-match-start > button:hover {
+  background: var(--accent);
+}
+.ph-match-start svg {
+  width: 14px;
+  height: 14px;
+}
+/* A long match scrolls its results instead of pushing the moves away. */
+.ph-match-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 116px;
+  overflow-y: auto;
 }
 .ph-match-players {
   display: flex;

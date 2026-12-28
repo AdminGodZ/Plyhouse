@@ -217,14 +217,34 @@ export interface Preferences {
   thinkSeconds: number
   /** What the last game was started with, for the next one. Absent before the first game. */
   newGame?: NewGame
+  /** How engine matches of each game were last set up. */
+  matches?: Partial<Record<GameKind, MatchSetup>>
 }
-export interface NewGame {
-  /** The computer's level, or null for full strength. */
+export interface MatchPlayer {
+  engineId: string
+  /** Target Elo, or null for full strength. */
   elo: number | null
-  /** Minutes for each side. 0 is no clock. */
+  /** Milliseconds per move. */
+  moveTime: number
+}
+export interface MatchSetup {
+  /** Player A starts as White; with swapColors the sides alternate each game. */
+  a: MatchPlayer
+  b: MatchPlayer
+  games: number
+  swapColors: boolean
+}
+export interface Clock {
+  /** Minutes for the whole game. 0 is no clock. */
   minutes: number
   /** Extra seconds per move. */
   increment: number
+}
+/** Your clock is also the computer's, and White's is also Black's, unless `opponent` differs. */
+export interface NewGame extends Clock {
+  /** The computer's level, or null for full strength. */
+  elo: number | null
+  opponent?: Clock
 }
 export interface BootstrapData {
   games: LibraryEntry[]

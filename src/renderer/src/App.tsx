@@ -318,7 +318,7 @@ export default function App(): React.JSX.Element {
                             }}
                           />
                         ) : c.mode === 'match' ? (
-                          <MatchPanel c={c} />
+                          <MatchPanel c={c} onSetUpBoard={() => showDialog('position')} />
                         ) : null}
                         {analyzing ? (
                           <AnalysisPanel

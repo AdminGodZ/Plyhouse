@@ -8,12 +8,15 @@ export function Stepper({
   value,
   min,
   max,
+  zero,
   onChange
 }: {
   label: string
   value: number
   min: number
   max: number
+  /** What 0 looks like, when it means none or no end. */
+  zero?: string
   onChange: (value: number) => void
 }): React.JSX.Element {
   // What is being typed. It may be empty or out of range until the field is left.
@@ -41,7 +44,8 @@ export function Stepper({
         aria-valuenow={value}
         aria-valuemin={min}
         aria-valuemax={max}
-        value={draft ?? value}
+        aria-valuetext={value === 0 ? zero : undefined}
+        value={draft ?? (value === 0 && zero ? zero : value)}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => {
           const text = event.target.value.replace(/[^\d-]/g, '')

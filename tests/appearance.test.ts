@@ -151,4 +151,37 @@ test('the last game’s level and time come back, unless they make no sense', ()
   assert.equal(restore({ ...custom, minutes: 181 }), undefined)
   assert.equal(restore({ ...custom, increment: 0.5 }), undefined)
   assert.equal(restore({ ...custom, elo: '1500' }), undefined)
+  // The other player may have a clock of its own.
+  const uneven = { ...custom, opponent: { minutes: 0, increment: 5 } }
+  assert.deepEqual(restore(uneven), uneven)
+  assert.equal(restore({ ...custom, opponent: { minutes: 181, increment: 0 } }), undefined)
+  assert.equal(restore({ ...custom, opponent: { minutes: 5 } }), undefined)
+})
+
+test('each game’s last engine match comes back, unless it makes no sense', () => {
+  const restore = (matches: unknown): unknown =>
+    validatePreferences({ ...defaultPreferences, matches } as Preferences).matches
+  const match = {
+    a: { engineId: 'regicide', elo: null, moveTime: 100 },
+    b: { engineId: 'custom-1', elo: 2200, moveTime: 600_000 },
+    games: 50,
+    swapColors: false
+  }
+  assert.deepEqual(restore(undefined), { chess: undefined, checkers: undefined })
+  assert.deepEqual(restore({ checkers: match }), { chess: undefined, checkers: match })
+  for (const broken of [
+    { a: { ...match.a, moveTime: 99 } },
+    { b: { ...match.b, moveTime: 600_001 } },
+    { games: 0 },
+    { games: 1001 },
+    { games: 2.5 },
+    { swapColors: 'yes' },
+    { a: undefined },
+    { b: { ...match.b, engineId: '../engine' } },
+    { b: { ...match.b, elo: 99 } }
+  ])
+    assert.deepEqual(restore({ chess: { ...match, ...broken }, checkers: match }), {
+      chess: undefined,
+      checkers: match
+    })
 })

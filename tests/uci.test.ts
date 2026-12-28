@@ -161,6 +161,12 @@ test('node limits are finite positive bounded integers and cannot be mixed with 
   )
 })
 
+test('an engine may think for up to ten minutes about a move', () => {
+  for (const moveTime of [49, 600_001, NaN])
+    assert.throws(() => validateSearch({ ...request, moveTime }), /Move time must be between/)
+  assert.equal(validateSearch({ ...request, moveTime: 600_000 }).moveTime, 600_000)
+})
+
 test('related review positions preserve hash and send full repetition history', async () => {
   const f = await fixture(`
     console.log('info depth 1 score cp ' + resets + ' nodes ' + hashes + ' nps ' + (position.includes(' moves g1f3 g8f6 f3g1 f6g8') ? 2 : 1) + ' pv e2e4');
