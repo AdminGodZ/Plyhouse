@@ -9,6 +9,8 @@ import type { GameKind, Preferences } from '../../../shared/types'
 const REST_MS = 30_000
 /** Wireless headphones can take a moment to wake up. A sound later than this would only confuse. */
 const LATEST_MS = 500
+/** Without an answer after this time, the sounds open anyway. */
+const DEVICE_MS = 1000
 /** How long a sliding piece takes until it looks like it has arrived. It slows down at the end. */
 const LANDING_MS = 75
 
@@ -23,6 +25,28 @@ const files = import.meta.glob<string>('../assets/sounds/*.wav', {
   query: '?url',
   import: 'default'
 })
+
+/**
+ * A new `AudioContext` makes the whole window wait until the computer has found its sound device,
+ * which takes about a tenth of a second the first time. A media element asks for the same device
+ * without making anything wait, and the answer is kept for a few seconds.
+ */
+function findSoundDevice(material: Material): Promise<void> {
+  return new Promise((resolve) => {
+    const media = new Audio(files[`../assets/sounds/${material}-1.wav`])
+    const done = (): void => {
+      clearTimeout(timer)
+      media.oncanplaythrough = media.onerror = null
+      media.removeAttribute('src')
+      media.load()
+      resolve()
+    }
+    const timer = setTimeout(done, DEVICE_MS)
+    media.oncanplaythrough = media.onerror = done
+  })
+}
+
+const loudness = (volume: number): number => (volume / 100) ** 1.5
 
 async function loadSound(context: AudioContext, material: Material): Promise<BoardSound> {
   const load = async (name: string): Promise<Float32Array> => {
@@ -94,44 +118,45 @@ export function useBoardAudio(
   const material = soundStyle === 'auto' ? (kind === 'chess' ? 'wood' : 'disc') : soundStyle
   const playerRef = useRef<PlaySound | null>(null)
   const outputRef = useRef<GainNode | null>(null)
+  const volumeRef = useRef(soundVolume)
 
   useEffect(() => {
     if (!enabled || typeof AudioContext === 'undefined') return
-    let context: AudioContext
-    try {
-      context = new AudioContext({ latencyHint: 'interactive' })
-    } catch {
-      return
-    }
-    const output = context.createGain()
-    output.gain.value = 0
-    output.connect(context.destination)
-    outputRef.current = output
+    let closed = false
+    let context: AudioContext | undefined
     let play: PlaySound | undefined
     let pending: { cues: SoundCue[]; lands: number } | null = null
     let rest: ReturnType<typeof setTimeout> | undefined
     const resume = (): void => {
+      if (!context) return
       clearTimeout(rest)
-      rest = setTimeout(() => void context.suspend().catch(() => {}), REST_MS)
+      rest = setTimeout(() => void context?.suspend().catch(() => {}), REST_MS)
       if (context.state === 'suspended') void context.resume().catch(() => {})
     }
-    resume()
     const flush = (): void => {
-      if (!play || context.state !== 'running' || !pending) return
+      if (!play || context?.state !== 'running' || !pending) return
       const delay = pending.lands - performance.now()
       if (delay > -LATEST_MS) play(pending.cues, delay)
       pending = null
     }
-    context.onstatechange = flush
-    void loadSound(context, material)
-      .then((sound) => {
-        if (outputRef.current !== output) return
-        play = boardPlayer(context, sound, output)
-        flush()
-      })
-      .catch((error) => {
-        if (outputRef.current === output) console.warn('Game sounds unavailable', error)
-      })
+    const open = async (): Promise<void> => {
+      await findSoundDevice(material)
+      if (closed) return
+      context = new AudioContext({ latencyHint: 'interactive' })
+      const output = context.createGain()
+      output.gain.value = loudness(volumeRef.current)
+      output.connect(context.destination)
+      outputRef.current = output
+      context.onstatechange = flush
+      resume()
+      const sound = await loadSound(context, material)
+      if (closed) return
+      play = boardPlayer(context, sound, output)
+      flush()
+    }
+    void open().catch((error) => {
+      if (!closed) console.warn('Game sounds unavailable', error)
+    })
     window.addEventListener('pointerdown', resume, true)
     window.addEventListener('keydown', resume, true)
     playerRef.current = (cues, delay = 0) => {
@@ -149,23 +174,23 @@ export function useBoardAudio(
       flush()
     }
     return () => {
+      closed = true
       playerRef.current = null
       outputRef.current = null
-      context.onstatechange = null
       clearTimeout(rest)
       window.removeEventListener('pointerdown', resume, true)
       window.removeEventListener('keydown', resume, true)
+      if (!context) return
+      context.onstatechange = null
       void context.close().catch(() => {})
     }
   }, [enabled, material])
 
   useEffect(() => {
+    volumeRef.current = soundVolume
     const output = outputRef.current
-    if (!output) return
-    const level = (soundVolume / 100) ** 1.5
-    if (output.gain.value === 0) output.gain.value = level
-    else output.gain.setTargetAtTime(level, output.context.currentTime, 0.008)
-  }, [soundVolume, enabled, material])
+    output?.gain.setTargetAtTime(loudness(soundVolume), output.context.currentTime, 0.008)
+  }, [soundVolume])
 
   return useCallback<PlaySound>((cues, delay) => playerRef.current?.(cues, delay), [])
 }

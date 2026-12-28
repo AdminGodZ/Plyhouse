@@ -185,7 +185,7 @@ const SCENARIOS: ((checkout: Checkout) => Promise<void>)[] = [
         const file = game === 'chess' ? 'stream.png' : 'checkers-stream.png'
         const picture = (await readFile(join('tests/screenshots', file))).toString('base64')
         const runs: { total: number; freeze: number }[] = []
-        // The first one also loads the reader.
+        // The first one also loads the reader, and opens the first board since the start.
         for (let i = 0; i < 4; i++)
           runs.push(
             await page.evaluate(async (base64) => {
@@ -217,6 +217,7 @@ const SCENARIOS: ((checkout: Checkout) => Promise<void>)[] = [
               return { total, freeze }
             }, picture)
           )
+        if (game === 'chess') add(checkout, 'firstFreeze', runs[0].freeze)
         add(checkout, `${game}Picture`, median(runs.slice(1).map(({ total }) => total)))
         add(checkout, `${game}Freeze`, median(runs.slice(1).map(({ freeze }) => freeze)))
       }
