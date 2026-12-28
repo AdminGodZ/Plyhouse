@@ -181,10 +181,18 @@ async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<voi
 async function listen(page: Page): Promise<() => Promise<number[]>> {
   await page.evaluate(() => {
     const { start, stop } = AudioBufferSourceNode.prototype
+    const connect = AudioNode.prototype.connect as (to: AudioNode) => AudioNode
     const heard = new Map<AudioBufferSourceNode, { when: number; ahead: number }>()
+    const volumes = new Map<AudioNode, AudioParam>()
+    AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode): AudioNode {
+      if (to instanceof GainNode) volumes.set(this, to.gain)
+      return connect.call(this, to)
+    } as typeof AudioNode.prototype.connect
     AudioBufferSourceNode.prototype.start = function (when = 0) {
       const now = this.context.currentTime
-      if (this.context.state === 'running') heard.set(this, { when, ahead: 1000 * (when - now) })
+      // Nobody hears a sound without a volume.
+      if (this.context.state === 'running' && volumes.get(this)?.value)
+        heard.set(this, { when, ahead: 1000 * (when - now) })
       start.call(this, when)
     }
     // Stopped before it began, a sound is never heard.
@@ -217,6 +225,8 @@ async function hearAnalysis(page: Page): Promise<void> {
     assert.ok(Math.abs(sounds[0] - lands) < 15, `${sounds[0]} instead of ${lands} ms`)
   }
   await button('New board').first().click()
+  // The sound device opens in the background. Nobody makes a move before that.
+  await page.waitForTimeout(500)
   await square('e2').click()
   await square('e4').click()
   // A piece that slides is heard when it lands, a dragged one at once.

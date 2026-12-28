@@ -17,6 +17,7 @@ const time = (label: string, floor: number): Metric => ({
 
 export const METRICS = {
   start: time('Start with 300 studies', 40),
+  firstFreeze: time('First screenshot after a start: longest freeze of the window', 10),
   chessFreeze: time('Chess screenshot: longest freeze of the window', 10),
   chessPicture: time('Chess screenshot: until its position is open', 25),
   checkersFreeze: time('Checkers screenshot: longest freeze of the window', 10),
