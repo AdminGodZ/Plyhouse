@@ -275,6 +275,8 @@ export interface AboutInfo {
   system: string
   chessEngine: string
   checkersEngine: string
+  /** The AppImage starts like that where the system forbids programs to lock themselves in. */
+  sandboxOff?: boolean
 }
 export interface PlyhouseAPI {
   platform?: string

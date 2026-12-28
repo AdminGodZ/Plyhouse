@@ -34,6 +34,12 @@ function About({ info, update }: Facts): React.JSX.Element {
         <dd>{info?.checkersEngine ?? EMPTY}</dd>
         <dt>System</dt>
         <dd>{info?.system ?? EMPTY}</dd>
+        {info?.sandboxOff && (
+          <>
+            <dt>Sandbox</dt>
+            <dd>Off. Ubuntu needs the Debian package.</dd>
+          </>
+        )}
         <dt>Your games</dt>
         <dd className="flex items-center justify-between gap-2">
           Saved on this computer

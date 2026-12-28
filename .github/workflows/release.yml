@@ -17,9 +17,12 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/release-notes.md
+      - .github/add-llvm.sh
+      - .github/keys/**
       - electron-builder.yml
       - native/**
       - build/**
+      - scripts/before-pack.mjs
       - scripts/build-regicide.ts
       - scripts/compress-dmg.mjs
       - scripts/test-package.ts
@@ -63,12 +66,16 @@ jobs:
       CSC_FOR_PULL_REQUEST: true
       REGICIDE_ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Check that the tag matches the version
         if: github.ref_type == 'tag'
         shell: bash
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-      - uses: actions/setup-node@v4
+      # Also in the pull request that prepares one (release-*): a tag that fails is a lost version.
+      - name: Check that a release has a current Electron
+        if: github.ref_type == 'tag' || startsWith(github.head_ref, 'release-')
+        run: node scripts/check-electron.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -78,9 +85,8 @@ jobs:
       - name: Install the native toolchain (Linux)
         if: runner.os == 'Linux'
         run: |
-          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
-          sudo bash llvm.sh 20
-          sudo apt-get install -y ninja-build clang-tools-20 libc++-20-dev libc++abi-20-dev
+          bash .github/add-llvm.sh
+          sudo apt-get install -y ninja-build clang-20 clang-tools-20 libc++-20-dev libc++abi-20-dev
           echo "CC=clang-20" >> "$GITHUB_ENV"
           echo "CXX=clang++-20" >> "$GITHUB_ENV"
           echo "REGICIDE_TARGET_FLAGS=-march=x86-64-v2 -stdlib=libc++" >> "$GITHUB_ENV"
@@ -91,7 +97,7 @@ jobs:
       - name: Install the native toolchain (Windows)
         if: runner.os == 'Windows'
         id: msys2
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: CLANG64
           update: false
@@ -180,7 +186,10 @@ jobs:
           cmp resources/engines/regicide/*/LICENSE.txt "$resources/engine/regicide/LICENSE.txt"
           cmp node_modules/stockfish/Copying.txt "$resources/engine/Copying.txt"
           cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
-      - uses: actions/upload-artifact@v4
+          for text in 'Meta Platforms' 'ISC License' 'SIL OPEN FONT LICENSE' 'Apache License' 'Burnett' 'Monge'; do
+            grep -q "$text" "$resources/LICENSES.txt" || { echo "LICENSES.txt lacks: $text"; exit 1; }
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: package-${{ matrix.os }}${{ matrix.arch && format('-{0}', matrix.arch) }}
           if-no-files-found: error
@@ -215,13 +224,13 @@ jobs:
       run:
         shell: bash
     steps: &test-steps
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci --include=dev --strict-peer-deps --ignore-scripts
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: package-${{ matrix.package }}
           path: dist
@@ -262,7 +271,7 @@ jobs:
         run: |
           ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1600x1100x24"' || '' }} \
             node --import tsx scripts/test-update.ts "$PLYHOUSE" dist screenshots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: screenshots-${{ matrix.os }}${{ matrix.file && format('-{0}', matrix.file) }}
@@ -294,13 +303,20 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: package-*
           path: dist
           merge-multiple: true
+      # Anyone can then see that a download was made here, and from which commit:
+      #   gh attestation verify <file> --repo AdminGodZ/Plyhouse
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

@@ -10,9 +10,9 @@
  *   REGICIDE_SRC           Regicide source checkout. Default: a sibling ../Regicide next to this
  *                          repository, otherwise a clone of https://github.com/AdminGodZ/Regicide
  *                          kept in node_modules/.cache/regicide/src.
- *   REGICIDE_REF           Branch, tag or commit to build in the cached clone (default: its default
- *                          branch, updated on every run). Ignored for REGICIDE_SRC and ../Regicide,
- *                          which are built as they are and never modified.
+ *   REGICIDE_REF           Branch, tag or commit to build in the cached clone (default: the commit
+ *                          below). Ignored for REGICIDE_SRC and ../Regicide, which are built as they
+ *                          are and never modified.
  *   REGICIDE_TARGET_FLAGS  Compiler target flags, replacing the portable defaults below.
  *   REGICIDE_ARCH          arm64 or x64, to build on one kind of Mac for the other (default: this
  *                          computer's). The new engine is then not tried out, as it may not run here.
@@ -35,6 +35,8 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(__dirname, '..')
 const repository = 'https://github.com/AdminGodZ/Regicide.git'
+/** The engine that Plyhouse ships. A newer one comes in with a pull request that changes this. */
+const regicideCommit = 'c2935631c3a7f0cb0344374dfb3a2547fc1a38aa'
 const platform = process.platform
 const arch = process.env.REGICIDE_ARCH || process.arch
 const suffix = platform === 'win32' ? '.exe' : ''
@@ -68,13 +70,8 @@ function sourceDirectory(): string {
     mkdirSync(cache, { recursive: true })
     run('git', ['clone', repository, clone])
   } else run('git', ['-C', clone, 'fetch', '--tags', 'origin'])
-  const ref = process.env.REGICIDE_REF
-  if (ref) run('git', ['-C', clone, 'checkout', '--detach', ref])
-  else {
-    const branch =
-      output('git', ['rev-parse', '--abbrev-ref', 'origin/HEAD'], clone) || 'origin/main'
-    run('git', ['-C', clone, 'checkout', '--detach', branch])
-  }
+  const ref = process.env.REGICIDE_REF || regicideCommit
+  run('git', ['-C', clone, 'checkout', '--detach', ref])
   return clone
 }
 
