@@ -248,7 +248,7 @@ Four more grades say what is special about a move:
 - **Brilliant** gives a man away and is right. Either it wins more back, or the player goes on without it for a better game. Exchanges don't count, nor do men that were attacked anyway or games that any move wins.
 - **Great** is the only good move, and not an obvious one. Every other move is at least 0.12 worse and leaves no better than an even game, and a two-move look does not show it.
 - **Miss** passes up a man, a proven win or an opponent's mistake. A move that gives something away itself stays a **Blunder**.
-- **Book** follows Regicide's opening book. The first three moves count together, because checkers openings are often drawn. Book moves cost nothing.
+- **Book** is a known opening move that holds up. The 156 three-move openings that are drawn from cards always count. After them, a move counts if Regicide's opening books know it and it stands the test: by the mean of several analyses it loses less than 0.075, a doubtful move also passes a much deeper search, and it doesn't lose when Regicide plays the game on for both sides. Book moves cost nothing.
 
 In a lost game, winning chances hardly change anymore. So a move by the side that isn't ahead is at least a **Mistake** when it costs a man or lets the opponent win by force. When the loss was certain before the move, it is one if it gives a piece away and loses sooner. The review says how many pieces a bad move gives away.
 

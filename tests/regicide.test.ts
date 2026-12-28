@@ -636,8 +636,10 @@ test(
   'a checkers review searches each position on its own, without the book and your settings',
   { skip: process.platform === 'win32' },
   async () => {
+    // Without a man on each side, so no move is Book.
+    const start = 'B:W21,22,23,24,25,26,27,28,29,30,31:B2,3,4,5,6,7,8,9,10,11,12'
     const after = (moves: string[]): string =>
-      moves.length ? `${START_FEN} moves ${moves.join(' ')}` : START_FEN
+      moves.length ? `${start} moves ${moves.join(' ')}` : start
     const scenarios = {
       // Black to move, Black's scores: level, then White blunders 23-19 for a man, then Black's
       // 8-11 keeps most of it while the search preferred 9-14.
@@ -650,7 +652,7 @@ test(
     }
     const { manager, fake, done } = await setup(scenarios, { Threads: 8, Hash: 1024 })
     try {
-      let game = GAMES.checkers.createGame()
+      let game = GAMES.checkers.createGame(start)
       for (const move of ['11-15', '23-19', '8-11']) game = GAMES.checkers.play(game, move)
       const progress: [number, string | undefined][] = []
       const report = await manager.review(
@@ -676,29 +678,22 @@ test(
       assert.equal(report.engineName, 'Regicide')
       assert.equal(report.blackAccuracy! > report.whiteAccuracy!, true)
       const commands = await fake.commands()
-      // It asks the book about the first three moves, then turns it off.
-      const start = commands.indexOf('set avoid 0') - 2
-      assert.deepEqual(
-        commands.slice(0, start).filter((command) => command.startsWith('go')),
-        ['go depth 1', 'go depth 1', 'go depth 1']
-      )
-      assert.deepEqual(commands.slice(start, start + 7), [
+      assert.deepEqual(commands.slice(0, 7), [
         'set threads 1',
         'set hash 64',
         'set avoid 0',
         'set book off',
         'newgame',
-        `position fen ${START_FEN}`,
+        `position fen ${start}`,
         'go depth 6'
       ])
-      const searches = commands.slice(start)
       // One search per position. Before the first move could be Great, a glance at the others.
       const depths = (depth: number): number =>
-        searches.filter((command) => command === `go depth ${depth}`).length
-      assert.deepEqual([depths(6), depths(2)], [4, legalMoves(startPosition()).length - 1 + 1])
+        commands.filter((command) => command === `go depth ${depth}`).length
+      assert.deepEqual([depths(6), depths(2)], [4, legalMoves(parseFen(start)).length - 1 + 1])
       assert.equal(
-        searches.filter((command) => command === 'newgame').length,
-        searches.filter((command) => command.startsWith('go')).length
+        commands.filter((command) => command === 'newgame').length,
+        commands.filter((command) => command.startsWith('go')).length
       )
       const pids = await fake.pids()
       assert.equal(pids.length, 1)
@@ -716,14 +711,15 @@ test(
     const { manager, fake, done } = await setup(
       {
         [START_FEN]: { lines: [info(6, 20, '11-15 23-19')], bestmove: '11-15' },
-        // The searches after the first move never end: the one of the book and the one of the review.
+        // The searches after the first and the second move never end.
         default: { lines: [info(1, 0, '22-18')], delayMs: 20 }
       },
       undefined,
       2
     )
     try {
-      const game = GAMES.checkers.play(GAMES.checkers.createGame(), '11-15')
+      let game = GAMES.checkers.createGame()
+      for (const move of ['11-15', '23-19']) game = GAMES.checkers.play(game, move)
       const review = manager
         .review(
           { id: 'cancelled-review', game, engineId: 'regicide', depth: 6, rating: 1500 },

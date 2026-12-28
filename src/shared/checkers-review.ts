@@ -22,7 +22,7 @@
  * differs from chess is the score scale, see CHECKERS_SCORE_SCALE. Four more labels say why a move
  * stands out, with the rules of the chess review where checkers has the same idea:
  *
- *   Book        a known opening move, see checkersBookMoves
+ *   Book        a known opening move that holds up, see src/main/checkers-book.ts
  *   Brilliant   gives a man away to win more back or to play on without it, and it is right
  *   Great       the only good move, and not an obvious one: the others are clearly worse and no
  *               better than even, which a quick look does not show
@@ -40,7 +40,7 @@ import {
 import { applyMove, legalMoves, opponent, parseFen, type CheckersPosition } from './games/checkers'
 
 /** The checkers review model; a report keeps the version that graded it. */
-export const CHECKERS_REVIEW_MODEL_VERSION = 2 as const
+export const CHECKERS_REVIEW_MODEL_VERSION = 3 as const
 
 /**
  * Centi-men per unit of the logistic win-probability curve: a side-to-move score `s` is an
@@ -221,32 +221,9 @@ const DECIDED = 0.9
 
 const sideToMove = (fen: string): Side => (fen.trim()[0]?.toUpperCase() === 'W' ? 'w' : 'b')
 
-/** The openings are drawn from cards with the first three moves, so the book starts after them. */
-export const BALLOT_PLIES = 3
-
-/**
- * How many moves from the start of a game are known opening moves. `lookups` has what the opening
- * book says about the position after each move, White's like all scores, and undefined where it says
- * nothing. The first three moves are drawn, not chosen: they count together, unless they leave one
- * side clearly worse. After them, a move that the book itself finds inferior ends the opening.
- */
-export function checkersBookMoves(lookups: readonly (EngineLine | undefined)[]): number {
-  const whitePoints = (line: EngineLine): number => checkersExpectedPoints(line.cp)
-  const start = lookups.slice(0, BALLOT_PLIES).findIndex((line) => line)
-  if (start < 0 || Math.abs(whitePoints(lookups[start]!) - 0.5) >= 0.1) return 0
-  let count = start + 1
-  for (; count < lookups.length; count++) {
-    const line = lookups[count]
-    if (!line) break
-    // Either way: the side that moved cannot gain, so any change is its loss.
-    if (Math.abs(whitePoints(line) - whitePoints(lookups[count - 1]!)) >= 0.05) break
-  }
-  return count
-}
-
 /** What a grade takes from outside the two searches around the move. */
 export interface CheckersMoveContext {
-  /** A known opening move, see checkersBookMoves. */
+  /** A known opening move, see src/main/checkers-book.ts. */
   book?: boolean
   /** The move before this one. */
   previous?: Pick<MoveReview, 'classification' | 'expectedPointsLoss'>
@@ -339,7 +316,7 @@ export function classifyCheckersMove(
 ): MoveReview {
   const scores = moveScores(node.uci, parentFen, before, after)
   const { side, forced, prior, actual, best } = scores
-  // The book judges its moves by far longer searches than a review.
+  // The book's moves were judged far more thoroughly than one search can.
   const loss = book ? 0 : scores.loss
   const bestMove = before.pv[0] ?? ''
   const isBest = node.uci === bestMove
