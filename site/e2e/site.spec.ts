@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { test } from './test'
 
 /** The middle of a square, given as on the board seen from White's side. */
 async function middle(board: Locator, square: string): Promise<{ x: number; y: number }> {
