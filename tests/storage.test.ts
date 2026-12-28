@@ -204,6 +204,7 @@ test('wrong entries of the index are read again from the study', async () => {
       null,
       { ...known, entry: null },
       { ...known, entry: { ...known.entry, title: 'Wrong', updatedAt: 5 } },
+      { ...known, entry: { ...known.entry, title: 'Wrong', fen: '8/'.repeat(1000) } },
       { ...known, entry: { ...known.entry, title: 'Wrong', id: 'another' } }
     ]) {
       index.games[`${game.id}.json`] = wrong
@@ -244,8 +245,9 @@ test('deleting a study also removes its title and players from the index', async
     const index = (): Promise<string> => readFile(join(directory, 'index.json'), 'utf8')
     assert.match(await index(), /Deleted/)
     await storage.deleteGame(deleted.id)
-    // Saving waits for everything before it.
-    await storage.savePreferences(defaultPreferences)
+    // Not at once, so that deleting many studies in a row writes the index once.
+    for (let i = 0; i < 100 && (await index()).includes('Deleted'); i++)
+      await new Promise((done) => setTimeout(done, 50))
     assert.doesNotMatch(await index(), /Deleted/)
     assert.match(await index(), /Kept/)
   })

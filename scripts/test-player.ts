@@ -1,6 +1,6 @@
 /** Launch the built desktop app with a disposable library and use the player controls. */
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -11,11 +11,16 @@ const GAME = '1. e4 e5 2. Nf3 d6 3. d4 Bg4'
 
 async function withApp(
   library: string,
-  run: (page: Page, app: ElectronApplication) => Promise<void>
+  run: (page: Page, app: ElectronApplication) => Promise<void>,
+  cwd = resolve('.')
 ): Promise<void> {
   const env = { ...process.env } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
-  const app = await _electron.launch({ args: ['.'], env: { ...env, PLYHOUSE_USER_DATA: library } })
+  const app = await _electron.launch({
+    args: ['.'],
+    cwd,
+    env: { ...env, PLYHOUSE_USER_DATA: library }
+  })
   try {
     const page = await app.firstWindow()
     const errors: string[] = []
@@ -1056,6 +1061,12 @@ async function confinePage(page: Page, app: ElectronApplication): Promise<void> 
     }
   }, elsewhere)
   assert.deepEqual(found, { own: true, file: false, devices: false })
+  // "Start again" after a crash, in a window that was opened with About Plyhouse.
+  await page.evaluate(() => {
+    window.location.hash = 'about'
+    window.location.reload()
+  })
+  await page.getByRole('dialog', { name: 'Plyhouse', exact: true }).waitFor()
   // A page that hangs can't answer. People can still close it.
   const child = app.process()
   const closed = new Promise((done) => child.once('exit', done))
@@ -1075,15 +1086,25 @@ async function confinePage(page: Page, app: ElectronApplication): Promise<void> 
   await closed
 }
 
+/** Plyhouse in a folder whose name looks different in an address. */
+async function moveTo(parent: string): Promise<string> {
+  const folder = join(parent, 'a~b [1] 100%')
+  for (const part of ['out', 'package.json', 'resources/icon.png'])
+    await cp(part, join(folder, part), { recursive: true })
+  await symlink(resolve('node_modules'), join(folder, 'node_modules'), 'junction')
+  return folder
+}
+
 async function main(): Promise<void> {
   const library = await mkdtemp(join(tmpdir(), 'plyhouse-player-'))
   const pictures = await mkdtemp(join(tmpdir(), 'plyhouse-pictures-'))
   const sounds = await mkdtemp(join(tmpdir(), 'plyhouse-sounds-'))
   const foreign = await mkdtemp(join(tmpdir(), 'plyhouse-foreign-'))
+  const elsewhere = await mkdtemp(join(tmpdir(), 'plyhouse-elsewhere-'))
   try {
     await withApp(pictures, readScreenshots)
     await withApp(pictures, drawOnBoards)
-    await withApp(pictures, confinePage)
+    await withApp(pictures, confinePage, await moveTo(elsewhere))
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
     await withApp(sounds, addCheckersEngine)
@@ -1124,6 +1145,7 @@ async function main(): Promise<void> {
     await rm(pictures, { recursive: true, force: true, maxRetries: 5 })
     await rm(sounds, { recursive: true, force: true, maxRetries: 5 })
     await rm(foreign, { recursive: true, force: true, maxRetries: 5 })
+    await rm(elsewhere, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 void main().catch((error) => {

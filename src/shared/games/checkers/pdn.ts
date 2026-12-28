@@ -14,6 +14,7 @@ import {
   commentIn,
   gameTokens,
   isAnnotation,
+  joinComments,
   quoted,
   writeMoves
 } from '../../game-file'
@@ -87,7 +88,7 @@ export function createCheckersGame(fen = START_FEN): CheckersGame {
  * text ambiguous. Returns a new game; `game` itself is not changed.
  */
 export function addCheckersMove(game: CheckersGame, move: CheckersMove | string): CheckersGame {
-  const node = checkersChild(game, move)
+  const { node } = checkersChild(game, move)
   if (game.nodes[node.id]) return { ...game, currentId: node.id }
   const parent = game.nodes[game.currentId]
   return {
@@ -101,26 +102,31 @@ export function addCheckersMove(game: CheckersGame, move: CheckersMove | string)
   }
 }
 
-function checkersChild(game: CheckersGame, move: CheckersMove | string): CheckersGameNode {
+function checkersChild(
+  game: CheckersGame,
+  move: CheckersMove | string,
+  position = parseFen(game.nodes[game.currentId].fen)
+): { node: CheckersGameNode; position: CheckersPosition } {
   const parent = game.nodes[game.currentId]
-  const position = parseFen(parent.fen)
   const legal = findMove(position, move)
   if (!legal)
     throw new Error(
       `Illegal or ambiguous move: ${quoted(typeof move === 'string' ? move : move.text)}`
     )
   const existing = parent.children.find((child) => game.nodes[child].move === legal.text)
-  if (existing) return game.nodes[existing]
-  return {
+  const next = applyMove(position, legal)
+  if (existing) return { node: game.nodes[existing], position: next }
+  const node = {
     id: newId(),
     parentId: parent.id,
     children: [],
-    fen: toFen(applyMove(position, legal)),
+    fen: toFen(next),
     move: legal.text,
     comment: '',
     nags: [],
     arrows: []
   }
+  return { node, position: next }
 }
 
 /**
@@ -166,6 +172,9 @@ export function importPdn(input: string): CheckersGame {
   game.headers.Result = normalizeResult(game.headers.Result)
   const tokens = gameTokens(body)
   const stack: string[] = []
+  // The position follows the moves, so that it is not read again for each of them.
+  let position = parseFen(game.nodes[game.rootId].fen)
+  let positionAt = game.rootId
   let moves = 0
   let finished = false
   /** Comments read after "(" but before the variation's first move. */
@@ -174,7 +183,7 @@ export function importPdn(input: string): CheckersGame {
     const { text, drawings } = readDrawings(commentIn(token), CHECKERS_SQUARES)
     const node = game.nodes[nodeId]
     node.arrows.push(...drawings)
-    node.comment = [node.comment, text].filter(Boolean).join(' ')
+    node.comment = joinComments(node.comment, text)
   }
   for (const raw of tokens) {
     const token =
@@ -210,12 +219,16 @@ export function importPdn(input: string): CheckersGame {
       const suffix = token.match(/[!?]+$/)?.[0] ?? ''
       try {
         // This tree is private until parsing succeeds. Avoid copying every node for each move.
-        const node = checkersChild(game, token.slice(0, token.length - suffix.length))
+        const text = token.slice(0, token.length - suffix.length)
+        if (positionAt !== game.currentId) position = parseFen(game.nodes[game.currentId].fen)
+        const played = checkersChild(game, text, position)
+        const { node } = played
         if (!game.nodes[node.id]) {
           game.nodes[game.currentId].children.push(node.id)
           game.nodes[node.id] = node
         }
-        game.currentId = node.id
+        position = played.position
+        game.currentId = positionAt = node.id
       } catch {
         throw new Error(`Invalid PDN move: ${quoted(token)}`)
       }

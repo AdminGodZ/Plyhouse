@@ -35,9 +35,11 @@ let running: { app: ElectronApplication; page: Page } | undefined
 const library = mkdtempSync(join(tmpdir(), 'plyhouse-package-'))
 const { version } = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version: string }
 
-async function open(): Promise<{ app: ElectronApplication; page: Page; errors: string[] }> {
+async function open(
+  executablePath = resolve(executable)
+): Promise<{ app: ElectronApplication; page: Page; errors: string[] }> {
   const app = await _electron.launch({
-    executablePath: resolve(executable),
+    executablePath,
     env: { ...(process.env as Record<string, string>), PLYHOUSE_USER_DATA: library },
     timeout: 2 * MINUTE
   })
@@ -220,7 +222,9 @@ async function main(): Promise<void> {
   await app.close()
 
   console.log('Restart')
-  ;({ app, page, errors } = await open())
+  // Windows also starts it as c:\…, which once left the window empty.
+  const small = resolve(executable).replace(/^[A-Z]:/, (drive) => drive.toLowerCase())
+  ;({ app, page, errors } = await open(small))
   for (const [game, saved] of [
     ['Chess', '2 chess studies'],
     ['Checkers', '2 checkers studies']

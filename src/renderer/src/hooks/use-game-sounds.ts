@@ -11,6 +11,8 @@ const REST_MS = 30_000
 const LATEST_MS = 500
 /** Without an answer after this time, the sounds open anyway. */
 const DEVICE_MS = 1000
+/** After this time, the computer is asked for its sound device again. */
+const DEVICE_KNOWN_MS = 60_000
 /** How long a sliding piece takes until it looks like it has arrived. It slows down at the end. */
 const LANDING_MS = 75
 
@@ -29,11 +31,11 @@ const files = import.meta.glob<string>('../assets/sounds/*.wav', {
 /**
  * A new `AudioContext` makes the whole window wait until the computer has found its sound device,
  * which takes about a tenth of a second the first time. A media element asks for the same device
- * without making anything wait, and the answer is kept for a few seconds.
+ * without making anything wait.
  */
-function findSoundDevice(material: Material): Promise<void> {
+function askForSoundDevice(): Promise<void> {
   return new Promise((resolve) => {
-    const media = new Audio(files[`../assets/sounds/${material}-1.wav`])
+    const media = new Audio(files['../assets/sounds/wood-1.wav'])
     const done = (): void => {
       clearTimeout(timer)
       media.oncanplaythrough = media.onerror = null
@@ -44,6 +46,15 @@ function findSoundDevice(material: Material): Promise<void> {
     const timer = setTimeout(done, DEVICE_MS)
     media.oncanplaythrough = media.onerror = done
   })
+}
+
+let asked = { at: -Infinity, answer: Promise.resolve() }
+
+/** Whoever needs the device soon calls this early, so that the first sound is not late. */
+function findSoundDevice(): Promise<void> {
+  const at = performance.now()
+  if (at - asked.at > DEVICE_KNOWN_MS) asked = { at, answer: askForSoundDevice() }
+  return asked.answer
 }
 
 const loudness = (volume: number): number => (volume / 100) ** 1.5
@@ -140,7 +151,7 @@ export function useBoardAudio(
       pending = null
     }
     const open = async (): Promise<void> => {
-      await findSoundDevice(material)
+      await findSoundDevice()
       if (closed) return
       context = new AudioContext({ latencyHint: 'interactive' })
       const output = context.createGain()
@@ -211,6 +222,17 @@ export function useGameSounds(c: PlyhouseController): void {
   const previousRef = useRef<SoundPosition | null>(null)
   const steppedRef = useRef(0)
   const play = useBoardAudio(game.kind ?? 'chess', c.preferences, status !== 'away')
+  const soon = status === 'away' && c.preferences.gameSounds
+  useEffect(() => {
+    if (!soon) return
+    // Every way from Home to a board starts with one of these.
+    window.addEventListener('pointerdown', findSoundDevice, true)
+    window.addEventListener('keydown', findSoundDevice, true)
+    return () => {
+      window.removeEventListener('pointerdown', findSoundDevice, true)
+      window.removeEventListener('keydown', findSoundDevice, true)
+    }
+  }, [soon])
   useEffect(() => {
     const before = previousRef.current
     previousRef.current = { game, status }

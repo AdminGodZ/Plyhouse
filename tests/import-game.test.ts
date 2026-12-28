@@ -209,3 +209,13 @@ test('a move of a study is a move and nothing else', () => {
     assert.throws(() => validateGame(game), /Invalid move node/)
   }
 })
+
+test('thousands of comments on one move are refused before they take long', () => {
+  const comment = '{a longer comment, again and again} '
+  const text = comment.repeat(Math.floor(1_900_000 / comment.length))
+  for (const moves of ['1. e4 ', '1. 11-15 ']) {
+    const started = performance.now()
+    assert.throws(() => importGame(moves + text), /A comment has at most 100,000 characters/)
+    assert.ok(performance.now() - started < 1000)
+  }
+})

@@ -23,7 +23,7 @@ import { migrateUserData } from './migrate-user-data'
 import { aboutInfo } from './about'
 import { watchAway } from './away'
 import { confinePage } from './confine-page'
-import { isOwnLink } from './own-link'
+import { isOwnLink, leadsTo } from './own-link'
 import { installMenu } from './menu'
 import { Updates, downloadUrl } from './updates'
 import { latestVersion, packageKind, updateInstaller } from './update-installer'
@@ -405,18 +405,16 @@ function createWindow(about = false): void {
   })
   // `npm run dev` serves the page itself. Otherwise it is a file.
   const served = is.dev ? process.env.ELECTRON_RENDERER_URL : undefined
-  const folder = pathToFileURL(join(__dirname, '../renderer/')).href
+  const folder = join(__dirname, '../renderer')
+  const file = join(folder, 'index.html')
   if (!served) confinePage(mainWindow.webContents, folder)
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    const allowed = served
-      ? url.startsWith(served + '/') || url === served
-      : url === `${folder}index.html`
+    const allowed = served ? url.startsWith(served + '/') || url === served : leadsTo(url, file)
     if (!allowed) event.preventDefault()
   })
   // The page opens About Plyhouse itself when its address says so.
-  const hash = about ? 'about' : ''
-  if (served) void mainWindow.loadURL(`${served}#${hash}`)
-  else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash })
+  const address = served ?? pathToFileURL(file).href
+  void mainWindow.loadURL(address + (about ? '#about' : ''))
 }
 app
   .whenReady()
