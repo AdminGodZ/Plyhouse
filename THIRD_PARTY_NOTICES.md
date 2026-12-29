@@ -6,9 +6,11 @@ Plyhouse's own MIT license is in `LICENSE.txt` in the packaged app's resources d
 
 [Regicide](https://github.com/AdminGodZ/Regicide) powers American checkers. Copyright (c) 2026 AdminGod. Its [MIT license](https://github.com/AdminGodZ/Regicide/blob/master/LICENSE) ships alongside the executable as `engine/regicide/LICENSE.txt`. The file `engine/regicide/build-info.json` identifies the source used for the build.
 
-Plyhouse bundles the unmodified Stockfish.js 19.0.1 Full and Lite engines, maintained by Nathan Rugg and the Stockfish contributors, under GNU GPL version 3. Each engine runs as a separate UCI process. The license is included at `engine/Copying.txt`.
+[Stockfish 19](https://stockfishchess.org) powers chess. Copyright (c) 2004-2026 the Stockfish developers. Plyhouse bundles their official, unmodified executable under GNU GPL version 3. Its source, build instructions and network are part of the [Stockfish 19 release](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19), and the [source of that release](https://github.com/official-stockfish/Stockfish/tree/sf_19) is also available on its own.
 
-Corresponding source and build instructions for the exact engine package are available at [Stockfish.js 19.0.1](https://github.com/nmrugg/stockfish.js/tree/0d5dd7944f88c817c07a26bc4fb1905d5f9c46d6), the verified commit behind tag `v19.0.1`. The [npm stockfish 19.0.1 distribution](https://www.npmjs.com/package/stockfish/v/19.0.1) contains the binaries. Upstream Stockfish is at [official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish).
+Stockfish 19 Lite is the unmodified Lite engine of Stockfish.js 19.0.1, maintained by Nathan Rugg and the Stockfish contributors, also under GNU GPL version 3. Each engine runs as a separate UCI process. The license of both is included at `engine/stockfish/Copying.txt`.
+
+Corresponding source and build instructions for the Lite engine are available at [Stockfish.js 19.0.1](https://github.com/nmrugg/stockfish.js/tree/0d5dd7944f88c817c07a26bc4fb1905d5f9c46d6), the verified commit behind tag `v19.0.1`. The [npm stockfish 19.0.1 distribution](https://www.npmjs.com/package/stockfish/v/19.0.1) contains the binaries.
 
 ## Libraries and artwork
 

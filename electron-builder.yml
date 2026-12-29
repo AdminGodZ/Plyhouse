@@ -9,25 +9,22 @@ files:
   - out/**
   - resources/**
   - package.json
-  # Regicide builds ship once, as extraResources below, not inside the app archive.
+  # The engines ship once, as extraResources below, not inside the app archive.
   - '!resources/engines/**'
 asarUnpack:
   - resources/**
   - out/main/mate-evidence-utility.js
   - out/main/chunks/**
 extraResources:
-  - from: node_modules/stockfish/bin
-    to: engine
+  # Stockfish and Stockfish Lite, put there by `npm run fetch:stockfish`.
+  - from: resources/engines/stockfish/${platform}-${arch}
+    to: engine/stockfish
     filter:
-      - stockfish-19.js
-      - stockfish-19.wasm
+      - stockfish
+      - stockfish.exe
       - stockfish-19-lite.js
       - stockfish-19-lite.wasm
-  # Starts Stockfish with less memory; the app looks for it next to the engines.
-  - from: out/main/engine-loader.js
-    to: engine/loader.js
-  - from: node_modules/stockfish/Copying.txt
-    to: engine/Copying.txt
+      - Copying.txt
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
   - from: LICENSE
@@ -63,6 +60,9 @@ mac:
   identity: '-'
   hardenedRuntime: false
   entitlementsInherit: build/entitlements.mac.plist
+  # On Intel Macs, Stockfish reads its network from a fixed place in its file, and a new signature
+  # moves that. The file has a local signature already.
+  signIgnore: /engine/stockfish/stockfish$
   extendInfo:
     - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
     - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.

@@ -137,7 +137,7 @@ export function usePlyhouse(): PlyhouseController {
   const [library, setLibrary] = useState<LibraryEntry[]>([])
   const [engines, setEngines] = useState<EngineProfile[]>([])
   const [engineRevision, setEngineRevision] = useState(0)
-  const [preferences, setPrefsState] = useState<Preferences>(DEFAULT_PREFERENCES)
+  const [savedPreferences, setPrefsState] = useState<Preferences>(DEFAULT_PREFERENCES)
   const [mode, setModeState] = useState<Mode>('analyze')
   const [page, setPage] = useState<'home' | 'workspace'>('home')
   const [problem, setProblem] = useState<Problem | null>(null)
@@ -153,7 +153,7 @@ export function usePlyhouse(): PlyhouseController {
   const [matchEval, setMatchEval] = useState<EngineLine | undefined>(undefined)
 
   const gameRef = useRef(game)
-  const prefsRef = useRef(preferences)
+  const prefsRef = useRef(savedPreferences)
   const playRef = useRef(play)
   const playIdRef = useRef<string | null>(null)
   const lastPlayLineRef = useRef<EngineLine | undefined>(undefined)
@@ -172,6 +172,15 @@ export function usePlyhouse(): PlyhouseController {
   const silentRef = useRef(false)
   const saveFailureRef = useRef<unknown>(null)
   const pendingSavesRef = useRef(0)
+
+  // Lite stands in for a Stockfish that doesn't start, and the choice itself stays as it is.
+  const standIn =
+    savedPreferences.engineId === 'stockfish' &&
+    engines.some((engine) => engine.id === 'stockfish' && engine.unavailable)
+  const preferences = useMemo(
+    () => (standIn ? { ...savedPreferences, engineId: 'stockfish-lite' } : savedPreferences),
+    [savedPreferences, standIn]
+  )
 
   const setMatch = useCallback((next: MatchState) => {
     matchRef.current = next
@@ -302,6 +311,18 @@ export function usePlyhouse(): PlyhouseController {
   }, [api, commit])
 
   useEffect(() => api?.onAway?.(setAway), [api])
+
+  useEffect(
+    () =>
+      api?.onStockfishFails?.((engines) => {
+        setEngines(engines)
+        setProblem({
+          title: 'Stockfish 19 doesn’t start',
+          text: 'The weaker Stockfish 19 Lite takes its place. An antivirus program may be blocking the full one.'
+        })
+      }),
+    [api]
+  )
 
   useEffect(() => {
     if (!api) return

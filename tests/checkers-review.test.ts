@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import {
   CHECKERS_LABELS,
   CHECKERS_REVIEW_MODEL_VERSION,
@@ -22,7 +22,7 @@ import { mainline } from '../src/shared/game'
 import { START_FEN, applyMove, startPosition, toFen } from '../src/shared/games/checkers'
 import { importCheckers, playCheckersMove } from '../src/shared/games/checkers-document'
 import { reviewCheckersMoves } from '../src/main/checkers-review'
-import { EngineManager, defaultRegicidePath } from '../src/main/engines'
+import { EngineManager, defaultRegicidePath, defaultStockfishPath } from '../src/main/engines'
 import { RegicideEngine } from '../src/main/regicide'
 import { Storage } from '../src/main/storage'
 import type { EngineLine, GameDocument, MoveReview } from '../src/shared/types'
@@ -473,12 +473,7 @@ test(
     const directory = await mkdtemp(join(tmpdir(), 'plyhouse-checkers-review-real-'))
     const storage = new Storage(directory)
     await storage.initialize()
-    const manager = new EngineManager(
-      storage,
-      resolve('node_modules/stockfish/bin/stockfish-19.js'),
-      undefined,
-      realBinary
-    )
+    const manager = new EngineManager(storage, defaultStockfishPath(), undefined, realBinary)
     try {
       // 3… 12-16 gives a man away for nothing; White's 19x12 is then the only legal move.
       const game = importCheckers('[GameType "21"]\n1. 11-15 23-19 2. 12-16 19x12 3. 8-11 *')

@@ -2,16 +2,16 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { resolve, join } from 'node:path'
+import { join } from 'node:path'
 import { MAX_THREADS, engineLimit } from '../src/main/engine-limits'
-import { EngineManager } from '../src/main/engines'
+import { EngineManager, defaultStockfishPath } from '../src/main/engines'
 import { Storage } from '../src/main/storage'
 import { UciEngine } from '../src/main/uci'
 import { createGame, importPgn } from '../src/shared/game'
 import { addMove } from '../src/shared/game'
 import type { SearchRequest, SearchResult } from '../src/shared/types'
 
-const enginePath = resolve('node_modules/stockfish/bin/stockfish-19.js')
+const enginePath = defaultStockfishPath()
 
 test(
   'real Stockfish review identifies a missed equalizing rook capture for both colors',
@@ -857,7 +857,7 @@ test('a losing piece offer does not spend an extra search on acceptance evidence
 
 test('native strength clears a previous Elo limit and restores the advertised maximum skill', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-native-strength-'))
-  const path = join(directory, 'engine.cjs')
+  const path = join(directory, 'engine.js')
   await writeFile(
     path,
     `

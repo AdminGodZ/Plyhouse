@@ -19,7 +19,7 @@ import { ProblemNote } from './Message'
 /** What the bundled engines are good for. Your own engines show where they are instead. */
 const ABOUT: Record<string, string> = {
   stockfish: 'The strongest. Comes with Plyhouse.',
-  'stockfish-lite': 'Smaller and starts faster. Comes with Plyhouse.',
+  'stockfish-lite': 'Smaller and weaker. Comes with Plyhouse.',
   regicide: 'Plays checkers. Comes with Plyhouse.'
 }
 /** The engines you can add. */

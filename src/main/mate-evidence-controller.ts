@@ -322,7 +322,7 @@ export class MateEvidenceController {
             !actual ||
             actual.executable !== expected.executable ||
             JSON.stringify(actual.args) !== JSON.stringify(expected.args) ||
-            actual.electronRunAsNode !== job.profile.bundled
+            actual.electronRunAsNode !== expected.electronRunAsNode
           ) {
             cancel('invalid-utility-transport')
             return
@@ -330,7 +330,7 @@ export class MateEvidenceController {
           metadata.transport = {
             executable: actual.executable,
             args: expected.args,
-            electronRunAsNode: job.profile.bundled
+            electronRunAsNode: expected.electronRunAsNode
           }
         }
         if (m.type === 'utility-error')

@@ -2,9 +2,13 @@ import { statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { EngineOption, EngineProfile } from '../shared/types'
 
-/** The builds with threads. With one thread they search exactly like the builds without. */
+/**
+ * Stockfish is the official program of its developers. Lite, with a much smaller network, only exists
+ * as a script for JavaScript, which Electron runs. It lies next to the full one (see
+ * scripts/fetch-stockfish.ts), and stands in for it where that doesn't start.
+ */
 export const bundledEngines = [
-  { id: 'stockfish', name: 'Stockfish 19', file: 'stockfish-19.js', hash: 32 },
+  { id: 'stockfish', name: 'Stockfish 19', file: 'stockfish', hash: 32 },
   { id: 'stockfish-lite', name: 'Stockfish 19 Lite', file: 'stockfish-19-lite.js', hash: 16 }
 ] as const
 
@@ -19,8 +23,8 @@ export const REGICIDE_BUILD_COMMAND = 'npm run build:regicide'
 
 /**
  * How long a bundled engine may take to answer after it starts. The first start is the slow one: the
- * system checks the new files, and Stockfish compiles its 100 MB. An older computer needs more than
- * 15 seconds for that. An engine that stops or fails is noticed at once, without this wait.
+ * system checks the new file, and Stockfish has 100 MB. An older computer may need more than 15
+ * seconds for that. An engine that stops or fails is noticed at once, without this wait.
  */
 export const BUNDLED_ENGINE_START_MS = 60000
 
@@ -40,13 +44,23 @@ export function isRegicide(profile: Pick<EngineProfile, 'id' | 'bundled'>): bool
   return profile.bundled && profile.id === REGICIDE_ID
 }
 
+/** The file name of a bundled program. */
+export function programName(name: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? `${name}.exe` : name
+}
+
 /** Where the Regicide executable lives under a folder of per-platform builds. */
 export function regicideBinaryPath(
   root: string,
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch
 ): string {
-  return join(root, `${platform}-${arch}`, platform === 'win32' ? 'regicide.exe' : 'regicide')
+  return join(root, `${platform}-${arch}`, programName('regicide', platform))
+}
+
+/** The same for Stockfish (see scripts/fetch-stockfish.ts). */
+export function stockfishBinaryPath(root: string): string {
+  return join(root, `${process.platform}-${process.arch}`, programName('stockfish'))
 }
 
 /** The program that runs people's own checkers engines, next to Regicide (see checkerboard.ts). */
@@ -68,10 +82,8 @@ export function regicideUnavailable(path: string): string | undefined {
 }
 
 export function bundledEnginePath(fullPath: string, profile: EngineProfile): string {
-  const engine = profile.bundled
-    ? bundledEngines.find((engine) => engine.id === profile.id)
-    : undefined
-  return engine ? join(dirname(fullPath), engine.file) : fullPath
+  const [, lite] = bundledEngines
+  return profile.id === lite.id ? join(dirname(fullPath), lite.file) : fullPath
 }
 
 /** The names of two engines and their levels have to fit into the title of a study. */

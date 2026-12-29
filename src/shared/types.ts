@@ -70,7 +70,7 @@ export interface EngineProfile {
    * (see checkerboard.ts).
    */
   scoreSide?: 'mover' | 'black' | 'white'
-  /** Set when the engine cannot run here, saying why and how to fix it (a bundled engine not built). */
+  /** Set when the engine cannot run here, saying why (a bundled engine that is not built or blocked). */
   unavailable?: string
 }
 export interface EngineLine {
@@ -308,6 +308,8 @@ export interface PlyhouseAPI {
   cancelReview(id: string): Promise<void>
   onEngineUpdate(callback: (update: EngineUpdate) => void): () => void
   onReviewProgress(callback: (progress: ReviewProgress) => void): () => void
+  /** Stockfish does not start here, so Lite stands in for it. Gives the engines as they are now. */
+  onStockfishFails?(callback: (engines: EngineProfile[]) => void): () => void
   /** The window has been minimized or hidden for a while, or is back. */
   onAway?(callback: (away: boolean) => void): () => void
   about?(): Promise<AboutInfo>
