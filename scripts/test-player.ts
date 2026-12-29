@@ -524,6 +524,7 @@ async function answerAtOnce(page: Page, app: ElectronApplication): Promise<void>
 
   await button('Chess').click()
   await button(/^Play the computer/).click()
+  await button('Level 1500').click()
   await button('White').click()
   await button('1 min').click()
   await button('Start game').click()
@@ -533,11 +534,12 @@ async function answerAtOnce(page: Page, app: ElectronApplication): Promise<void>
     const [d2, e4, e5] = ['d2', 'e4', 'e5'].map((name) =>
       document.querySelector<HTMLElement>(`[data-square="${name}"]`)!
     )
-    const reply = new Promise<number>((resolve) =>
+    const reply = new Promise<number>((resolve) => {
       new MutationObserver(() => resolve(performance.now())).observe(e5, {
         attributeFilter: ['aria-label']
       })
-    )
+      setTimeout(resolve, 3000, NaN)
+    })
     const start = performance.now()
     e4.click()
     await new Promise((resolve) => setTimeout(resolve, 60))
@@ -547,7 +549,7 @@ async function answerAtOnce(page: Page, app: ElectronApplication): Promise<void>
     Date.now = () => now() + 61_000
     return (await reply) - start
   })
-  assert.ok(waited >= 200, `The reply came after ${waited} ms, while the piece still slides.`)
+  assert.ok(waited >= 200, `The reply came after ${waited} ms. A piece slides for 200 ms.`)
   await says('Your move')
   const computer = page.locator('.ph-clock').filter({ hasText: 'Stockfish' })
   assert.equal(await computer.locator('.ph-time').innerText(), '1:00')
@@ -1471,8 +1473,8 @@ async function main(): Promise<void> {
     await withApp(sounds, checkEngines)
     await withApp(sounds, addCheckersEngine)
     await askAboutEngine(foreign)
-    await withApp(sounds, keepTime)
     await withApp(sounds, answerAtOnce)
+    await withApp(sounds, keepTime)
     await withApp(sounds, setUpMatch)
     await withApp(sounds, checkVersion)
     await withApp(sounds, keepWayOut)
@@ -1509,7 +1511,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-        'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, replies at a level, draw offers, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, replies at a level, draw offers, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
