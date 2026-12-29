@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { Chess } from 'chess.js'
 import { bundledEnginePath } from '../src/main/bundled-engines'
 import { Storage } from '../src/main/storage'
-import { engineTransport } from '../src/main/uci'
+import { UciEngine, engineTransport, levelDepth } from '../src/main/uci'
 import { EngineManager, defaultStockfishPath } from '../src/main/engines'
 import { defaultPreferences } from '../src/shared/validation'
-import { importPgn } from '../src/shared/game'
+import { importPgn, mainline } from '../src/shared/game'
 import type { EngineProfile, SearchResult } from '../src/shared/types'
 
 const enginePath = defaultStockfishPath()
@@ -149,6 +149,40 @@ test(
     }
   }
 )
+
+for (const id of ['stockfish', 'stockfish-lite'])
+  // If this fails with a newer Stockfish, see `Skill` in its src/search.h and correct `levelDepth`.
+  test(`${id} picks its move at the depth that the app expects of each level`, async () => {
+    const quiet = importPgn(`1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6
+      8. c3 O-O 9. h3 Na5 *`)
+    const positions = mainline(quiet).map(({ fen }) => fen)
+    const pickAt = async (elo: number): Promise<void> => {
+      const player: EngineProfile = { id, name: id, bundled: true, options: {} }
+      const engine = new UciEngine(player, bundledEnginePath(enginePath, player))
+      try {
+        const { options } = await engine.inspect()
+        const scale = options.find(({ name }) => name === 'UCI_Elo')
+        assert.deepEqual([scale?.min, scale?.max], [1320, 3190])
+        const picked = levelDepth(elo)
+        for (const fen of positions.slice(0, picked > 8 ? 3 : undefined)) {
+          // At a level, Stockfish chooses between its four best moves of that depth.
+          const candidates = new Map<number, string>()
+          const search = { id, engineId: id, channel: 'play' as const, fen, elo }
+          const { bestMove } = await engine.search(
+            { ...search, depth: picked + 1, multiPV: 4 },
+            player,
+            ({ depth, multipv, pv }) => {
+              if (depth === picked && !candidates.has(multipv)) candidates.set(multipv, pv[0])
+            }
+          )
+          assert.ok([...candidates.values()].includes(bestMove), `${elo}: ${bestMove} in ${fen}`)
+        }
+      } finally {
+        engine.dispose()
+      }
+    }
+    await Promise.all([600, 800, 1000, 1200, 1500, 1800, 2000, 2200, 2600, 3000].map(pickAt))
+  })
 
 /** Answers every search with e4, under the name of Stockfish 19. */
 const FAKE_LITE = `

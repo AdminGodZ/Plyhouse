@@ -123,6 +123,21 @@ export function clockLimit({ w, b }: NonNullable<SearchRequest['clock']>): strin
   const ms = (time: number): number => Math.max(1, Math.round(time))
   return `wtime ${ms(w.left)} btime ${ms(b.left)} winc ${Math.round(w.increment)} binc ${Math.round(b.increment)}`
 }
+/** The lowest and highest `UCI_Elo` of Stockfish. Below that, a level is a `Skill Level`. */
+const LOWEST_ELO = 1320
+const HIGHEST_ELO = 3190
+const skillLevel = (elo: number): number => Math.round((elo - 400) / 100)
+/**
+ * The depth at which the bundled Stockfish picks its move at a level. What it searches after that
+ * no longer changes the move, so its search can end there. This is `Skill` in src/search.h of
+ * Stockfish 19. A test asks the engine itself, in case a newer one does it differently.
+ */
+export function levelDepth(elo: number): number {
+  const e = (Math.min(elo, HIGHEST_ELO) - LOWEST_ELO) / (HIGHEST_ELO - LOWEST_ELO)
+  const level =
+    elo < LOWEST_ELO ? skillLevel(elo) : ((37.2473 * e - 40.8525) * e + 22.2943) * e - 0.311438
+  return 1 + Math.floor(Math.min(19, Math.max(0, level)))
+}
 
 export class UciEngine {
   private transportStart = performance.now()
@@ -396,15 +411,15 @@ export class UciEngine {
       const eloOption = this.options.find((option) => option.name === 'UCI_Elo')
       this.setOption(
         'UCI_LimitStrength',
-        request.elo !== undefined && request.elo >= (eloOption?.min ?? 1320)
+        request.elo !== undefined && request.elo >= (eloOption?.min ?? LOWEST_ELO)
       )
       this.setOption(
         'Skill Level',
         request.elo !== undefined
-          ? Math.round((request.elo - 400) / 100)
+          ? skillLevel(request.elo)
           : (this.options.find((option) => option.name === 'Skill Level')?.max ?? 20)
       )
-      if (request.elo !== undefined && request.elo >= (eloOption?.min ?? 1320))
+      if (request.elo !== undefined && request.elo >= (eloOption?.min ?? LOWEST_ELO))
         this.setOption('UCI_Elo', request.elo)
       // A review owns one engine and one game. Preserve its transposition table
       // between related positions, but reset independent searches as before.
@@ -461,13 +476,18 @@ export class UciEngine {
             ? `position fen ${request.history.initialFen}${request.history.moves.length ? ' moves ' + request.history.moves.join(' ') : ''}`
             : `position fen ${request.fen}`
         )
+        // Nobody knows how someone's own engine weakens itself, so that one keeps its time.
+        const picked =
+          this.profile.bundled && request.elo !== undefined
+            ? ` depth ${levelDepth(request.elo)}`
+            : ''
         const limit =
           request.nodes !== undefined
             ? `nodes ${request.nodes}`
             : request.clock
-              ? clockLimit(request.clock)
+              ? clockLimit(request.clock) + picked
               : request.moveTime
-                ? `movetime ${request.moveTime}`
+                ? `movetime ${request.moveTime}${picked}`
                 : request.depth === 0
                   ? 'infinite'
                   : `depth ${request.depth}`

@@ -485,6 +485,100 @@ async function namePlayers(page: Page): Promise<void> {
   await button('Plyhouse home').click()
 }
 
+/**
+ * At a level, Stockfish knows its reply at once. Your own piece still arrives first, and nobody's
+ * clock runs until then. Here, every answer comes at once, and the test decides about the score.
+ */
+async function answerAtOnce(page: Page, app: ElectronApplication): Promise<void> {
+  const button = (name: string | RegExp): Locator =>
+    page.getByRole('button', { name, exact: typeof name === 'string' })
+  const says = (text: string): Promise<void> => page.getByText(text, { exact: true }).waitFor()
+  type Score = { atFullStrength?: number }
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('plyhouse:search')
+    ipcMain.handle('plyhouse:search', (_, { id, elo, history }: SearchRequest) => {
+      const bestMove = ['e2e4', 'e7e5', 'g1f3', 'a7a6'][history!.moves.length] ?? 'b7b6'
+      const cp = elo === undefined ? ((globalThis as Score).atFullStrength ?? 0) : 0
+      const line = { depth: 1, multipv: 1, cp, mate: null, nodes: 1, nps: 1, pv: [bestMove] }
+      return { id, bestMove, lines: [line], elapsedMs: 0, engineName: 'Stockfish 19' }
+    })
+  })
+  const score = (cp: number): Promise<void> =>
+    app.evaluate((_, cp) => void ((globalThis as Score).atFullStrength = cp), cp)
+  /** Clicks squares and buttons, each some milliseconds after the one before. */
+  const clicks = (names: string[], pause: number): Promise<void> =>
+    page.evaluate(
+      async ([names, pause]) => {
+        for (const name of names as string[]) {
+          const buttons = [...document.querySelectorAll<HTMLElement>('button')]
+          buttons
+            .find(({ dataset, innerText }) => dataset.square === name || innerText.trim() === name)!
+            .click()
+          await new Promise((resolve) => setTimeout(resolve, pause as number))
+        }
+      },
+      [names, pause] as const
+    )
+  const pieceOn = (square: string): Promise<string | null> =>
+    page.locator(`[data-square="${square}"]`).getAttribute('aria-label')
+
+  await button('Chess').click()
+  await button(/^Play the computer/).click()
+  await button('White').click()
+  await button('1 min').click()
+  await button('Start game').click()
+  await says('Your move')
+  await clicks(['e2'], 20)
+  const waited = await page.evaluate(async () => {
+    const [d2, e4, e5] = ['d2', 'e4', 'e5'].map((name) =>
+      document.querySelector<HTMLElement>(`[data-square="${name}"]`)!
+    )
+    const reply = new Promise<number>((resolve) =>
+      new MutationObserver(() => resolve(performance.now())).observe(e5, {
+        attributeFilter: ['aria-label']
+      })
+    )
+    const start = performance.now()
+    e4.click()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    // Too early to select a piece. And a minute later, one of the two would have lost on time.
+    d2.click()
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 61_000
+    return (await reply) - start
+  })
+  assert.ok(waited >= 200, `The reply came after ${waited} ms, while the piece still slides.`)
+  await says('Your move')
+  const computer = page.locator('.ph-clock').filter({ hasText: 'Stockfish' })
+  assert.equal(await computer.locator('.ph-time').innerText(), '1:00')
+  assert.equal(await page.locator('[data-square][aria-pressed="true"]').count(), 0)
+
+  // Taken back before the reply.
+  await clicks(['d2', 'd4', 'Take back'], 40)
+  await page.waitForTimeout(400)
+  await says('Your move')
+  assert.deepEqual([await pieceOn('d4'), await pieceOn('a6')], ['d4 empty', 'a6 empty'])
+  await clicks(['d2', 'd4'], 40)
+  await page.locator('[data-square="a6"][aria-label="a6 black pawn"]').waitFor()
+
+  // At its level the engine sees an even game, but only its full strength counts here.
+  await score(-300)
+  await button('Offer draw').click()
+  await page.getByText('declined the draw').waitFor()
+  await clicks(['h2', 'h3', 'Resign', 'Confirm resign'], 40)
+  await says('You lost')
+  await page.waitForTimeout(400)
+  assert.equal(await pieceOn('b6'), 'b6 empty')
+
+  await button('Rematch').click()
+  await page.locator('[data-square="e4"][aria-label="e4 white pawn"]').waitFor()
+  await clicks(['e7', 'e5'], 40)
+  await page.locator('[data-square="f3"][aria-label="f3 white knight"]').waitFor()
+  await score(30)
+  await button('Offer draw').click()
+  await says('Draw')
+}
+
 /** Each game offers its own engines, and an engine match says who thinks in few words. */
 async function checkEngines(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
@@ -742,6 +836,7 @@ async function keepTime(page: Page, app: ElectronApplication): Promise<void> {
   await says('0:01')
   await answer({ bestMove: 'e7e5', elapsedMs: 3500 })
   await says('0:57')
+  await says('Your move')
   await skipMinute()
   await page.getByText(/^Black wins on time/).waitFor()
 
@@ -1377,6 +1472,7 @@ async function main(): Promise<void> {
     await withApp(sounds, addCheckersEngine)
     await askAboutEngine(foreign)
     await withApp(sounds, keepTime)
+    await withApp(sounds, answerAtOnce)
     await withApp(sounds, setUpMatch)
     await withApp(sounds, checkVersion)
     await withApp(sounds, keepWayOut)
@@ -1413,7 +1509,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
+        'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, replies at a level, draw offers, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
