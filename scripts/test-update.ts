@@ -87,6 +87,8 @@ interface Offer {
   breakAfter: (bytes: number) => void
   /** How often somebody asked for the whole download since the last time. */
   wholeFiles: () => number
+  /** How often the app has looked for a new version. */
+  checks: () => number
 }
 
 /** Offers the download as a newer version, like the files of a GitHub release. */
@@ -98,12 +100,16 @@ async function offer(info: string): Promise<Offer> {
   let signed = ''
   let left = Infinity
   let whole = 0
+  let checks = 0
   const sockets = new Set<Socket>()
   const server = createServer(async (request, response) => {
     response.on('error', () => {})
     const name = basename(new URL(request.url!, 'http://localhost').pathname)
     if (name === info) return void response.end(feed)
-    if (name === 'signature.json') return void response.end(signed)
+    if (name === 'signature.json') {
+      checks++
+      return void response.end(signed)
+    }
     const file = join(downloads, name)
     if (!existsSync(file)) return void response.writeHead(404).end()
     const { size } = statSync(file)
@@ -142,7 +148,8 @@ async function offer(info: string): Promise<Offer> {
       const count = whole
       whole = 0
       return count
-    }
+    },
+    checks: () => checks
   }
 }
 
@@ -303,7 +310,7 @@ async function followDownload(page: Page, breakConnection: () => void): Promise<
 }
 
 async function selfUpdate(installed: Installed): Promise<void> {
-  const { server, url, signedBy, breakAfter, wholeFiles } = await offer(installed.info)
+  const { server, url, signedBy, breakAfter, wholeFiles, checks } = await offer(installed.info)
   try {
     for (const restart of [false, true]) {
       console.log(restart ? 'Restart now' : 'Quit')
@@ -317,6 +324,11 @@ async function selfUpdate(installed: Installed): Promise<void> {
       const page = await installed.open()
       if (!restart) {
         await refusesStranger(page)
+        // The app also looks by itself, 5 seconds after it opens. Right after the broken connection,
+        // that would start the download again before "Try again" does. When About Plyhouse asks at
+        // the same moment, both share one answer.
+        for (let wait = 0; checks() < 2 && wait < 100; wait++) await sleep(100)
+        await sleep(500)
         signedBy(owner)
         await followDownload(page, () => breakAfter(0))
       }
