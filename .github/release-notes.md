@@ -1,13 +1,16 @@
-## What's new in 1.6.1
+## What's new in 1.7
 
-Messages no longer push the page around, and errors say in plain words what went wrong and what to do.
+Boards and chess sets made for Plyhouse, your own pieces from a folder, and reviews in about half the time.
 
-- **A new version** shows as a small button beside the name on Home. It opens About Plyhouse, where you restart or download.
-- **Pasted screenshots** open without a bar on top. Whose turn it is, which side is at the bottom and **Correct the pieces** are beside the board, where the moves will be.
-- **Errors** are a small card above the page instead of a wide red bar. For example, a study that can't be saved says why and has a button to try again, and a pasted game with a mistake names the wrong move and where it is.
-- **Dialogs** keep their size when something goes wrong in them.
+- **Nine new boards**, from plywood and smoked oak to linen, midnight and polished stone. **Match app** stays the default. If you used one of the old boards, you get the new one that comes closest.
+- **Five new chess sets**: Club, Boxwood, Stencil, Folded and Pixel. They replace the sets by other people. Cburnett stays the default.
+- **Your own pieces.** **Customize → Pieces → Add your own** takes a folder with twelve pictures, named like `wk.png` or `white-king.svg`. They stay on your computer.
+- **Reviews about twice as fast.** Plyhouse now runs the desktop version of Stockfish 19. It finds the same moves and gives the same grades, and needs less memory.
+- **Three engine arrows.** The first three lines have an arrow each. The thicker the arrow, the better the move.
+- **Fairer grades.** Taking a piece back is no longer called Great just because nothing else was good. In checkers, Book is only for opening moves that hold up. Choose **Review again** for games you have already reviewed.
+- **Calmer drawing.** Marks and arrows appear when you let go of the mouse button and fade when you take them away.
 
-Version 1.6 brought own times for every player and engine, faster screenshots and signed updates: [What's new in 1.6](https://github.com/AdminGodZ/Plyhouse/releases/tag/v1.6.0).
+This update downloads about 80 MB, because the engine is new. Later ones are small again.
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 
