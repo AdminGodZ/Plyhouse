@@ -16,15 +16,10 @@ const SHAFT = 0.15
 export function BoardArrow({
   points,
   color,
-  opacity = 0.85,
-  outline,
   leaving
 }: {
   points: BoardPoint[]
   color: string
-  opacity?: number
-  /** A thin edge around the arrow, so a light arrow stays visible on light squares. */
-  outline?: string
   /** It has just gone, and fades. */
   leaving?: boolean
 }): React.JSX.Element | null {
@@ -50,26 +45,7 @@ export function BoardArrow({
     .map((point) => point.join(','))
     .join(' ')
   return (
-    <g opacity={opacity} data-leaving={leaving || undefined}>
-      {outline ? (
-        <>
-          <polyline
-            points={shaft}
-            fill="none"
-            stroke={outline}
-            strokeWidth={SHAFT + 0.05}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <polygon
-            points={head}
-            fill={outline}
-            stroke={outline}
-            strokeWidth={0.05}
-            strokeLinejoin="round"
-          />
-        </>
-      ) : null}
+    <g opacity={0.85} data-leaving={leaving || undefined}>
       <polyline
         points={shaft}
         fill="none"

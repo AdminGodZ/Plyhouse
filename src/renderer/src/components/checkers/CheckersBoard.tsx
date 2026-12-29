@@ -2,6 +2,7 @@ import { memo, useMemo, useState } from 'react'
 import { GAMES, type PlayableMove } from '../../../../shared/games'
 import { parseFen, pieceAt } from '../../../../shared/games/checkers'
 import { CheckersPieceArt } from './CheckersPieceArt'
+import { cellOf, pathOf, squareAt } from './squares'
 import type { Arrow, Classification, Side } from '../../../../shared/types'
 import { boardImage, useBoardAppearance } from '@/components/chess/piece-theme'
 import { BoardOverlay, SquareMark } from '@/components/board/BoardOverlay'
@@ -15,8 +16,6 @@ export interface CheckersBoardProps {
   previousFen?: string
   /** The last move in Regicide's text (`11x18x25`). */
   lastMove?: string
-  /** The engine's best move, drawn through every landing square. */
-  bestMove?: string
   /** What someone drew: arrows, and marks as arrows from a square to itself. */
   arrows?: Arrow[]
   /** The review's grade of the last move. */
@@ -33,18 +32,6 @@ export interface CheckersBoardProps {
 const SQUARES = Array.from({ length: 32 }, (_, i) => String(i + 1))
 const NO_ARROWS: Arrow[] = []
 
-/** Row and column (from Black's side, top-left) of a square numbered 1–32. */
-function cellOf(square: number): [number, number] {
-  const row = Math.floor((square - 1) / 4)
-  const k = (square - 1) % 4
-  return [row, row % 2 === 0 ? 2 * k + 1 : 2 * k]
-}
-function squareAt(row: number, col: number): number | null {
-  return (row + col) % 2 === 1 ? row * 4 + Math.floor(col / 2) + 1 : null
-}
-const pathOf = (move?: string): number[] =>
-  move ? move.split(/[-x:]/).map(Number).filter(Number.isFinite) : []
-
 export const CheckersBoard = memo(function CheckersBoard(
   props: CheckersBoardProps
 ): React.JSX.Element {
@@ -52,7 +39,6 @@ export const CheckersBoard = memo(function CheckersBoard(
     fen,
     previousFen,
     lastMove,
-    bestMove,
     arrows = NO_ARROWS,
     classification,
     orientation,
@@ -232,7 +218,6 @@ export const CheckersBoard = memo(function CheckersBoard(
         {cells}
       </div>
       <BoardOverlay
-        bestMove={pathOf(bestMove).map(point)}
         arrows={drawing.arrows}
         path={(from, to) => [point(Number(from)), point(Number(to))]}
       />

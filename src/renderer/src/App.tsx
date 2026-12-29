@@ -4,6 +4,7 @@ import { usePlyhouse } from '@/hooks/use-plyhouse'
 import { useUpdateNotice } from '@/hooks/use-update-notice'
 import { ChessBoard } from '@/components/chess/ChessBoard'
 import { CheckersBoard } from '@/components/checkers/CheckersBoard'
+import { EngineArrows } from '@/components/board/EngineArrows'
 import { gameKind, rulesFor, type GameKind } from '../../shared/games'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -192,7 +193,6 @@ export default function App(): React.JSX.Element {
   const orientation = c.preferences.orientation
   const review = c.reviewMoves.find((m) => m.nodeId === node.id)
   const analyzing = c.mode === 'analyze'
-  const live = c.liveLines[0]
   // No engine help while playing; in a match the bar follows the analysis engine.
   // One engine at a time drives the bar: the live engine while it runs, else the game review.
   const evalLine = analyzing
@@ -207,8 +207,10 @@ export default function App(): React.JSX.Element {
   const finished = outcome
     ? { result: outcome.result, whiteScore: rulesFor(c.game).whiteScore(outcome.result) ?? 0.5 }
     : undefined
-  const bestMove =
-    analyzing && c.liveEnabled && c.preferences.showArrows ? live?.pv?.[0] : undefined
+  const engineMoves =
+    analyzing && c.liveEnabled && c.preferences.showArrows
+      ? c.liveLines.flatMap((line) => line.pv[0] ?? []).join(' ')
+      : ''
   const turn = rulesFor(c.game).turn(node.fen)
   const isPlay = c.mode === 'play'
   const botTurn =
@@ -276,6 +278,11 @@ export default function App(): React.JSX.Element {
                               />
                             )}
                             <div className="ph-board-size" key={c.game.id}>
+                              <EngineArrows
+                                moves={engineMoves}
+                                kind={gameKind(c.game)}
+                                orientation={orientation}
+                              />
                               {gameKind(c.game) === 'checkers' ? (
                                 <CheckersBoard
                                   fen={node.fen}
@@ -284,7 +291,6 @@ export default function App(): React.JSX.Element {
                                   }
                                   lastMove={node.uci}
                                   arrows={node.arrows}
-                                  bestMove={bestMove}
                                   classification={analyzing ? review?.classification : undefined}
                                   orientation={orientation}
                                   disabled={disabled}
@@ -297,7 +303,6 @@ export default function App(): React.JSX.Element {
                                   orientation={orientation}
                                   lastMove={node.uci}
                                   arrows={node.arrows}
-                                  bestMove={bestMove}
                                   classification={analyzing ? review?.classification : undefined}
                                   disabled={disabled}
                                   onMove={c.makeMove}

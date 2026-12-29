@@ -14,7 +14,6 @@ export interface ChessBoardProps {
   lastMove?: string
   /** What someone drew: arrows, and marks as arrows from a square to itself. */
   arrows?: Arrow[]
-  bestMove?: string
   classification?: Classification
   disabled?: boolean
   onMove: (from: string, to: string, promotion?: string) => void
@@ -176,7 +175,6 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
     orientation,
     lastMove,
     arrows = NO_ARROWS,
-    bestMove,
     classification,
     disabled,
     onMove,
@@ -517,11 +515,7 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
           })
         )}
       </div>
-      <BoardOverlay
-        bestMove={bestMove ? path(bestMove.slice(0, 2), bestMove.slice(2, 4)) : []}
-        arrows={drawing.arrows}
-        path={path}
-      />
+      <BoardOverlay arrows={drawing.arrows} path={path} />
       {classification && lmTo && <MoveBadge quality={classification} {...pos(lmTo)} />}
       {pending && (
         <Promotion

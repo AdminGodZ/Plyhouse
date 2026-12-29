@@ -600,11 +600,11 @@ function AnalysisSettings({
           </SettingRow>
         ) : null}
         <div className="flex items-center justify-between">
-          <Label htmlFor="best-arrows" className="text-xs font-normal text-muted-foreground">
-            Best-move arrow
+          <Label htmlFor="engine-arrows" className="text-xs font-normal text-muted-foreground">
+            Engine arrows
           </Label>
           <Switch
-            id="best-arrows"
+            id="engine-arrows"
             checked={c.preferences.showArrows}
             onCheckedChange={(showArrows) => c.setPreferences({ showArrows })}
           />
