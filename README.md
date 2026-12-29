@@ -166,7 +166,7 @@ An engine is a program, so Plyhouse only starts those you added on this computer
 <details>
 <summary><strong>Custom engines, playing strength and endgame databases</strong></summary>
 
-Stockfish 19 and Stockfish 19 Lite run as separate JavaScript/WebAssembly processes from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Your own copy of Stockfish 19 shows up as **Your Stockfish 19**.
+Stockfish 19 is the official program of the [Stockfish developers](https://stockfishchess.org), unchanged. Stockfish 19 Lite has a much smaller network and runs as JavaScript/WebAssembly from [Stockfish.js 19.0.1](THIRD_PARTY_NOTICES.md). Where the full Stockfish doesn't start, for example because an antivirus program blocks it, Lite takes its place and Plyhouse says so. Your own copy of Stockfish 19 shows up as **Your Stockfish 19**.
 
 A native Stockfish 19 or newer can also review games if it passes inspection. Plyhouse checks the engine identity and its support for hash size, threads, at least three candidate lines (MultiPV) and win/draw/loss scores. For other custom engines, Plyhouse switches to the included Stockfish 19 for review. The review panel names the engine it will use.
 
@@ -269,7 +269,7 @@ npm run build:regicide
 npm run dev
 ```
 
-The same command builds [checkerboard-host](native/checkerboard-host.cpp), which runs people's own checkers engines. For chess and local two-player checkers, skip it. The locked npm dependencies include both Stockfish builds. Plyhouse marks Regicide as unavailable until its executable is built.
+The same command builds [checkerboard-host](native/checkerboard-host.cpp), which runs people's own checkers engines. For chess and local two-player checkers, skip it. `npm ci` also downloads the official Stockfish for your system and checks it against a [fixed checksum](scripts/fetch-stockfish.ts). Stockfish Lite is one of the npm dependencies. Plyhouse marks Regicide as unavailable until its executable is built.
 
 <details>
 <summary><strong>Development workflow and engine builds</strong></summary>
@@ -285,6 +285,7 @@ The [Regicide build script](scripts/build-regicide.ts) checks `REGICIDE_SRC` fir
 | `REGICIDE_SRC`          | Build a specific local checkout as it stands.                                                                          |
 | `REGICIDE_REF`          | Select a branch, tag or commit for the cached clone. The default follows the remote's default branch.                  |
 | `REGICIDE_TARGET_FLAGS` | Override the portable CPU flags. The defaults include `-mcpu=apple-m1` on Apple Silicon and `-march=x86-64-v2` on x64. |
+| `ENGINE_ARCH`           | Build for the other kind of Mac: `arm64` or `x64`. `npm run fetch:stockfish` reads it, too.                            |
 
 The script places both executables and `build-info.json` in `resources/engines/regicide/<platform>-<arch>/`, then checks that Regicide returns a move and that the host runs a [small test engine](native/test-engine.cpp).
 
@@ -327,7 +328,7 @@ npm run build:linux    # AppImage and .deb
 npm run build:mac      # .dmg
 ```
 
-The [package configuration](electron-builder.yml) includes Plyhouse's MIT license, both Stockfish builds and their GPL license, the platform's Regicide binary and its MIT license, and third-party notices. Your own engines stay on your computer.
+The [package configuration](electron-builder.yml) includes Plyhouse's MIT license, both Stockfish engines and their GPL license, the platform's Regicide binary and its MIT license, and third-party notices. Your own engines stay on your computer.
 
 <details>
 <summary><strong>Releasing</strong></summary>

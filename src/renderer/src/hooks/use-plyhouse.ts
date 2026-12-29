@@ -318,7 +318,7 @@ export function usePlyhouse(): PlyhouseController {
         setEngines(engines)
         setProblem({
           title: 'Stockfish 19 doesn’t start',
-          text: 'Stockfish 19 Lite takes its place, which plays weaker. An antivirus program may be blocking the full one.'
+          text: 'The weaker Stockfish 19 Lite takes its place. An antivirus program may be blocking the full one.'
         })
       }),
     [api]
