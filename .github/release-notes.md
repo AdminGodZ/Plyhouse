@@ -1,16 +1,10 @@
-## What's new in 1.7
+## What's new in 1.8
 
-Boards and chess sets made for Plyhouse, your own pieces from a folder, and reviews in about half the time.
+Checkers gets its own choice of pieces, and a broken connection no longer ends an update.
 
-- **Nine new boards**, from plywood and smoked oak to linen, midnight and polished stone. **Match app** stays the default. If you used one of the old boards, you get the new one that comes closest.
-- **Five new chess sets**: Club, Boxwood, Stencil, Folded and Pixel. They replace the sets by other people. Cburnett stays the default.
-- **Your own pieces.** **Customize → Pieces → Add your own** takes a folder with twelve pictures, named like `wk.png` or `white-king.svg`. They stay on your computer.
-- **Reviews about twice as fast.** Plyhouse now runs the desktop version of Stockfish 19. It finds the same moves and gives the same grades, and needs less memory.
-- **Three engine arrows.** The first three lines have an arrow each. The thicker the arrow, the better the move.
-- **Fairer grades.** Taking a piece back is no longer called Great just because nothing else was good. In checkers, Book is only for opening moves that hold up. Choose **Review again** for games you have already reviewed.
-- **Calmer drawing.** Marks and arrows appear when you let go of the mouse button and fade when you take them away.
-
-This update downloads about 80 MB, because the engine is new. Later ones are small again.
+- **Eight sets of checkers pieces.** **Customize → Pieces** has a switch for chess and checkers, and each game keeps its own set. Club, Boxwood, Stencil, Folded and Pixel match the chess sets of the same name. Tournament is red and ivory, and Regent is steel and marble for the two stone boards. Plain stays the default.
+- **Updates go on by themselves.** When the connection breaks, Plyhouse stays in the app and tries again every minute, or at once with **Try again**. It normally loads only what changed. This works for updates that start from this version, on Windows and with the AppImage.
+- **Clearer credits.** The credit for the Cburnett chess pieces only shows where you choose pieces, and no longer beside every board.
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 
