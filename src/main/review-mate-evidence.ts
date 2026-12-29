@@ -8,7 +8,7 @@ import { projectPlayedAfter } from '../shared/played-root-projection'
 import type { GameDocument, ReviewReport, EngineProfile, EngineLine } from '../shared/types'
 import { bundledEngines } from './bundled-engines'
 import type { EvidenceSnapshot } from './mate-evidence-assets'
-import { rules, type ConfirmationFrame } from './mate-evidence-core'
+import { Replay, type ConfirmationFrame } from './mate-evidence-core'
 import { object } from './mate-evidence-wire'
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
@@ -150,11 +150,12 @@ export function validateMateEvidence(
       !Number.isFinite(Date.parse(x.capturedAt))
     )
       return null
-    const board = new Chess(b.initialFen)
-    for (const m of history) board.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] })
+    const replay = new Replay(b.initialFen, history),
+      board = replay.board
     if (board.fen() !== b.parentFen) return null
     const mover = board.turn()
-    board.move({ from: b.move.slice(0, 2), to: b.move.slice(2, 4), promotion: b.move[4] })
+    let before = replay.rules()
+    replay.play(b.move)
     if (board.fen() !== b.afterFen) return null
     if (x.root !== null) {
       if (!isEvidenceLine(x.root) || x.root.pv[0] !== b.move || !isEvidenceLine(x.projectedChild))
@@ -164,29 +165,23 @@ export function validateMateEvidence(
         JSON.stringify(x.projectedChild)
       )
         return null
-      const pv = new Chess(b.initialFen)
-      for (const m of history) pv.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] })
-      for (const m of x.root.pv) {
-        const actor = pv.turn()
-        const r = rules(pv)
+      for (const [i, m] of x.root.pv.entries()) {
+        const actor = i ? board.turn() : mover
+        // The first move of the line is the move of the game, which is on the board already.
+        if (i) replay.play(m)
+        const after = replay.rules()
         if (
           x.status === 'supported' &&
-          ((r.automatic && r.automatic !== 'checkmate') || (r.claimable && pv.turn() !== mover))
+          ([before, after].some((r) => r.automatic && r.automatic !== 'checkmate') ||
+            (actor !== mover && (before.claimable || after.claimable)))
         )
           return null
-        pv.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] })
-        const after = rules(pv)
-        if (
-          x.status === 'supported' &&
-          ((after.automatic && after.automatic !== 'checkmate') ||
-            (actor !== mover && after.claimable))
-        )
-          return null
+        before = after
       }
       if (
         x.status === 'supported' &&
-        (!pv.isCheckmate() ||
-          pv.turn() === mover ||
+        (!board.isCheckmate() ||
+          board.turn() === mover ||
           x.root.mate === null ||
           x.root.mate * (mover === 'w' ? 1 : -1) <= 0 ||
           x.root.pv.length !== 2 * Math.abs(x.root.mate) - 1)
