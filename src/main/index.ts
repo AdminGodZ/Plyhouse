@@ -57,6 +57,7 @@ const HANGS_MS = 5000
 const PICTURES = ['png', 'jpg', 'jpeg', 'webp']
 const FIRST_UPDATE_CHECK_MS = 5000
 const UPDATE_CHECK_MS = 12 * 60 * 60 * 1000
+const UPDATE_RETRY_MS = 60 * 1000
 const updates = new Updates({
   current: app.getVersion(),
   installer: updateInstaller(packageKind(), (percent) =>
@@ -470,6 +471,7 @@ app
       const check = (): void => void updates.check().catch(() => undefined)
       setTimeout(check, FIRST_UPDATE_CHECK_MS)
       setInterval(check, UPDATE_CHECK_MS)
+      setInterval(() => void updates.retry().catch(() => undefined), UPDATE_RETRY_MS)
     }
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

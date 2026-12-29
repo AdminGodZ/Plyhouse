@@ -316,7 +316,9 @@ export default function HomePage({
         <div className="ph-brand">
           <PlyhouseMark className="size-7 text-primary-ink" />
           Plyhouse
-          {update && <UpdateHint key={update.version} notice={update} onOpen={onAbout} />}
+          {update && !['wait', 'refuse'].includes(update.action) && (
+            <UpdateHint key={update.version} notice={update} onOpen={onAbout} />
+          )}
         </div>
         <div
           className="ph-segmented ph-game-picker"

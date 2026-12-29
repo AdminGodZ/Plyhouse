@@ -1,3 +1,4 @@
+import { RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -7,10 +8,14 @@ import type { UpdateCheck, UpdateNotice } from '../../../../shared/types'
 
 type Found = UpdateCheck | { state: 'checking' } | { state: 'offline' }
 
+const STATES = {
+  wait: 'downloading',
+  restart: 'ready',
+  retry: 'stopped',
+  download: 'available'
+} as const
 const fromNotice = ({ version, action }: UpdateNotice): Found =>
-  action === 'refuse'
-    ? { state: 'unsigned' }
-    : { state: action === 'restart' ? 'ready' : 'available', version }
+  action === 'refuse' ? { state: 'unsigned' } : { state: STATES[action], version }
 
 async function askForUpdates(): Promise<Found> {
   try {
@@ -51,7 +56,8 @@ function Words({ id, text }: { id: string; text: string }): React.JSX.Element {
 
 /**
  * The name and the version of this copy. It looks for a newer one as soon as it shows, and the logo
- * tells how that goes: its squares walk, a new version is a new square, and a download fills it.
+ * tells how that goes: its squares walk, a new version is a new square, and a download fills it. A
+ * download that stopped starts again right away.
  */
 export function VersionCheck({
   version,
@@ -61,7 +67,7 @@ export function VersionCheck({
   notice: UpdateNotice | null
 }): React.JSX.Element {
   const [answer, setAnswer] = useState<Found>(() =>
-    notice ? fromNotice(notice) : { state: 'checking' }
+    notice && notice.action !== 'retry' ? fromNotice(notice) : { state: 'checking' }
   )
   const [percent, setPercent] = useState<number | null>(null)
   const [opened, setOpened] = useState(false)
@@ -80,8 +86,9 @@ export function VersionCheck({
     }
   }, [checking])
 
-  // A download can end, well or not, while this is open.
-  const found = checking || !notice ? answer : fromNotice(notice)
+  // A download can end, well or not, while this is open. Without a connection, there is no other try.
+  const offline = answer.state === 'offline' && notice?.action === 'retry'
+  const found = checking || offline || !notice ? answer : fromNotice(notice)
   const newer = 'version' in found ? found.version : ''
   const text = {
     checking: 'Checking for updates…',
@@ -89,6 +96,7 @@ export function VersionCheck({
     offline: 'Couldn’t reach GitHub. Are you online?',
     unsigned: 'Unsigned update. Don’t install it.',
     downloading: `Downloading ${newer}${percent === null ? '…' : `, ${Math.floor(percent)}%`}`,
+    stopped: `The download of ${newer} stopped.`,
     available: opened ? 'Quit Plyhouse, then open the download.' : `Version ${newer} is available.`,
     ready: `${newer} is ready. It installs when you quit.`
   }[found.state]
@@ -98,7 +106,7 @@ export function VersionCheck({
         ref={logoRef}
         style={
           {
-            '--done': found.state === 'downloading' ? (percent ?? 0) / 100 : 1
+            '--done': ['downloading', 'stopped'].includes(found.state) ? (percent ?? 0) / 100 : 1
           } as React.CSSProperties
         }
       >
@@ -120,6 +128,12 @@ export function VersionCheck({
           {['current', 'offline', 'unsigned'].includes(found.state) && (
             <Button size="sm" variant="outline" onClick={() => setAnswer({ state: 'checking' })}>
               Check again
+            </Button>
+          )}
+          {found.state === 'stopped' && (
+            <Button size="sm" onClick={() => setAnswer({ state: 'checking' })}>
+              <RotateCw />
+              Try again
             </Button>
           )}
           {(found.state === 'available' || found.state === 'ready') && (

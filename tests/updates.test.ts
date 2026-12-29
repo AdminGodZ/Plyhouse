@@ -18,8 +18,8 @@ const release = (version: string): Release => ({ version, files: {} })
 function setup(
   installer: UpdateInstaller | null,
   latest: () => Promise<Release> = async () => release('1.2.0')
-): { updates: Updates; announced: (UpdateNotice | null)[] } {
-  const announced: (UpdateNotice | null)[] = []
+): { updates: Updates; announced: UpdateNotice[] } {
+  const announced: UpdateNotice[] = []
   const updates = new Updates({
     current: '1.1.0',
     installer,
@@ -74,34 +74,48 @@ test('an update downloads first, and only then asks for a restart', async () => 
   assert.deepEqual(await updates.check(), { state: 'downloading', version: '1.2.0' })
   assert.deepEqual(await updates.check(), { state: 'downloading', version: '1.2.0' })
   updates.installAndRestart()
-  assert.deepEqual([starts, installs, announced], [1, 0, []])
+  const wait = { version: '1.2.0', action: 'wait' }
+  assert.deepEqual([starts, installs, announced], [1, 0, [wait]])
   finish()
   await new Promise((resolve) => setImmediate(resolve))
-  assert.deepEqual(announced, [{ version: '1.2.0', action: 'restart' }])
+  assert.deepEqual(announced, [wait, { version: '1.2.0', action: 'restart' }])
   assert.deepEqual(await updates.check(), { state: 'ready', version: '1.2.0' })
   updates.installAndRestart()
   assert.deepEqual([starts, installs], [1, 1])
 })
 
-test('a failed download offers the file, and the next check tries again', () =>
+test('a stopped download starts again, by itself only a few times', () =>
   quiet(async () => {
+    let starts = 0
     let works = false
     const { updates, announced } = setup({
-      start: async () => ({
-        downloaded: works ? Promise.resolve() : Promise.reject(new Error('connection lost'))
-      }),
+      start: async () => {
+        starts++
+        return { downloaded: works ? Promise.resolve() : Promise.reject(new Error('no network')) }
+      },
       installAndRestart: () => assert.fail('nothing to install')
     })
+    const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+    // Nothing has stopped yet.
+    await updates.retry()
+    assert.equal(starts, 0)
     await updates.check()
-    await new Promise((resolve) => setImmediate(resolve))
+    await settle()
     updates.installAndRestart()
+    for (let minute = 0; minute < 10; minute++) {
+      await updates.retry()
+      await settle()
+    }
+    assert.equal(starts, 4)
+    const [wait, retry, restart] = ['wait', 'retry', 'restart'].map((action) => ({
+      version: '1.2.0',
+      action
+    }))
+    assert.deepEqual(announced, [wait, retry, wait, retry, wait, retry, wait, retry])
     works = true
-    await updates.check()
-    await new Promise((resolve) => setImmediate(resolve))
-    assert.deepEqual(announced, [
-      { version: '1.2.0', action: 'download' },
-      { version: '1.2.0', action: 'restart' }
-    ])
+    assert.deepEqual(await updates.check(), { state: 'downloading', version: '1.2.0' })
+    await settle()
+    assert.deepEqual(announced.slice(8), [wait, restart])
   }))
 
 test('a file that is not the signed one is refused, and the next check tries again', () =>
@@ -114,10 +128,13 @@ test('a file that is not the signed one is refused, and the next check tries aga
     await updates.check()
     await new Promise((resolve) => setImmediate(resolve))
     const refused = { version: '1.2.0', action: 'refuse' }
-    assert.deepEqual([announced, updates.notice], [[refused], refused])
+    const wait = { version: '1.2.0', action: 'wait' }
+    assert.deepEqual([announced, updates.notice], [[wait, refused], refused])
     arrives = new Promise(() => {})
+    await updates.retry()
+    assert.deepEqual(updates.notice, refused)
     assert.deepEqual(await updates.check(), { state: 'downloading', version: '1.2.0' })
-    assert.deepEqual([announced, updates.notice], [[refused, null], null])
+    assert.deepEqual(updates.notice, wait)
   }))
 
 test('the updater only starts for a newer version', async () => {
@@ -139,14 +156,15 @@ test('what nobody signed is neither installed nor offered', () =>
     }
   }))
 
-test('when the updater fails, the newest version is still found', () =>
+test('when the updater cannot start, it can try again', () =>
   quiet(async () => {
     const installer: UpdateInstaller = {
       start: () => Promise.reject(new Error('no latest.yml')),
       installAndRestart: () => {}
     }
     const { updates } = setup(installer)
-    assert.deepEqual(await updates.check(), { state: 'available', version: '1.2.0' })
+    assert.deepEqual(await updates.check(), { state: 'stopped', version: '1.2.0' })
+    assert.deepEqual(updates.notice, { version: '1.2.0', action: 'retry' })
     const offline = setup(installer, () => Promise.reject(new Error('offline')))
     await assert.rejects(offline.updates.check(), /offline/)
     assert.deepEqual(offline.announced, [])

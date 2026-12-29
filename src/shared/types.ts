@@ -265,17 +265,18 @@ export interface BootstrapData {
   ownPieces?: OwnPieces[]
 }
 /**
- * A newer version: already downloaded and installed by a restart, one to download, or one whose file
+ * A newer version, and what to do about it. `wait`: it downloads. `restart`: that installs it.
+ * `retry`: its download stopped. `download`: this system needs the file itself. `refuse`: its file
  * was not what Plyhouse's owner signed.
  */
 export interface UpdateNotice {
   version: string
-  action: 'restart' | 'download' | 'refuse'
+  action: 'wait' | 'restart' | 'retry' | 'download' | 'refuse'
 }
 export type UpdateCheck =
   /** `unsigned`: the newest release does not come from Plyhouse's owner. */
   | { state: 'current' | 'unsigned' }
-  | { state: 'downloading' | 'ready' | 'available'; version: string }
+  | { state: 'downloading' | 'stopped' | 'ready' | 'available'; version: string }
 /** What About Plyhouse says about this copy and this computer. */
 export interface AboutInfo {
   version: string
@@ -328,7 +329,7 @@ export interface PlyhouseAPI {
   updateNotice?(): Promise<UpdateNotice | null>
   /** Restarts into the downloaded update, or opens the download in the browser. */
   getUpdate?(): Promise<void>
-  onUpdateNotice?(callback: (notice: UpdateNotice | null) => void): () => void
+  onUpdateNotice?(callback: (notice: UpdateNotice) => void): () => void
   /** How far the update's download is, in percent. */
   onUpdateProgress?(callback: (percent: number) => void): () => void
 }

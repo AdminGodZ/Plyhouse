@@ -381,7 +381,9 @@ export function BoardAppearanceSettings({
             <p className="text-xs text-muted-foreground">
               {pieces.name} pieces{checkers ? ' in chess' : ''}
             </p>
-            {credit ? <p className="text-xs text-muted-foreground">{credit}</p> : null}
+            {credit && tab === 'pieces' ? (
+              <p className="text-xs text-muted-foreground">{credit}</p>
+            ) : null}
           </div>
           <div className="pointer-events-none" aria-hidden="true" inert>
             {checkers ? (

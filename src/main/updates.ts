@@ -27,14 +27,17 @@ export function isNewer(candidate: string, current: string): boolean {
   return at >= 0 && a[at] > b[at]
 }
 
+/** How often a stopped download starts again by itself. Some never work, such as with a full disk. */
+const RETRIES = 3
+
 /**
  * Looks for a newer Plyhouse. Where the system allows it, the update downloads in the background
- * and installs when the app quits. Everywhere else, or when that fails, the app offers the download.
+ * and installs when the app quits. Everywhere else, the app offers the download.
  */
 export class Updates {
   notice: UpdateNotice | null = null
   private checking: Promise<UpdateCheck> | null = null
-  private downloading: string | null = null
+  private stops = 0
 
   constructor(
     private readonly deps: {
@@ -42,8 +45,7 @@ export class Updates {
       installer: UpdateInstaller | null
       /** The newest release. Rejects without a connection, or with an UnsignedRelease. */
       latest: () => Promise<Release>
-      /** Null takes the last one back. */
-      announce: (notice: UpdateNotice | null) => void
+      announce: (notice: UpdateNotice) => void
     }
   ) {}
 
@@ -53,6 +55,11 @@ export class Updates {
     return this.checking
   }
 
+  /** Starts a stopped download again. Call it now and then. */
+  async retry(): Promise<void> {
+    if (this.notice?.action === 'retry' && this.stops <= RETRIES) await this.check()
+  }
+
   /** Call it once every window is closed and saved. */
   installAndRestart(): void {
     if (this.notice?.action === 'restart') this.deps.installer?.installAndRestart()
@@ -60,7 +67,8 @@ export class Updates {
 
   private async run(): Promise<UpdateCheck> {
     if (this.notice?.action === 'restart') return { state: 'ready', version: this.notice.version }
-    if (this.downloading) return { state: 'downloading', version: this.downloading }
+    if (this.notice?.action === 'wait')
+      return { state: 'downloading', version: this.notice.version }
     try {
       return await this.offer(await this.deps.latest())
     } catch (error) {
@@ -77,30 +85,33 @@ export class Updates {
       try {
         const update = await this.deps.installer.start(release)
         if (!update) return { state: 'current' }
-        // It downloads. If that fails, people can still get the file themselves, and the next check
-        // tries again.
-        this.downloading = version
-        if (this.notice?.action === 'refuse') this.deps.announce((this.notice = null))
+        this.announce({ version, action: 'wait' })
         void update.downloaded.then(
           () => this.announce({ version, action: 'restart' }),
           (error) => {
             console.error('Could not download the update:', error)
-            const action = error instanceof UnsignedRelease ? 'refuse' : 'download'
-            this.announce({ version, action })
+            if (error instanceof UnsignedRelease) this.announce({ version, action: 'refuse' })
+            else this.stop(version)
           }
         )
         return { state: 'downloading', version }
       } catch (error) {
         if (error instanceof UnsignedRelease) throw error
         console.error('Could not start the update:', error)
+        this.stop(version)
+        return { state: 'stopped', version }
       }
     }
     this.announce({ version, action: 'download' })
     return { state: 'available', version }
   }
 
+  private stop(version: string): void {
+    this.stops++
+    this.announce({ version, action: 'retry' })
+  }
+
   private announce(notice: UpdateNotice): void {
-    this.downloading = null
     if (this.notice?.version === notice.version && this.notice.action === notice.action) return
     this.notice = notice
     this.deps.announce(notice)

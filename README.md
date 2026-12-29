@@ -69,7 +69,7 @@ When you're online, Plyhouse asks GitHub for a newer version, shortly after it o
 
 Every new version is signed with a key that only the owner of Plyhouse has, and the app checks that before it offers one. Version 1.6 is the first that does.
 
-- **Windows and the Linux AppImage** download it in the background, compare the file with the signature and install it when you quit. **About Plyhouse** shows how far the download is, and its **Restart now** does it right away.
+- **Windows and the Linux AppImage** download it in the background, compare the file with the signature and install it when you quit. **About Plyhouse** shows how far the download is, and its **Restart now** does it right away. If the connection breaks, the download starts again by itself, up to three times, and **Try again** does it at once.
 - **macOS and the Debian package** offer the download in **About Plyhouse**. macOS only lets apps with a paid certificate update themselves. After an update, allow the app once more as on the first start.
 
 A button beside the name on Home tells you that a new version is there, and opens **About Plyhouse**. So does the info button at the top right, which shows your version and looks for a newer one right away. Your games and settings stay.
