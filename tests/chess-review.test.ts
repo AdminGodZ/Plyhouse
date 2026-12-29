@@ -14,7 +14,7 @@ import { EngineManager } from '../src/main/engines'
 import { GameMemory, ReviewMemory } from '../src/main/review-memory'
 import { Storage } from '../src/main/storage'
 import { UciEngine } from '../src/main/uci'
-import { importPgn, mainline } from '../src/shared/game'
+import { addMove, importPgn, mainline, removeNode } from '../src/shared/game'
 import { withRating } from '../src/shared/players'
 import type {
   EngineProfile,
@@ -223,6 +223,47 @@ test('a review is the same for any number of engines, also when one of them stop
   } finally {
     await Promise.all([steady.dispose(), failing.dispose()])
   }
+})
+
+test('a review stays what a new one would say when side lines come and go', async (t) => {
+  const f = await fixture({ remembers: true })
+  t.after(() => f.dispose())
+  const storage = new Storage(f.directory)
+  await storage.initialize()
+  const search = t.mock.method(UciEngine.prototype, 'search')
+  const review = async (study: GameDocument): Promise<ReviewReport> => {
+    // One that knows no moves yet, or it would only repeat what it said before.
+    const manager = new EngineManager(storage, f.path, undefined, undefined, () => 3)
+    search.mock.resetCalls()
+    try {
+      const report = await manager.review(
+        { id: 'review', game: study, engineId: 'stockfish', depth: 6, rating: 1500 },
+        () => {}
+      )
+      assert.ok(search.mock.callCount() >= nodes.length)
+      return { ...report, completedAt: '' }
+    } finally {
+      manager.dispose()
+    }
+  }
+  const report = await review(game)
+  let study: GameDocument = { ...game, review: report }
+  // At the first move, in the opening book, after it and at the last move.
+  const branches = [
+    [game.rootId, 'd4', 'd5'],
+    [nodes[1].id, 'Nf3', 'Nf6'],
+    [nodes[20].id, 'Qc7'],
+    [nodes[34].id, 'Bc8']
+  ]
+  for (const [from, ...moves] of branches)
+    study = moves.reduce((last, move) => addMove(last, move), { ...study, currentId: from })
+  assert.deepEqual(study.review, report)
+  assert.deepEqual(await review(study), report)
+  for (const [from] of branches) {
+    study = removeNode(study, study.nodes[from].children[1])
+    assert.deepEqual(study.review, report)
+  }
+  assert.deepEqual(await review(study), report)
 })
 
 test('a review whose only engine stops says so, and cancelling ends every engine', async () => {
