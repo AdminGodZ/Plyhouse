@@ -3,12 +3,13 @@ import { SETS } from '../lib/pieces'
 import { blob, REPO } from '../lib/site'
 import Brand from './Brand.astro'
 
-// "Colin M. L. Burnett, BSD 3-Clause" becomes "Cburnett pieces by Colin M. L. Burnett (BSD 3-Clause). ".
-const credits = SETS.map(({ name, credit }) => {
-  if (!credit) return ''
+// "Colin M. L. Burnett, BSD 3-Clause" becomes "Cburnett pieces by Colin M. L. Burnett (BSD 3-Clause).",
+// with a link to the text of the license.
+const credits = SETS.flatMap(({ name, credit }) => {
+  if (!credit) return []
   const [author, license] = credit.split(', ')
-  return `${name} pieces by ${author} (${license}). `
-}).join('')
+  return { name, author, license }
+})
 ---
 
 <footer class="wrap">
@@ -19,7 +20,14 @@ const credits = SETS.map(({ name, credit }) => {
     <a href={blob('LICENSE')}>MIT license</a>
     <a href={blob('THIRD_PARTY_NOTICES.md')}>Third-party notices</a>
   </nav>
-  <p>{credits}Mona Sans by GitHub (SIL Open Font License).</p>
+  <p>
+    {credits.map(({ name, author, license }) => (
+      <>
+        {name} pieces by {author} (<a href={blob('build/piece-licenses.txt')}>{license}</a>).{' '}
+      </>
+    ))}
+    Mona Sans by GitHub (SIL Open Font License).
+  </p>
 </footer>
 
 <style>
@@ -50,6 +58,10 @@ const credits = SETS.map(({ name, credit }) => {
     max-width: 78em;
     color: #98a1be;
     font-size: 0.84rem;
+  }
+
+  p a {
+    color: inherit;
   }
 
   @media (max-width: 560px) {
