@@ -4,7 +4,7 @@ import { Chess, type PieceSymbol } from 'chess.js'
 import { ArrowUpDown, Check, Copy, Eraser, RotateCcw } from 'lucide-react'
 import { CheckersPieceArt } from '@/components/checkers/CheckersPieceArt'
 import { ChessPiece } from '@/components/chess/ChessBoard'
-import { boardImage, useBoardAppearance } from '@/components/chess/piece-theme'
+import { boardImage, checkersColors, useBoardAppearance } from '@/components/chess/piece-theme'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SegmentedThumb } from '@/components/ui/segmented'
@@ -138,7 +138,7 @@ export function PositionEditor({
   action: string
   onApply: (fen: string) => void
 }): React.JSX.Element {
-  const { boardStyle, appColor } = useBoardAppearance()
+  const { boardStyle, checkersStyle, appColor } = useBoardAppearance()
   const rules = RULES[kind]
   const [setup, setSetup] = useState<Setup>(() => rules.read(initial))
   const [fen, setFen] = useState(initial)
@@ -265,7 +265,12 @@ export function PositionEditor({
   )
 
   return (
-    <div className="ph-setup" data-kind={kind} data-dragging={!!drag}>
+    <div
+      className="ph-setup"
+      data-kind={kind}
+      data-dragging={!!drag}
+      style={kind === 'checkers' ? checkersColors(checkersStyle.id) : undefined}
+    >
       <div className="ph-setup-board">
         {tray(top)}
         <div

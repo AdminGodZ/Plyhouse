@@ -1,7 +1,7 @@
 /** Boxwood: turned on a lathe. Every part is round, so the light runs across it. */
 import { turned, type PieceSet, type PieceType } from './outline'
 
-const COLORS = {
+export const COLORS = {
   w: {
     // From the left edge to the right one.
     wood: ['#b5823f', '#e3bb78', '#fae6b9', '#e9c587', '#c79550', '#96652c'],

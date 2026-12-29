@@ -4,8 +4,9 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BOARD_FOLDER, drawBoards, STONE } from '../scripts/draw-boards'
-import { drawPieces, PIECE_FOLDER } from '../scripts/draw-pieces'
+import { ASSETS, drawPieces } from '../scripts/draw-pieces'
 import { Storage } from '../src/main/storage'
+import { CHECKERS_STYLES } from '../src/shared/appearance'
 import type { Preferences } from '../src/shared/types'
 import { defaultPreferences, validatePreferences } from '../src/shared/validation'
 
@@ -17,12 +18,14 @@ test('older preferences gain Cburnett and Translucent without resetting existing
     orientation: 'b'
   }
   delete legacy.pieceStyle
+  delete legacy.checkersStyle
   delete legacy.boardStyle
   delete legacy.appColor
   delete legacy.soundStyle
   delete legacy.soundVolume
   const restored = validatePreferences(legacy as Preferences)
   assert.equal(restored.pieceStyle, 'cburnett')
+  assert.equal(restored.checkersStyle, 'plain')
   assert.equal(restored.boardStyle, 'translucent')
   assert.equal(restored.appColor, '#858585')
   assert.equal(restored.soundStyle, 'auto')
@@ -40,7 +43,10 @@ test('unknown style identifiers and asset paths fall back to defaults, keeping o
     { boardStyle: 'unknown-board' },
     { boardStyle: 'constructor' },
     { pieceStyle: 'constructor' },
-    { pieceStyle: 'alpha' }
+    { pieceStyle: 'alpha' },
+    { checkersStyle: '../plain' },
+    { checkersStyle: 'constructor' },
+    { checkersStyle: 'cburnett' }
   ]) {
     const restored = validatePreferences({
       ...defaultPreferences,
@@ -48,6 +54,7 @@ test('unknown style identifiers and asset paths fall back to defaults, keeping o
       ...patch
     } as Preferences)
     assert.equal(restored.pieceStyle, 'cburnett')
+    assert.equal(restored.checkersStyle, 'plain')
     assert.equal(restored.boardStyle, 'translucent')
     assert.equal(restored.depth, 7)
   }
@@ -88,15 +95,26 @@ test('piece sets from earlier builds map to their closest current set', () => {
 
 test('the piece pictures are the ones scripts/draw-pieces.ts draws', async () => {
   const pieces = drawPieces()
-  const files = (await readdir(PIECE_FOLDER, { recursive: true })).map((file) =>
-    file.replaceAll('\\', '/')
-  )
+  const files: string[] = []
+  for (const folder of ['pieces', 'checkers'])
+    for (const file of await readdir(join(ASSETS, folder), { recursive: true }))
+      if (/\.\w+$/.test(file)) files.push(`${folder}/${file.replaceAll('\\', '/')}`)
+  const pictures = ['wm', 'wk', 'bm', 'bk'].map((piece) => `checkers/regent/${piece}.avif`)
   assert.deepEqual(
-    files.filter((file) => file.endsWith('.svg') && !file.startsWith('cburnett/')).sort(),
-    [...pieces.keys()].sort()
+    files.filter((file) => !file.startsWith('pieces/cburnett/')).sort(),
+    [...pieces.keys(), ...pictures].sort()
   )
   for (const [file, picture] of pieces)
-    assert.equal(await readFile(join(PIECE_FOLDER, file), 'utf8'), picture, file)
+    assert.equal(await readFile(join(ASSETS, file), 'utf8'), picture, file)
+})
+
+test('every checkers set has a man and a king of both colors', () => {
+  const pieces = drawPieces()
+  for (const { id } of CHECKERS_STYLES.filter(({ id }) => id !== 'regent')) {
+    const set = ['wm', 'wk', 'bm', 'bk'].map((piece) => pieces.get(`checkers/${id}/${piece}.svg`))
+    assert.equal(new Set(set).size, 4, id)
+    for (const picture of set) assert.match(picture!, /^<svg .*<\/svg>$/, id)
+  }
 })
 
 test('the board pictures are the ones scripts/draw-boards.ts draws', async () => {
@@ -118,6 +136,7 @@ test('board and piece selections persist across storage restarts, including lega
     await storage.savePreferences({
       ...original,
       pieceStyle: 'boxwood',
+      checkersStyle: 'regent',
       boardStyle: 'midnight',
       appColor: '#f680a0',
       soundStyle: 'disc',
@@ -129,6 +148,7 @@ test('board and piece selections persist across storage restarts, including lega
     await restarted.initialize()
     const saved = (await restarted.bootstrap()).preferences
     assert.equal(saved.pieceStyle, 'boxwood')
+    assert.equal(saved.checkersStyle, 'regent')
     assert.equal(saved.boardStyle, 'midnight')
     assert.equal(saved.appColor, '#f680a0')
     assert.equal(saved.soundStyle, 'disc')

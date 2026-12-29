@@ -1,8 +1,8 @@
 /** Pixel: 32 × 32 dots, set row by row and lit from the left like the figures of an old console. */
 import type { PieceSet, PieceType } from './outline'
 
-const SIZE = 32
-const COLORS = {
+export const SIZE = 32
+export const COLORS = {
   w: { lit: '#75606a', line: '#33283a', tones: ['#fffdf6', '#f3e8d2', '#d8c3a5', '#ab9182'] },
   b: { lit: '#17141c', line: '#0b090e', tones: ['#8f879a', '#4f4959', '#332e3b', '#211d28'] }
 }
@@ -119,25 +119,35 @@ function rectangles(colors: (string | undefined)[][], color: string): string {
   return d
 }
 
+/** The dots in their colors and an outline, which is softer where the light comes from. */
+export function picture(
+  dots: (string | undefined)[][],
+  { lit, line }: { lit: string; line: string },
+  tones: string[]
+): string {
+  const colors = dots.map((row, y) =>
+    row.map((dot, x) => {
+      const filled = (dx: number, dy: number): boolean => !!dots[y + dy]?.[x + dx]
+      if (dot) return dot
+      if (filled(-1, 0) || filled(0, -1)) return line
+      if (filled(1, 0) || filled(0, 1)) return x < SIZE / 2 ? lit : line
+      return undefined
+    })
+  )
+  const paths = [lit, line, ...tones].map(
+    (color) => `<path fill="${color}" d="${rectangles(colors, color)}"/>`
+  )
+  return `<g shape-rendering="crispEdges">${paths.join('')}</g>`
+}
+
 export const pixel: PieceSet = {
   // Three units per dot in a square of 100, with the same foot line as the other sets.
   viewBox: '-.67 -.33 33.33 33.33',
   draw(type, color) {
-    const { lit, line, tones } = COLORS[color]
-    const dots = setDots(type)
-    const colors = dots.map((row, y) =>
-      row.map((dot, x) => {
-        if (dot !== undefined) return dot === 'line' ? line : tones[dot]
-        const filled = (dx: number, dy: number): boolean => dots[y + dy]?.[x + dx] !== undefined
-        // The outline is softer where the light comes from.
-        if (filled(-1, 0) || filled(0, -1)) return line
-        if (filled(1, 0) || filled(0, 1)) return x < SIZE / 2 ? lit : line
-        return undefined
-      })
+    const { tones, line } = COLORS[color]
+    const dots = setDots(type).map((row) =>
+      row.map((dot) => (typeof dot === 'number' ? tones[dot] : dot && line))
     )
-    const paths = [lit, line, ...tones].map(
-      (color) => `<path fill="${color}" d="${rectangles(colors, color)}"/>`
-    )
-    return `<g shape-rendering="crispEdges">${paths.join('')}</g>`
+    return picture(dots, COLORS[color], tones)
   }
 }

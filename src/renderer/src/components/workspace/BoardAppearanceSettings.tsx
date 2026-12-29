@@ -13,14 +13,17 @@ import { segmentedProps } from '@/lib/segmented'
 import { SegmentedThumb, SegmentedTabsList } from '@/components/ui/segmented'
 import { ChessBoard } from '@/components/chess/ChessBoard'
 import { CheckersBoard } from '@/components/checkers/CheckersBoard'
+import { CheckersPieceArt } from '@/components/checkers/CheckersPieceArt'
 import { boardImage, pieceImage } from '@/components/chess/piece-theme'
 import type { PlyhouseController } from '@/lib/controller-types'
 import {
   APP_COLORS,
   DEFAULT_APP_COLOR,
   BOARD_STYLES,
+  CHECKERS_STYLES,
   PIECE_STYLES,
   DEFAULT_BOARD_STYLE,
+  DEFAULT_CHECKERS_STYLE,
   DEFAULT_PIECE_STYLE
 } from '../../../../shared/appearance'
 import { defaultPreferences } from '../../../../shared/validation'
@@ -35,6 +38,10 @@ const CHECKERS_PREVIEW_GAME = ['11-15', '23-19', '8-11', '22-17'].reduce(
 )
 const CHECKERS_PREVIEW = CHECKERS_PREVIEW_GAME.nodes[CHECKERS_PREVIEW_GAME.currentId].fen
 const noop = (): void => {}
+const PIECE_TABS = [
+  { kind: 'chess', label: 'Chess' },
+  { kind: 'checkers', label: 'Checkers' }
+] as const
 const TABS = [
   { value: 'colors', label: 'Colors' },
   { value: 'boards', label: 'Boards' },
@@ -43,8 +50,41 @@ const TABS = [
 ]
 const contentClass =
   'm-0 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:duration-200'
-const tile = (selected: boolean): string =>
+const tileClass = (selected: boolean): string =>
   `relative flex min-w-0 flex-col items-center gap-1.5 rounded-lg border-2 px-1 py-2 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-primary ${selected ? 'border-black bg-(--glass-active) dark:border-white' : 'border-transparent hover:bg-(--glass-hover)'}`
+
+/** One board or set of pieces to choose. */
+function StyleTile({
+  name,
+  label,
+  selected,
+  onSelect,
+  children
+}: {
+  name: string
+  label: string
+  selected: boolean
+  onSelect: () => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={tileClass(selected)}
+    >
+      {children}
+      <span className="w-full truncate text-center">{name}</span>
+      {selected ? (
+        <span className="absolute right-1 top-1 rounded-sm bg-black p-0.5 text-white dark:bg-white dark:text-black">
+          <Check size={12} aria-hidden="true" />
+        </span>
+      ) : null}
+    </button>
+  )
+}
 
 function ColorSettings({
   c,
@@ -219,10 +259,15 @@ export function BoardAppearanceSettings({
   onClose: () => void
 }): React.JSX.Element {
   const [tab, setTab] = useState('colors')
-  const { boardStyle, pieceStyle, appColor } = c.preferences
+  /** The game whose pieces and board show. */
+  const [game, setGame] = useState(kind)
+  const checkers = game === 'checkers'
+  const { boardStyle, pieceStyle, checkersStyle, appColor } = c.preferences
   const board = BOARD_STYLES.find((style) => style.id === boardStyle)!
-  const own = c.ownPieces.find((style) => style.id === pieceStyle)
-  const pieces = own ?? PIECE_STYLES.find((style) => style.id === pieceStyle)!
+  const own = checkers ? undefined : c.ownPieces.find((style) => style.id === pieceStyle)
+  const pieces = checkers
+    ? CHECKERS_STYLES.find((style) => style.id === checkersStyle)!
+    : (own ?? PIECE_STYLES.find((style) => style.id === pieceStyle)!)
   const credit = 'credit' in pieces ? pieces.credit : null
   const [problem, setProblem] = useState<Problem | null>(null)
   const [adding, setAdding] = useState(false)
@@ -241,8 +286,6 @@ export function BoardAppearanceSettings({
       .removePieces(set.id)
       .catch((error: unknown) => setProblem(problemOf('These pieces can’t be removed', error)))
   }
-  // Piece sets are chess pieces: a checkers study previews the board with checkers on it.
-  const checkers = kind === 'checkers'
   const reset =
     tab === 'colors'
       ? { appColor: DEFAULT_APP_COLOR }
@@ -254,7 +297,9 @@ export function BoardAppearanceSettings({
               soundVolume: defaultPreferences.soundVolume,
               gameSounds: defaultPreferences.gameSounds
             }
-          : { pieceStyle: DEFAULT_PIECE_STYLE }
+          : checkers
+            ? { checkersStyle: DEFAULT_CHECKERS_STYLE }
+            : { pieceStyle: DEFAULT_PIECE_STYLE }
   const isDefault = Object.entries(reset).every(
     ([key, value]) => c.preferences[key as keyof typeof c.preferences] === value
   )
@@ -268,22 +313,19 @@ export function BoardAppearanceSettings({
             <ColorSettings c={c} chooseBoard={() => setTab('boards')} />
           </TabsContent>
           <TabsContent value="sounds" className={contentClass}>
-            <SoundSettings c={c} kind={kind} />
+            <SoundSettings c={c} kind={game} />
           </TabsContent>
           <TabsContent value="boards" className={contentClass}>
             <div className="grid grid-cols-4 gap-2.5" aria-label="Board styles">
               {BOARD_STYLES.map((style) => {
-                const selected = boardStyle === style.id
+                const matching = style.id === DEFAULT_BOARD_STYLE
                 return (
-                  <button
+                  <StyleTile
                     key={style.id}
-                    type="button"
-                    aria-label={
-                      style.id === DEFAULT_BOARD_STYLE ? 'Match app color' : `${style.name} board`
-                    }
-                    aria-pressed={selected}
-                    onClick={() => c.setPreferences({ boardStyle: style.id })}
-                    className={tile(selected)}
+                    name={matching ? 'Match app' : style.name}
+                    label={matching ? 'Match app color' : `${style.name} board`}
+                    selected={boardStyle === style.id}
+                    onSelect={() => c.setPreferences({ boardStyle: style.id })}
                   >
                     <img
                       src={boardImage(style.id, appColor)}
@@ -292,64 +334,87 @@ export function BoardAppearanceSettings({
                       // Only the middle of the board, large enough to see what it is made of.
                       className="size-18 rounded-sm [object-view-box:inset(25%)]"
                     />
-                    <span className="w-full truncate text-center">
-                      {style.id === DEFAULT_BOARD_STYLE ? 'Match app' : style.name}
-                    </span>
-                    {selected ? (
-                      <span className="absolute right-1 top-1 rounded-sm bg-black p-0.5 text-white dark:bg-white dark:text-black">
-                        <Check size={12} aria-hidden="true" />
-                      </span>
-                    ) : null}
-                  </button>
+                  </StyleTile>
                 )
               })}
             </div>
           </TabsContent>
           <TabsContent value="pieces" className={contentClass}>
+            <div
+              role="group"
+              aria-label="Game"
+              className="ph-segmented mb-4"
+              {...segmentedProps(PIECE_TABS.length, checkers ? 1 : 0, 'sm')}
+            >
+              <SegmentedThumb />
+              {PIECE_TABS.map(({ kind, label }) => (
+                <button
+                  key={kind}
+                  type="button"
+                  aria-pressed={kind === game}
+                  onClick={() => setGame(kind)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="grid grid-cols-4 gap-2.5" aria-label="Piece styles">
-              {[...PIECE_STYLES, ...c.ownPieces].map((style) => {
-                const selected = pieceStyle === style.id
-                return (
-                  <button
-                    key={style.id}
-                    type="button"
-                    aria-label={`${style.name} pieces`}
-                    aria-pressed={selected}
-                    onClick={() => {
-                      setProblem(null)
-                      c.setPreferences({ pieceStyle: style.id })
-                    }}
-                    className={tile(selected)}
-                  >
-                    {style.id === 'blindfold' ? (
-                      <span className="flex size-18 items-center justify-center rounded-sm border border-dashed border-muted-foreground/40 text-xs text-muted-foreground">
-                        Invisible
+              {checkers
+                ? CHECKERS_STYLES.map((style) => (
+                    <StyleTile
+                      key={style.id}
+                      name={style.name}
+                      label={`${style.name} pieces`}
+                      selected={checkersStyle === style.id}
+                      onSelect={() => c.setPreferences({ checkersStyle: style.id })}
+                    >
+                      <span className="relative size-18">
+                        <CheckersPieceArt
+                          set={style.id}
+                          piece={{ color: 'black', king: false }}
+                          className="absolute top-0.5 right-0.5 size-11"
+                        />
+                        <CheckersPieceArt
+                          set={style.id}
+                          piece={{ color: 'white', king: true }}
+                          className="absolute bottom-0.5 left-0.5 size-11"
+                        />
                       </span>
-                    ) : (
-                      <img
-                        src={pieceImage(style.id, 'w', 'n')}
-                        alt=""
-                        draggable={false}
-                        className="size-18 object-contain"
-                      />
-                    )}
-                    <span className="w-full truncate text-center">{style.name}</span>
-                    {selected ? (
-                      <span className="absolute right-1 top-1 rounded-sm bg-black p-0.5 text-white dark:bg-white dark:text-black">
-                        <Check size={12} aria-hidden="true" />
-                      </span>
-                    ) : null}
-                  </button>
-                )
-              })}
-              {c.desktop && (
+                    </StyleTile>
+                  ))
+                : [...PIECE_STYLES, ...c.ownPieces].map((style) => (
+                    <StyleTile
+                      key={style.id}
+                      name={style.name}
+                      label={`${style.name} pieces`}
+                      selected={pieceStyle === style.id}
+                      onSelect={() => {
+                        setProblem(null)
+                        c.setPreferences({ pieceStyle: style.id })
+                      }}
+                    >
+                      {style.id === 'blindfold' ? (
+                        <span className="flex size-18 items-center justify-center rounded-sm border border-dashed border-muted-foreground/40 text-xs text-muted-foreground">
+                          Invisible
+                        </span>
+                      ) : (
+                        <img
+                          src={pieceImage(style.id, 'w', 'n')}
+                          alt=""
+                          draggable={false}
+                          className="size-18 object-contain"
+                        />
+                      )}
+                    </StyleTile>
+                  ))}
+              {c.desktop && !checkers && (
                 <button
                   type="button"
                   aria-label="Add your own pieces"
                   aria-describedby="own-pieces-hint"
                   disabled={adding}
                   onClick={add}
-                  className={tile(false)}
+                  className={tileClass(false)}
                 >
                   <span className="flex size-18 items-center justify-center rounded-sm border border-dashed border-muted-foreground/40 text-muted-foreground">
                     <Plus size={20} aria-hidden="true" />
@@ -358,7 +423,7 @@ export function BoardAppearanceSettings({
                 </button>
               )}
             </div>
-            {problem ? (
+            {checkers ? null : problem ? (
               <div className="mt-4">
                 <ProblemNote problem={problem} />
               </div>
@@ -378,12 +443,7 @@ export function BoardAppearanceSettings({
                 : board.name}{' '}
               board
             </p>
-            <p className="text-xs text-muted-foreground">
-              {pieces.name} pieces{checkers ? ' in chess' : ''}
-            </p>
-            {credit && tab === 'pieces' ? (
-              <p className="text-xs text-muted-foreground">{credit}</p>
-            ) : null}
+            <p className="text-xs text-muted-foreground">{pieces.name} pieces</p>
           </div>
           <div className="pointer-events-none" aria-hidden="true" inert>
             {checkers ? (
@@ -398,7 +458,10 @@ export function BoardAppearanceSettings({
               <ChessBoard fen={PREVIEW_FEN} orientation="w" disabled onMove={noop} />
             )}
           </div>
-          {pieceStyle === 'blindfold' ? (
+          {credit && tab === 'pieces' ? (
+            <p className="text-xs text-muted-foreground">Pieces by {credit}</p>
+          ) : null}
+          {pieces.id === 'blindfold' ? (
             <p className="text-xs text-muted-foreground">
               Blindfold hides the pieces on every board.
             </p>

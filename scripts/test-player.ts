@@ -1058,6 +1058,20 @@ async function play(page: Page): Promise<void> {
   await volume.press('ArrowLeft')
   assert.equal(await volume.getAttribute('aria-valuenow'), '73')
   await click('Capture')
+  await page.getByRole('tab', { name: 'Pieces' }).click()
+  await click('Boxwood pieces')
+  await dialog.getByRole('button', { name: 'Checkers' }).click()
+  const disc = dialog.locator('.ph-ck-piece').first()
+  const plain = await disc.getAttribute('src')
+  await click('Tournament pieces')
+  assert.notEqual(await disc.getAttribute('src'), plain)
+  await click('Reset pieces')
+  assert.equal(await disc.getAttribute('src'), plain)
+  await click('Tournament pieces')
+  // Each game keeps its own pieces.
+  await dialog.getByRole('button', { name: 'Chess' }).click()
+  assert.equal(await button('Boxwood pieces').getAttribute('aria-pressed'), 'true')
+  await click('Cburnett pieces')
   await click('Done')
   await click(/^Analyze a game/)
   await pasteText(page, GAME)
@@ -1336,10 +1350,16 @@ async function main(): Promise<void> {
         await page.getByRole('slider', { name: 'Sound volume' }).getAttribute('aria-valuenow'),
         '73'
       )
+      await page.getByRole('tab', { name: 'Pieces' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Checkers' }).click()
+      assert.equal(
+        await page.getByRole('button', { name: 'Tournament pieces' }).getAttribute('aria-pressed'),
+        'true'
+      )
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
