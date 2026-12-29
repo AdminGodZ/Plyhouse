@@ -2,14 +2,18 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { Chess } from 'chess.js'
+import { bundledEnginePath } from '../src/main/bundled-engines'
 import { Storage } from '../src/main/storage'
-import { EngineManager } from '../src/main/engines'
+import { engineTransport } from '../src/main/uci'
+import { EngineManager, defaultStockfishPath } from '../src/main/engines'
 import { defaultPreferences } from '../src/shared/validation'
 import { importPgn } from '../src/shared/game'
+import type { EngineProfile, SearchResult } from '../src/shared/types'
 
-const enginePath = resolve('node_modules/stockfish/bin/stockfish-19.js')
+const enginePath = defaultStockfishPath()
+const START = new Chess().fen()
 
 test('Full and Lite have stable names, separate options and persistent selection', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-bundled-options-'))
@@ -80,14 +84,16 @@ test(
       const lite = await manager.inspect(storage.engine('stockfish-lite'))
       assert.equal(full.name, 'Stockfish 19')
       assert.equal(lite.name, 'Stockfish 19 Lite')
-      const fullNet = full.availableOptions?.find((option) => option.name === 'EvalFile')?.default
-      const liteNet = lite.availableOptions?.find((option) => option.name === 'EvalFile')?.default
-      assert.ok(fullNet)
-      assert.ok(liteNet)
-      assert.notEqual(fullNet, liteNet, 'Lite must execute its smaller network, not relabel Full')
+      const [settings, liteSettings] = [full, lite].map(({ availableOptions = [] }) =>
+        availableOptions.map(({ name }) => name)
+      )
+      assert.deepEqual(settings, liteSettings, 'Both offer the same settings')
+      assert.ok(settings.includes('Threads') && settings.includes('Hash'))
+      assert.ok(!settings.some((name) => /file|path/i.test(name)), 'They open no files')
 
       const fen = new Chess().fen()
       const legalMoves = new Chess().moves({ verbose: true }).map((move) => move.from + move.to)
+      const found: SearchResult[] = []
       for (const profile of [full, lite]) {
         const updates: number[] = []
         const result = await manager.search(
@@ -99,7 +105,13 @@ test(
         assert.equal(result.lines.length, 2)
         assert.ok(result.lines.every((line) => line.depth >= 6))
         assert.ok(updates.length)
+        found.push(result)
       }
+      assert.notEqual(
+        found[0].searchedNodes,
+        found[1].searchedNodes,
+        'Lite must use its smaller network, not relabel the full one'
+      )
       const oldSearch = manager
         .search(
           { id: 'old-full', engineId: 'stockfish', channel: 'live', fen, depth: 30, multiPV: 1 },
@@ -137,3 +149,87 @@ test(
     }
   }
 )
+
+/** Answers every search with e4, under the name of Stockfish 19. */
+const FAKE_LITE = `
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    if (line === 'uci') console.log('id name Stockfish 19\\nuciok')
+    else if (line === 'isready') console.log('readyok')
+    else if (line.startsWith('go ')) {
+      console.log('info depth 9 multipv 1 score cp 10 nodes 5 pv e2e4')
+      console.log('bestmove e2e4')
+    }
+  })`
+
+for (const [reason, program] of [
+  ['is gone', undefined],
+  ['ends at once', '#!/bin/sh\necho blocked >&2\nexit 1\n']
+])
+  test(
+    `Lite stands in for a Stockfish that ${reason}, until the next start`,
+    { skip: !!program && process.platform === 'win32' },
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'plyhouse-stand-in-'))
+      const path = join(directory, 'stockfish')
+      if (program) await writeFile(path, program, { mode: 0o755 })
+      await writeFile(join(directory, 'stockfish-19-lite.js'), FAKE_LITE)
+      let told = 0
+      const storage: Storage = new Storage(directory, (profile) => manager.availability(profile))
+      const manager: EngineManager = new EngineManager(
+        storage,
+        path,
+        undefined,
+        undefined,
+        () => 2,
+        undefined,
+        () => told++
+      )
+      await storage.initialize()
+      const search = (channel: 'live' | 'play'): Promise<SearchResult> =>
+        manager.search(
+          { id: channel, engineId: 'stockfish', channel, fen: START, depth: 9, multiPV: 1 },
+          () => {}
+        )
+      try {
+        assert.equal(storage.engine('stockfish').unavailable, undefined)
+        const results = await Promise.all([search('live'), search('play')])
+        for (const { engineName, bestMove } of results)
+          assert.deepEqual([engineName, bestMove], ['Stockfish 19 Lite', 'e2e4'])
+        const report = await manager.review(
+          { id: 'r', engineId: 'stockfish', game: importPgn('1. e4 *'), depth: 9, rating: 1500 },
+          () => {}
+        )
+        assert.equal(report.engineId, 'stockfish-lite')
+        assert.equal(report.engineName, 'Stockfish 19 Lite')
+        assert.equal(told, 1)
+        assert.match(storage.engine('stockfish').unavailable!, /start/)
+        assert.equal(storage.engine('stockfish-lite').unavailable, undefined)
+        // Without Lite, too, nothing is left, and that ends in an error.
+        await rm(join(directory, 'stockfish-19-lite.js'))
+        manager.cancel('live')
+        await assert.rejects(search('live'), /Engine/)
+      } finally {
+        manager.dispose()
+        await rm(directory, { recursive: true, force: true })
+      }
+    }
+  )
+
+test('Lite runs as a script of Electron, the other engines as they are', () => {
+  const engine = (id: string, path?: string): EngineProfile => ({
+    id,
+    name: id,
+    bundled: !path,
+    path,
+    options: {}
+  })
+  const start = (profile: EngineProfile, path: string): unknown[] => {
+    const { executable, args, electronRunAsNode } = engineTransport(profile, path, '/electron')
+    return [executable, args, electronRunAsNode]
+  }
+  assert.deepEqual(start(engine('stockfish'), '/a/stockfish'), ['/a/stockfish', [], false])
+  const lite = bundledEnginePath('/a/stockfish', engine('stockfish-lite'))
+  assert.equal(lite, join('/a', 'stockfish-19-lite.js'))
+  assert.deepEqual(start(engine('stockfish-lite'), lite), ['/electron', [lite], true])
+  assert.deepEqual(start(engine('own', '/b/own.js'), '/a/stockfish'), ['/b/own.js', [], false])
+})

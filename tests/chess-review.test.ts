@@ -121,8 +121,8 @@ test('the number of review engines follows the cores, the memory and the hash si
   assert.equal(count(16, 32), 6)
   assert.equal(count(8, 16), 4)
   // Computers report a little less memory than they are sold with.
-  assert.equal(count(8, 7.7), 2)
-  assert.equal(count(8, 4), 1)
+  assert.equal(count(8, 7.7), 4)
+  assert.equal(count(8, 4), 2)
   assert.equal(count(2, 16), 1)
   assert.equal(count(1, 1), 1)
   assert.equal(count(16, 16, { Hash: 1024 }), 1)

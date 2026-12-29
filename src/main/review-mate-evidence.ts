@@ -239,21 +239,22 @@ export function validateMateEvidence(
     )
       return null
     if (backend.transportObserved) {
+      if (!backend.args || backend.args.length > (backend.kind === 'native' ? 0 : 1)) return null
+      // Lite is a script. So was the full Stockfish of Plyhouse 1.6 and older.
+      const [script] = backend.args
       if (
-        !backend.args ||
-        (backend.kind === 'native'
-          ? backend.args.length !== 0
-          : backend.args.length !== 1 ||
-            // Plyhouse 1.4 and older came with builds without threads.
-            basename(backend.args[0]).replace('-single', '') !==
-              bundledEngines[backend.kind === 'full' ? 0 : 1].file)
+        script === undefined
+          ? backend.kind === 'lite'
+          : // Plyhouse 1.4 and older came with builds without threads.
+            basename(script).replace('-single', '') !==
+            (backend.kind === 'full' ? 'stockfish-19.js' : bundledEngines[1].file)
       )
         return null
       if (
         x.status === 'supported' &&
-        backend.kind !== 'native' &&
-        (!backend.assets.some((a) => a.path === backend.args![0]) ||
-          !backend.assets.some((a) => a.path === backend.args![0].replace(/\.js$/, '.wasm')))
+        script !== undefined &&
+        (!backend.assets.some((a) => a.path === script) ||
+          !backend.assets.some((a) => a.path === script.replace(/\.js$/, '.wasm')))
       )
         return null
     }

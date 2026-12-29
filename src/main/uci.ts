@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { Chess } from 'chess.js'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
@@ -12,6 +10,16 @@ import type {
   SearchRequest,
   SearchResult
 } from '../shared/types'
+
+/** The engine ended, or stayed silent, before it was ready. */
+export class EngineStartError extends Error {
+  constructor(
+    message: string,
+    readonly engineId: string
+  ) {
+    super(message)
+  }
+}
 
 /** A custom engine that stays silent is probably not an engine, so it gets less time. */
 const CUSTOM_ENGINE_START_MS = 15000
@@ -74,24 +82,40 @@ export function parseOption(line: string): EngineOption | null {
     values: [...rest.matchAll(/ var (.*?)(?= var |$)/g)].map((m) => m[1])
   }
 }
+/**
+ * Options that Plyhouse leaves alone. Some engines empty the file that one of them names, for a log
+ * that nobody needs here. The bundled Stockfish has its network inside and comes without endgame
+ * tables, so it opens no files at all.
+ */
+function namesFile({ name, type }: EngineOption, bundled: boolean): boolean {
+  return bundled
+    ? type === 'string' || /syzygy/i.test(name)
+    : type === 'string' && /log/i.test(name)
+}
 export interface UciTraceEvent {
   direction: 'in' | 'out' | 'stderr'
   text: string
   elapsedMs: number
   atUTC: string
 }
+/** How an engine is started. `runtime` runs Stockfish Lite, which is a script. */
 export function engineTransport(
   profile: EngineProfile,
   bundledPath: string,
   runtime = process.execPath
-): { executable: string; execArgv: string[]; args: string[]; env: NodeJS.ProcessEnv } {
-  // Packaged apps ship engine-loader.ts next to the engines.
-  const loader = join(dirname(bundledPath), 'loader.js')
+): { executable: string; args: string[]; electronRunAsNode: boolean; env: NodeJS.ProcessEnv } {
+  if (profile.bundled && bundledPath.endsWith('.js'))
+    return {
+      executable: runtime,
+      args: [bundledPath],
+      electronRunAsNode: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    }
   return {
-    executable: profile.bundled ? runtime : profile.path!,
-    execArgv: profile.bundled && existsSync(loader) ? ['-r', loader] : [],
-    args: profile.bundled ? [bundledPath] : [],
-    env: profile.bundled ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env
+    executable: profile.bundled ? bundledPath : profile.path!,
+    args: [],
+    electronRunAsNode: false,
+    env: process.env
   }
 }
 /** Both clocks in the words of UCI, for the engine to plan its time with. */
@@ -116,7 +140,6 @@ export class UciEngine {
   private process: EngineProcess
   private events = new EventEmitter()
   private startMs: number
-  private bundled: boolean
   private ready: Promise<void>
   private active: {
     request: SearchRequest
@@ -133,6 +156,8 @@ export class UciEngine {
     update: (line: EngineLine) => void
   } | null = null
   private closed = false
+  /** Whether it was ever ready for a search. */
+  private started = false
   /** Whether it has given its name and options. */
   private introduced = false
   private queue: Promise<unknown> = Promise.resolve()
@@ -141,7 +166,7 @@ export class UciEngine {
   name: string
   options: EngineOption[] = []
   constructor(
-    profile: EngineProfile,
+    private profile: EngineProfile,
     bundledPath: string,
     runtime = process.execPath,
     trace?: (event: UciTraceEvent) => void,
@@ -150,37 +175,36 @@ export class UciEngine {
   ) {
     this.name = profile.name
     this.trace = trace
-    const transport = engineTransport(profile, bundledPath, runtime)
-    this.transportDescription = {
-      executable: transport.executable,
-      args: transport.args,
-      electronRunAsNode: profile.bundled
-    }
+    const { env, ...transport } = engineTransport(profile, bundledPath, runtime)
+    this.transportDescription = transport
     this.process = new EngineProcess(
       transport.executable,
-      [...transport.execArgv, ...transport.args],
+      transport.args,
       {
         line: (line) => this.onLine(line),
         stderr: (text) => this.observe('stderr', text),
-        error: (error) => this.fail(new Error(`Engine could not start: ${error.message}`)),
+        error: (error) => this.fail(this.failure(`Engine could not start: ${error.message}`)),
         exit: (said) =>
-          this.fail(new Error(`Engine stopped unexpectedly.${said ? ' ' + said : ''}`))
+          this.fail(this.failure(`Engine stopped unexpectedly.${said ? ' ' + said : ''}`))
       },
-      { env: transport.env, group: ownGroup && !profile.bundled }
+      { env, group: ownGroup && !profile.bundled }
     )
     const { child } = this.process
     this.closePromise = new Promise((resolve) =>
       child.once('close', (code, signal) => resolve({ pid: child.pid, code, signal }))
     )
-    this.bundled = profile.bundled
     this.startMs = profile.bundled ? BUNDLED_ENGINE_START_MS : CUSTOM_ENGINE_START_MS
     this.ready = this.waitFor('uciok', this.startMs).then(async () => {
       this.send('isready')
       await this.waitFor('readyok', this.startMs)
+      this.started = true
     })
     // It can be closed before anyone waits for it.
     this.ready.catch(() => {})
     this.send('uci')
+  }
+  private failure(message: string): Error {
+    return this.started ? new Error(message) : new EngineStartError(message, this.profile.id)
   }
   private waitFor(event: string, ms: number): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -199,7 +223,7 @@ export class UciEngine {
       }
       const timer = setTimeout(() => {
         cleanup()
-        reject(new Error('Engine did not respond in time.'))
+        reject(this.failure('Engine did not respond in time.'))
       }, ms)
       this.events.once(event, done)
       this.events.once('failure', failed)
@@ -271,9 +295,7 @@ export class UciEngine {
     if (line.startsWith('id name ')) this.name = line.slice(8)
     if (!this.introduced) {
       const option = parseOption(line)
-      // Some engines empty the file of this name. Nobody needs a log written from here.
-      if (option && !(option.type === 'string' && /log/i.test(option.name)))
-        this.options.push(option)
+      if (option && !namesFile(option, this.profile.bundled)) this.options.push(option)
       if (this.options.length > MAX_OPTIONS)
         return this.fail(new Error('Engine has too many options.'))
       this.introduced = line === 'uciok'
@@ -345,7 +367,7 @@ export class UciEngine {
       const n = Number(value)
       if (!Number.isFinite(n)) throw new Error(`Invalid value for ${name}.`)
       value = Math.min(option.max ?? 4096, Math.max(option.min ?? 0, Math.round(n)))
-      value = Math.min(value, engineLimit(name, this.bundled))
+      value = Math.min(value, engineLimit(name, this.profile.bundled))
     }
     if (option.type === 'combo' && !option.values?.includes(String(value)))
       throw new Error(`Invalid value for ${name}.`)

@@ -88,11 +88,14 @@ function sample(bundled = false): {
   }
   return { game, profile, report }
 }
-/** With `file`, the evidence of a bundled engine that ran from that file. */
-function sidecar(file?: string): ReturnType<typeof sample> & { value: ReviewMateEvidence } {
+/** With `file`, the evidence of a bundled engine that ran from that script. */
+function sidecar(
+  file?: string,
+  bundled = !!file
+): ReturnType<typeof sample> & { value: ReviewMateEvidence } {
   const args = file ? [resolve(file)] : []
   const files = [process.execPath, ...args, ...args.map((path) => path.replace(/js$/, 'wasm'))]
-  const { game, report, profile } = sample(!!file),
+  const { game, report, profile } = sample(bundled),
     frame = selectFirstEligible(game, report)!
   const root: EngineLine = {
     depth: 24,
@@ -151,7 +154,16 @@ test('typed neutral sidecar binds exact primary/node/history and never changes r
   assert.equal(report.whiteAccuracy, 81.1)
   assert.equal(value.optimalityProven, false)
 })
-test('evidence from the builds without threads of Plyhouse 1.4 stays with its game', () => {
+test('evidence of the bundled Stockfish stays with its game, and Lite cannot pass for it', () => {
+  const { game, report, value } = sidecar(undefined, true)
+  assert.deepEqual([value.backend.kind, value.backend.args], ['full', []])
+  assert(validateMateEvidence(value, game, report))
+  const lite = structuredClone(value)
+  lite.backend.kind = 'lite'
+  lite.backend.engineId = lite.binding.engineId = 'stockfish-lite'
+  assert.equal(validateMateEvidence(lite, game, { ...report, engineId: 'stockfish-lite' }), null)
+})
+test('evidence from the scripts of Plyhouse 1.6 and older stays with its game', () => {
   for (const [file, kept] of [
     ['stockfish-19.js', true],
     ['stockfish-19-single.js', true],

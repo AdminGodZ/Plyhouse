@@ -14,7 +14,7 @@
  *                          below). Ignored for REGICIDE_SRC and ../Regicide, which are built as they
  *                          are and never modified.
  *   REGICIDE_TARGET_FLAGS  Compiler target flags, replacing the portable defaults below.
- *   REGICIDE_ARCH          arm64 or x64, to build on one kind of Mac for the other (default: this
+ *   ENGINE_ARCH            arm64 or x64, to build on one kind of Mac for the other (default: this
  *                          computer's). The new engine is then not tried out, as it may not run here.
  *
  * Target: Regicide's CMake defaults to -march=native, which builds for the host CPU and can crash
@@ -38,7 +38,7 @@ const repository = 'https://github.com/AdminGodZ/Regicide.git'
 /** The engine that Plyhouse ships. A newer one comes in with a pull request that changes this. */
 const regicideCommit = 'c2935631c3a7f0cb0344374dfb3a2547fc1a38aa'
 const platform = process.platform
-const arch = process.env.REGICIDE_ARCH || process.arch
+const arch = process.env.ENGINE_ARCH || process.arch
 const suffix = platform === 'win32' ? '.exe' : ''
 const executable = `regicide${suffix}`
 const host = `checkerboard-host${suffix}`

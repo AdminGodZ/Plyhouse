@@ -31,12 +31,11 @@ type Tab = (typeof TABS)[number][0]
 function reviewEngine(c: PlyhouseController): EngineProfile | undefined {
   const kind = gameKind(c.game)
   const chosen = c.engines.find((engine) => engine.id === engineIdFor(kind, c.preferences))
+  const bundled = ({ id }: EngineProfile): boolean => ['stockfish', 'stockfish-lite'].includes(id)
   return kind === 'checkers' ||
-    (chosen &&
-      (['stockfish', 'stockfish-lite'].includes(chosen.id) ||
-        chosen.reviewBackend === 'native-stockfish'))
+    (chosen && (bundled(chosen) || chosen.reviewBackend === 'native-stockfish'))
     ? chosen
-    : c.engines.find((engine) => engine.id === 'stockfish')
+    : c.engines.find((engine) => bundled(engine) && !engine.unavailable)
 }
 
 /** The button that starts a review, as long as there is none. */

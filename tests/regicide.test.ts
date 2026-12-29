@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { MAX_THREADS } from '../src/main/engine-limits'
-import { EngineManager, defaultRegicidePath } from '../src/main/engines'
+import { EngineManager, defaultRegicidePath, defaultStockfishPath } from '../src/main/engines'
 import { Storage } from '../src/main/storage'
 import {
   normalizeRegicideLine,
@@ -27,7 +27,7 @@ import {
 import { validateSearch } from '../src/shared/validation'
 import type { EngineProfile, SearchRequest } from '../src/shared/types'
 
-const stockfishPath = resolve('node_modules/stockfish/bin/stockfish-19.js')
+const stockfishPath = defaultStockfishPath()
 const afterFirstMove = toFen(applyMove(startPosition(), '11-15'))
 // Two captures go from 27 to 4 (over 18 and 11, or over 20 and 11): `27x4` is ambiguous.
 const twoRoutes = 'W:W27,K32:B8,15,16,23,24'

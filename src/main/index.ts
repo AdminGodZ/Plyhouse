@@ -27,12 +27,7 @@ import { isOwnLink, leadsTo } from './own-link'
 import { installMenu } from './menu'
 import { Updates, downloadUrl } from './updates'
 import { latestRelease, packageKind, updateInstaller } from './update-installer'
-import {
-  bundledEngines,
-  isRegicide,
-  regicideBinaryPath,
-  regicideUnavailable
-} from './bundled-engines'
+import { programName, regicideBinaryPath, stockfishBinaryPath } from './bundled-engines'
 import { MAX_GAME_TEXT } from '../shared/game-file'
 import type {
   EngineProfile,
@@ -426,23 +421,18 @@ app
     if (is.dev && process.platform === 'darwin') app.dock?.setIcon(icon)
     // Regicide is built per platform by `npm run build:regicide`; packages ship that one build.
     const regicidePath = app.isPackaged
-      ? join(
-          process.resourcesPath,
-          'engine',
-          'regicide',
-          process.platform === 'win32' ? 'regicide.exe' : 'regicide'
-        )
+      ? join(process.resourcesPath, 'engine', 'regicide', programName('regicide'))
       : regicideBinaryPath(join(app.getAppPath(), 'resources/engines/regicide'))
     storage = new Storage(join(app.getPath('userData'), 'library'), (profile) =>
-      isRegicide(profile) ? regicideUnavailable(regicidePath) : undefined
+      engines.availability(profile)
     )
     // Load the renderer while the library is scanned. IPC still sees only a ready library.
     const initialized = storage.initialize().then(() => {
       storageReady = true
     })
     const enginePath = app.isPackaged
-      ? join(process.resourcesPath, 'engine', bundledEngines[0].file)
-      : join(app.getAppPath(), 'node_modules/stockfish/bin', bundledEngines[0].file)
+      ? join(process.resourcesPath, 'engine', 'stockfish', programName('stockfish'))
+      : stockfishBinaryPath(join(app.getAppPath(), 'resources/engines/stockfish'))
     approvals = new EngineApprovals(
       join(app.getPath('userData'), 'engines-allowed.json'),
       askToStart
@@ -455,7 +445,8 @@ app
       },
       regicidePath,
       undefined,
-      (path) => approvals.check(path)
+      (path) => approvals.check(path),
+      () => mainWindow?.webContents.send('plyhouse:stockfish-fails', storage.engines())
     )
     installIPC(initialized, regicidePath)
     installMenu(showAbout)

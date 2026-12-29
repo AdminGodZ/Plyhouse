@@ -27,8 +27,8 @@ import type {
 /** Moves one engine reviews in a row, sharing its memory of the positions between them. */
 const STRETCH_PLIES = 8
 const MAX_REVIEW_ENGINES = 6
-/** Room for one engine besides its hash table: Stockfish Full with its network, Lite, Regicide. */
-const ENGINE_MB = 400
+/** Room for one engine besides its hash table: Stockfish with its network, Lite, Regicide. */
+const ENGINE_MB = 200
 const LITE_ENGINE_MB = 130
 const REGICIDE_MB = 20
 

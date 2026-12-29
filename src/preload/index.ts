@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { PlyhouseAPI, EngineUpdate, ReviewProgress, UpdateNotice } from '../shared/types'
+import type {
+  PlyhouseAPI,
+  EngineProfile,
+  EngineUpdate,
+  ReviewProgress,
+  UpdateNotice
+} from '../shared/types'
 
 // Asked for before the page starts, so Home doesn't have to wait for the library.
 const library: ReturnType<PlyhouseAPI['bootstrap']> = ipcRenderer.invoke('plyhouse:bootstrap')
@@ -58,6 +64,14 @@ const api: PlyhouseAPI = {
     ipcRenderer.on('plyhouse:review-progress', listener)
     return () => {
       ipcRenderer.removeListener('plyhouse:review-progress', listener)
+    }
+  },
+  onStockfishFails: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, engines: EngineProfile[]): void =>
+      callback(engines)
+    ipcRenderer.on('plyhouse:stockfish-fails', listener)
+    return () => {
+      ipcRenderer.removeListener('plyhouse:stockfish-fails', listener)
     }
   },
   onAway: (callback) => {

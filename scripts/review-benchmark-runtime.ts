@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { readFile, readdir, realpath, stat } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { defaultStockfishPath } from '../src/main/engines'
 import { UciEngine } from '../src/main/uci'
 import type { EngineLine, EngineProfile, SearchRequest, SearchResult } from '../src/shared/types'
 
@@ -23,6 +24,7 @@ const sourceFiles = [
   'scripts/review-benchmark-options.ts',
   'scripts/review-benchmark-runtime.ts',
   'scripts/review-benchmark-metrics.ts',
+  'scripts/fetch-stockfish.ts',
   'package-lock.json',
   'node_modules/chess.js/dist/cjs/chess.js',
   'node_modules/chess.js/package.json',
@@ -43,22 +45,16 @@ export async function benchmarkSourceHashes(): Promise<Record<string, string>> {
 }
 
 export async function benchmarkEngineProvenance(profile: EngineProfile): Promise<{
-  backend: 'bundled-wasm' | 'native-stockfish'
+  backend: 'bundled' | 'native-stockfish'
   inspectedProfile: EngineProfile
   hashMB: number
   threads: number
   evalFile: string | null
   artifacts: Array<{ path: string; sha256: string; bytes: number }>
 }> {
-  const artifacts = profile.bundled
-    ? (await readdir(resolve('node_modules/stockfish/bin')))
-        .filter((file) => file.startsWith('stockfish-19.'))
-        .sort()
-        .map((file) => resolve('node_modules/stockfish/bin', file))
-    : [await realpath(profile.path!)]
-  if (!artifacts.length) throw new Error('Benchmark engine artifacts are missing.')
+  const artifacts = [profile.bundled ? defaultStockfishPath() : await realpath(profile.path!)]
   return {
-    backend: profile.bundled ? 'bundled-wasm' : 'native-stockfish',
+    backend: profile.bundled ? 'bundled' : 'native-stockfish',
     inspectedProfile: profile,
     hashMB: Number(profile.options.Hash),
     threads: Number(profile.options.Threads),

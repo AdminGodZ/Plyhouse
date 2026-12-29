@@ -343,17 +343,19 @@ export class Storage {
       options: { ...(this.state.regicideOptions ?? REGICIDE_DEFAULT_OPTIONS) },
       availableOptions: REGICIDE_OPTIONS
     }
-    const unavailable = this.availability?.(regicide)
+    const stockfish = bundledEngines.map((engine) => ({
+      id: engine.id,
+      name: engine.name,
+      bundled: true,
+      options: {
+        ...(engine.id === 'stockfish' ? this.state.bundledOptions : this.state.bundledLiteOptions)
+      }
+    }))
     return [
-      ...bundledEngines.map((engine) => ({
-        id: engine.id,
-        name: engine.name,
-        bundled: true,
-        options: {
-          ...(engine.id === 'stockfish' ? this.state.bundledOptions : this.state.bundledLiteOptions)
-        }
-      })),
-      unavailable ? { ...regicide, unavailable } : regicide,
+      ...[...stockfish, regicide].map((engine) => {
+        const unavailable = this.availability?.(engine)
+        return unavailable ? { ...engine, unavailable } : engine
+      }),
       ...structuredClone(this.state.engines)
     ]
   }

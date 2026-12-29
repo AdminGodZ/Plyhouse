@@ -32,7 +32,7 @@ export async function snapshotBackend(
       ...new Set([
         transport.executable,
         runtime,
-        ...(profile.bundled ? [bundledPath, bundledPath.replace(/\.js$/, '.wasm')] : []),
+        ...transport.args.flatMap((script) => [script, script.replace(/\.js$/, '.wasm')]),
         utility
       ])
     ]

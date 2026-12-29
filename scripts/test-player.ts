@@ -453,7 +453,7 @@ async function checkEngines(page: Page): Promise<void> {
   const opened = await height()
   // The engine starts and lists its options. Nothing may move then.
   await dialog.locator('.ph-options[aria-busy="false"]').waitFor()
-  await dialog.getByText('Ponder, Move Overhead and 4 more').waitFor()
+  await dialog.getByText('Ponder, Move Overhead and 3 more').waitFor()
   assert.equal(await height(), opened)
   assert.deepEqual(await dialog.locator('label b').allInnerTexts(), [
     'Stockfish 19',

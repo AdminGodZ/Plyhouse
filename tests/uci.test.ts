@@ -15,7 +15,7 @@ async function fixture(search: string): Promise<{
   dispose: () => Promise<void>
 }> {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-uci-'))
-  const path = join(directory, 'engine.cjs')
+  const path = join(directory, 'engine.js')
   await writeFile(
     path,
     `
@@ -271,7 +271,7 @@ test('a fatal protocol error terminates an engine that does not exit itself', as
 
 test('a bundled engine gets a minute to start, a custom one 15 seconds', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-uci-'))
-  const silent = join(directory, 'silent.cjs')
+  const silent = join(directory, 'silent.js')
   await writeFile(silent, 'setInterval(() => {}, 1000)')
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const engines: UciEngine[] = []

@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -121,30 +121,22 @@ async function study(
   console.log(`  review: ${(await review.innerText()).replace(/\s+/g, ' ').slice(0, 160)}`)
 }
 
-/**
- * Starts Stockfish as the app does and returns the sizes of the programs it compiled. One small one
- * means that its network went straight into its memory (see src/main/engine-loader.ts).
- */
-async function enginePrograms(runtime: string, engines: string): Promise<number[]> {
-  const spy = join(library, 'spy.cjs')
-  writeFileSync(
-    spy,
-    `const instantiate = WebAssembly.instantiate
-     WebAssembly.instantiate = (bytes, imports) => {
-       console.log('load ' + bytes.byteLength)
-       return instantiate(bytes, imports)
-     }`
-  )
-  const args = ['-r', spy, '-r', join(engines, 'loader.js'), join(engines, 'stockfish-19.js')]
-  const engine = spawn(runtime, args, { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
-  const programs: number[] = []
-  engine.stdin.write('uci\n')
-  for await (const line of createInterface({ input: engine.stdout })) {
-    if (line.startsWith('load ')) programs.push(Number(line.slice(5)))
-    else if (line === 'uciok') break
+/** Lets both builds of Stockfish search. The app itself would use Lite where the full one fails. */
+async function stockfish(runtime: string, engines: string): Promise<string[]> {
+  const folder = join(engines, 'stockfish')
+  const full = join(folder, process.platform === 'win32' ? 'stockfish.exe' : 'stockfish')
+  const answers: string[] = []
+  for (const [program, ...args] of [[full], [runtime, join(folder, 'stockfish-19-lite.js')]]) {
+    const engine = spawn(program, args, { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+    engine.stdin.write('uci\nposition startpos moves f2f3 e7e5 g2g4\ngo depth 8\n')
+    for await (const line of createInterface({ input: engine.stdout }))
+      if (/^(id name|bestmove) /.test(line)) {
+        answers.push(line)
+        if (line.startsWith('bestmove')) break
+      }
+    engine.stdin.end('quit\n')
   }
-  engine.stdin.end('quit\n')
-  return programs
+  return answers
 }
 
 /** Starts the program that runs people's own checkers engines, with an engine that isn't there. */
@@ -174,8 +166,12 @@ async function main(): Promise<void> {
     assert.ok(runsFromAppImage({ APPIMAGE: executable, APPDIR: about.mounted }, about.runtime))
   // Ubuntu only lets the Debian package have a sandbox, which brings a rule for that.
   assert.equal(about.sandboxOff, executable.endsWith('.AppImage'))
-  const programs = await enginePrograms(about.runtime, about.engines)
-  assert.ok(programs.length === 1 && programs[0] < 1_500_000, `Programs: ${programs} bytes`)
+  assert.deepEqual(await stockfish(about.runtime, about.engines), [
+    'id name Stockfish 19',
+    'bestmove d8h4',
+    'id name Stockfish 19 Lite WASM Multithreaded',
+    'bestmove d8h4'
+  ])
   assert.match(engineHost(about.engines), /^error /)
   await page.screenshot({ path: join(screenshots, 'home.png') })
 
@@ -190,7 +186,7 @@ async function main(): Promise<void> {
   await window.waitFor({ state: 'hidden' })
 
   console.log('Chess')
-  await study(page, CHESS, 'Go to 3 white Qh5', '3… ', /Stockfish 19/)
+  await study(page, CHESS, 'Go to 3 white Qh5', '3… ', /^Stockfish 19$/)
   await page.screenshot({ path: join(screenshots, 'chess.png') })
   await page.getByRole('button', { name: 'Plyhouse home' }).click()
 
