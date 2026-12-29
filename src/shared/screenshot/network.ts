@@ -6,7 +6,7 @@
  */
 
 /** One convolution: `groups` is 1, or the number of channels when each has its own filter. */
-interface Layer {
+export interface Layer {
   inputs: number
   outputs: number
   size: number
@@ -29,6 +29,27 @@ interface Norm {
   scale: Float32Array
   bias: Float32Array
 }
+/**
+ * The loops that take nearly all the time. The ones here are plain JavaScript and work everywhere.
+ * `simd.ts` has faster ones that come to the same scores, but for rounding.
+ */
+export interface NetworkLoops {
+  /** Puts the weights of a layer where and how the loops want them. */
+  keep: (layer: Layer) => Layer
+  /** Room for a new board. All that the loops returned for the last one may be used again. */
+  start: (length: number) => Float32Array
+  floats: (length: number) => Float32Array
+  /** Slides filters of 3 × 3 over a square input `side` pixels wide, zero beyond its edges. */
+  filter: (layer: Layer, input: Float32Array, side: number) => Float32Array
+  /** Mixes all channels of each pixel. */
+  mix: (layer: Layer, input: Float32Array) => Float32Array
+  /** Turns everything below zero into zero, in place. */
+  relu: (values: Float32Array) => Float32Array
+  /** May put the sum in place of `values`. */
+  add: (values: Float32Array, more: Float32Array) => Float32Array
+  /** What each square hears from all others, by what `Comparison.look` made of them. */
+  attend: (look: Float32Array, key: number) => Float32Array
+}
 /** The size of a network. The training script has the same numbers. */
 export interface Shape {
   stem: number
@@ -43,6 +64,7 @@ export interface Shape {
 }
 export interface Network {
   shape: Shape
+  loops: NetworkLoops
   stem: Layer
   /** Pairs of a filter for each channel and a mix of all channels. */
   blocks: [Layer, Layer][]
@@ -72,7 +94,7 @@ export const BOARD_PIXELS = 256
 export const PIECES = ' PNBRQKpnbrqk'
 const EDGE = 8
 const COMPARISONS = 2
-const HEADS = 4
+export const HEADS = 4
 
 export const CHESS: Shape = {
   stem: 24,
@@ -104,7 +126,7 @@ export const CHECKERS: Shape = {
  * Weights are signed bytes with one scale for each output. Every layer is stored as its scales, its
  * biases (both 32-bit floats) and its bytes.
  */
-export function readNetwork(base64: string, shape = CHESS): Network {
+export function readNetwork(base64: string, shape = CHESS, loops = PLAIN): Network {
   const text = atob(base64)
   const bytes = new Uint8Array(text.length)
   for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i)
@@ -122,7 +144,7 @@ export function readNetwork(base64: string, shape = CHESS): Network {
     const weights = new Float32Array(outputs * each)
     for (let output = 0, i = 0; output < outputs; output++)
       for (const last = i + each; i < last; i++) weights[i] = view.getInt8(at++) * scales[output]
-    return { inputs, outputs, size, stride, groups, weights, bias }
+    return loops.keep({ inputs, outputs, size, stride, groups, weights, bias })
   }
   const stem = layer(3, shape.stem, 3, 2)
   let channels = shape.stem
@@ -147,16 +169,14 @@ export function readNetwork(base64: string, shape = CHESS): Network {
   const edge = layer(channels, EDGE, 1)
   const side = floats((EDGE * 64 + 1) * shape.whole)
   if (at !== bytes.length) throw new Error('The board reader is damaged.')
-  return { shape, stem, blocks, comparisons, squares, edge, side }
+  return { shape, loops, stem, blocks, comparisons, squares, edge, side }
 }
 
-/** Turns everything below zero into zero. */
 function relu(values: Float32Array): Float32Array {
   for (let i = 0; i < values.length; i++) if (values[i] < 0) values[i] = 0
   return values
 }
 
-/** Slides filters of 3 × 3 over a square input `side` pixels wide, zero beyond its edges. */
 function filter(layer: Layer, input: Float32Array, side: number): Float32Array {
   const { inputs, outputs, stride, groups, weights, bias } = layer
   const out = side / stride
@@ -197,10 +217,7 @@ function filter(layer: Layer, input: Float32Array, side: number): Float32Array {
   return relu(output)
 }
 
-/**
- * Mixes all channels of each pixel. This is most of the work, so it adds up four channels at a time.
- * Every layer has a multiple of that.
- */
+/** This is most of the work, so it adds up four channels at a time. Every layer has a multiple of that. */
 function mix({ inputs, outputs, weights, bias }: Layer, input: Float32Array): Float32Array {
   const pixels = input.length / inputs
   const output = new Float32Array(outputs * pixels)
@@ -222,9 +239,12 @@ function mix({ inputs, outputs, weights, bias }: Layer, input: Float32Array): Fl
 }
 
 /** Evens out each square's values. Like everywhere here, the values of one channel lie together. */
-function normalize({ scale, bias }: Norm, values: Float32Array): Float32Array {
+function normalize(
+  { scale, bias }: Norm,
+  values: Float32Array,
+  output: Float32Array
+): Float32Array {
   const channels = scale.length
-  const output = new Float32Array(values.length)
   for (let square = 0; square < 64; square++) {
     let sum = 0
     let squared = 0
@@ -245,10 +265,18 @@ function normalize({ scale, bias }: Norm, values: Float32Array): Float32Array {
 const add = (values: Float32Array, more: Float32Array): Float32Array =>
   values.map((value, i) => value + more[i])
 
-function compare(layers: Comparison, values: Float32Array, key: number): Float32Array {
-  const look = mix(layers.look, normalize(layers.lookNorm, values))
+/** Turns how near the other squares are into how much each one counts. Returns the sum of that. */
+export function weigh(near: Float32Array, key: number): number {
+  const most = Math.max(...near)
+  let sum = 0
+  for (let other = 0; other < 64; other++)
+    sum += near[other] = Math.exp((near[other] - most) / Math.sqrt(key))
+  return sum
+}
+
+function attend(look: Float32Array, key: number): Float32Array {
   const size = HEADS * key * 64
-  const told = new Float32Array(size)
+  const heard = new Float32Array(size)
   const near = new Float32Array(64)
   for (let head = 0; head < HEADS; head++)
     for (let square = 0; square < 64; square++) {
@@ -258,25 +286,49 @@ function compare(layers: Comparison, values: Float32Array, key: number): Float32
       for (let at = first; at < last; at += 64)
         for (let other = 0; other < 64; other++)
           near[other] += look[at + square] * look[size + at + other]
-      const most = Math.max(...near)
-      let sum = 0
-      for (let other = 0; other < 64; other++)
-        sum += near[other] = Math.exp((near[other] - most) / Math.sqrt(key))
+      const sum = weigh(near, key)
       for (let at = first; at < last; at += 64) {
         let value = 0
         for (let other = 0; other < 64; other++) value += near[other] * look[2 * size + at + other]
-        told[at + square] = value / sum
+        heard[at + square] = value / sum
       }
     }
-  const wiser = add(values, mix(layers.found, told))
-  const thought = relu(mix(layers.think, normalize(layers.thinkNorm, wiser)))
+  return heard
+}
+
+const floats = (length: number): Float32Array => new Float32Array(length)
+const PLAIN: NetworkLoops = {
+  keep: (layer) => layer,
+  start: floats,
+  floats,
+  filter,
+  mix,
+  relu,
+  add,
+  attend
+}
+
+function compare(
+  layers: Comparison,
+  values: Float32Array,
+  key: number,
+  { floats, mix, relu, add, attend }: NetworkLoops
+): Float32Array {
+  const even = (norm: Norm, values: Float32Array): Float32Array =>
+    normalize(norm, values, floats(values.length))
+  const heard = attend(mix(layers.look, even(layers.lookNorm, values)), key)
+  const wiser = add(values, mix(layers.found, heard))
+  const thought = relu(mix(layers.think, even(layers.thinkNorm, wiser)))
   return add(wiser, mix(layers.thought, thought))
 }
 
 /** Reads a board from three planes of 0–1 values, `BOARD_PIXELS` wide. */
 export function readBoard(network: Network, colors: Float32Array): Reading {
   const { key, pieces: kinds, whole } = network.shape
-  let values: Float32Array = Float32Array.from(colors, (value) => (value - 0.5) * 4)
+  const { loops } = network
+  const { filter, mix, relu, add } = loops
+  let values = loops.start(colors.length)
+  for (let i = 0; i < colors.length; i++) values[i] = (colors[i] - 0.5) * 4
   let side = BOARD_PIXELS
   values = filter(network.stem, values, side)
   side /= network.stem.stride
@@ -288,7 +340,7 @@ export function readBoard(network: Network, colors: Float32Array): Reading {
     side /= each.stride
   }
   const edge = relu(mix(network.edge, values))
-  for (const layers of network.comparisons) values = compare(layers, values, key)
+  for (const layers of network.comparisons) values = compare(layers, values, key, loops)
   const squares = mix(network.squares, values)
   const pieces = new Float32Array(64 * kinds)
   for (let square = 0; square < 64; square++)

@@ -1,4 +1,4 @@
-import { brightness, type BoardArea, type Picture } from './image'
+import { brightness, scaleArea, type BoardArea, type Picture } from './image'
 
 /** The search shrinks the picture until a square is this many to twice as many pixels wide. */
 const SQUARE = 10
@@ -16,16 +16,37 @@ const CLEARLY_DARK = 1.06
 const FARTHEST_MOVE = 2
 const MOVES = 3
 
-/** A part of the picture, shrunk. */
-interface Level {
-  left: number
-  top: number
+/** Brightness, summed up above and left of every pixel. */
+interface Sums {
   width: number
   height: number
+  sums: Float64Array
+}
+/** A part of the picture, shrunk. Holds until the next one is made, which may use its memory. */
+interface Level extends Sums {
+  left: number
+  top: number
   /** Picture pixels for each pixel of this level. */
   scale: number
-  /** Summed brightness above and left of every pixel. */
-  sums: Float64Array
+}
+/**
+ * The loops that take nearly all the time. The ones here are plain JavaScript and work everywhere.
+ * `simd.ts` has faster ones that come to exactly the same numbers.
+ */
+export interface PictureLoops {
+  /** Cuts `area` out and scales it to a square: a plane each for red, green and blue, from 0 to 1. */
+  cut: (picture: Picture, area: BoardArea, size: number) => Float32Array
+  /** Cuts `area` out, scales it and sums it up for a `Level`. */
+  sum: (picture: Picture, area: BoardArea, width: number, height: number) => Float64Array
+  /**
+   * Slides 7 × 7 grids of alternating corners over a level, one for each list of seven distances
+   * between them. Finds the first place where each fits best, if its corners add up to over `least`.
+   */
+  search: (
+    level: Sums,
+    reaches: number[][],
+    least: number
+  ) => ({ at: number; score: number } | null)[]
 }
 interface Found {
   /** The first inner corner, in picture pixels, and the size of a square. */
@@ -38,9 +59,14 @@ interface Found {
   dark?: boolean
 }
 
-function makeLevel(picture: Picture, area: BoardArea, scale: number): Level {
+function makeLevel(picture: Picture, area: BoardArea, scale: number, loops: PictureLoops): Level {
   const width = Math.max(1, Math.round(area.width / scale))
   const height = Math.max(1, Math.round(area.height / scale))
+  const sums = loops.sum(picture, area, width, height)
+  return { left: area.left, top: area.top, width, height, scale, sums }
+}
+
+function sum(picture: Picture, area: BoardArea, width: number, height: number): Float64Array {
   const values = brightness(picture, area, width, height)
   const sums = new Float64Array((width + 1) * (height + 1))
   for (let y = 0; y < height; y++) {
@@ -50,14 +76,14 @@ function makeLevel(picture: Picture, area: BoardArea, scale: number): Level {
       sums[(y + 1) * (width + 1) + x + 1] = sums[y * (width + 1) + x + 1] + row
     }
   }
-  return { left: area.left, top: area.top, width, height, scale, sums }
+  return sums
 }
 
 /**
  * How much the point looks like the corner where four squares meet, light at the top left and
  * bottom right: the difference in brightness between the two diagonals, `reach` pixels each way.
  */
-function corner({ width, height, sums }: Level, x: number, y: number, reach: number): number {
+function corner({ width, height, sums }: Sums, x: number, y: number, reach: number): number {
   if (x < reach || y < reach || x > width - reach || y > height - reach) return 0
   const stride = width + 1
   const above = (y - reach) * stride + x
@@ -98,20 +124,19 @@ function fullCorner({ width, height, sums }: Level, x: number, y: number, reach:
   return lightest > 0 ? lightest : darkest > 0 ? -darkest : 0
 }
 
-/** Slides a 7 × 7 grid of alternating corners over one level, for every square size in its range. */
-function searchLevel(level: Level): Found[] {
+function search(
+  level: Sums,
+  reaches: number[][],
+  least: number
+): ReturnType<PictureLoops['search']> {
   const { width, height } = level
   const corners = new Float32Array(width * height)
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) corners[y * width + x] = soften(corner(level, x, y, 3))
   const rows = new Float32Array(width * height)
-  const found: Found[] = []
-  for (let index = 0; index < SCALES_PER_LEVEL; index++) {
-    const square = SQUARE * 2 ** (index / SCALES_PER_LEVEL)
-    const reach = Array.from({ length: 7 }, (_, i) => Math.round(i * square))
+  return reaches.map((reach) => {
     const lastX = width - reach[6]
     const lastY = height - reach[6]
-    if (lastX <= 0 || lastY <= 0) break
     for (let y = 0; y < height; y++) {
       const start = y * width
       for (let at = start; at < start + lastX; at++)
@@ -125,7 +150,7 @@ function searchLevel(level: Level): Found[] {
           corners[at + reach[6]]
     }
     const down = reach.map((offset) => offset * width)
-    let best = 0
+    let best = least
     let bestAt = -1
     for (let y = 0; y < lastY; y++)
       for (let at = y * width; at < y * width + lastX; at++) {
@@ -142,16 +167,35 @@ function searchLevel(level: Level): Found[] {
           bestAt = at
         }
       }
-    if (bestAt >= 0)
-      found.push({
-        x: (bestAt % width) * level.scale,
-        y: Math.floor(bestAt / width) * level.scale,
-        squareX: square * level.scale,
-        squareY: square * level.scale,
-        score: best / 49
-      })
-  }
-  return found
+    return bestAt < 0 ? null : { at: bestAt, score: best }
+  })
+}
+
+export const PLAIN: PictureLoops = { cut: scaleArea, sum, search }
+
+/** Looks for boards on one level, for every square size in its range. */
+function searchLevel(level: Level, loops: PictureLoops): Found[] {
+  const { width, height, scale } = level
+  const squares = Array.from(
+    { length: SCALES_PER_LEVEL },
+    (_, index) => SQUARE * 2 ** (index / SCALES_PER_LEVEL)
+  )
+  const reaches = squares
+    .map((square) => Array.from({ length: 7 }, (_, i) => Math.round(i * square)))
+    .filter((reach) => reach[6] < Math.min(width, height))
+  // A little less than needed, so that rounding can't lose a board.
+  const found = loops.search(level, reaches, 49 * MIN_SCORE - 0.01)
+  return found.flatMap((place, index) => {
+    if (!place) return []
+    const square = squares[index] * scale
+    return {
+      x: (place.at % width) * scale,
+      y: Math.floor(place.at / width) * scale,
+      squareX: square,
+      squareY: square,
+      score: place.score / 49
+    }
+  })
 }
 
 /** How far to look from a corner for the colors of its squares. */
@@ -242,13 +286,13 @@ function settle(level: Level, start: Found): Found {
 }
 
 /** The board that a grid from the search belongs to. The grid may be off by a few squares. */
-function findPlace(picture: Picture, candidate: Found): Found {
+function findPlace(picture: Picture, candidate: Found, loops: PictureLoops): Found {
   // About 64 pixels a square place an edge to within a hundredth of a square. The grid can move by
   // two squares and a bit.
   const around = ({ x, y, squareX }: Found): Level => {
     const near = { left: x - 2.2 * squareX, top: y - 2.2 * squareX, width: 0, height: 0 }
     near.width = near.height = 10.4 * squareX
-    return makeLevel(picture, near, Math.max(1, squareX / 64))
+    return makeLevel(picture, near, Math.max(1, squareX / 64), loops)
   }
   let level = around(candidate)
   let place = refine(level, candidate)
@@ -308,7 +352,7 @@ function overlap(one: Found, other: Found): boolean {
 }
 
 /** Straight-on chessboards in the picture, the most convincing first. */
-export function findBoards(picture: Picture): BoardArea[] {
+export function findBoards(picture: Picture, loops = PLAIN): BoardArea[] {
   const longest = Math.max(picture.width, picture.height)
   const shortest = Math.min(picture.width, picture.height)
   if (shortest < 60) return []
@@ -316,7 +360,7 @@ export function findBoards(picture: Picture): BoardArea[] {
   const coarse: Found[] = []
   // Seven corners span six squares, and at least those have to be in the picture.
   for (let scale = Math.max(1, longest / LARGEST_SIDE); shortest / scale > 6 * SQUARE; scale *= 2)
-    coarse.push(...searchLevel(makeLevel(picture, whole, scale)))
+    coarse.push(...searchLevel(makeLevel(picture, whole, scale, loops), loops))
   coarse.sort((a, b) => b.score - a.score)
   const boards: Found[] = []
   const isNear = (one: Found, other: Found): boolean =>
@@ -327,7 +371,7 @@ export function findBoards(picture: Picture): BoardArea[] {
     if (candidate.score < MIN_SCORE) break
     if (tried.some((other) => isNear(other, candidate))) continue
     tried.push(candidate)
-    const board = findPlace(picture, candidate)
+    const board = findPlace(picture, candidate, loops)
     if (board.score < MIN_SCORE) continue
     const same = boards.findIndex((other) => overlap(other, board))
     if (same < 0) boards.push(board)
@@ -345,7 +389,11 @@ export function findBoards(picture: Picture): BoardArea[] {
  * How many squares the board really has across and down. `findBoards` looks for 8 × 8 squares, and
  * finds them in the larger boards of other kinds of draughts as well.
  */
-export function boardSize(picture: Picture, board: BoardArea): { columns: number; rows: number } {
+export function boardSize(
+  picture: Picture,
+  board: BoardArea,
+  loops = PLAIN
+): { columns: number; rows: number } {
   const { left, top, width, height } = board
   const [squareX, squareY] = [width / 8, height / 8]
   const more = 5
@@ -355,7 +403,7 @@ export function boardSize(picture: Picture, board: BoardArea): { columns: number
     width: width + 2 * more * squareX,
     height: height + 2 * more * squareY
   }
-  const level = makeLevel(picture, wide, Math.max(1, squareX / 24))
+  const level = makeLevel(picture, wide, Math.max(1, squareX / 24), loops)
   const along = (line: number, across: boolean): number => lineScore(level, board, line, across)
   const count = (across: boolean): number => {
     let own = 0

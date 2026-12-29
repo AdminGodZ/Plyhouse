@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
 import type { PlyhouseAPI, SearchRequest, UpdateCheck } from '../src/shared/types'
+import { KERNELS } from '../src/shared/screenshot/kernels'
 
 const GAME = '1. e4 e5 2. Nf3 d6 3. d4 Bg4'
 
@@ -79,6 +80,14 @@ async function readScreenshots(page: Page): Promise<void> {
   await pastePicture(page, stream)
   await card.waitFor()
   await page.getByText('Black to move', { exact: true }).first().waitFor()
+  // The page's policy forbids WebAssembly, but not its worker, which would need several times as long
+  // without it.
+  const reader = page.workers().find((worker) => worker.url().includes('screenshot-worker'))
+  const compiled = await reader?.evaluate(async (module) => {
+    const bytes = Uint8Array.from(atob(module), (character) => character.charCodeAt(0))
+    return String(await WebAssembly.compile(bytes))
+  }, KERNELS)
+  assert.equal(compiled, '[object WebAssembly.Module]')
   assert.match((await pieceOn('c3')) ?? '', /white knight/i)
   assert.match((await pieceOn('e7')) ?? '', /black queen/i)
   await turn('White', false).click()

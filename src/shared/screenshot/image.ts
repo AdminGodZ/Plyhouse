@@ -14,13 +14,13 @@ export interface BoardArea {
 }
 
 /** For every new pixel: the first old pixel it covers, and how much each one from there counts. */
-interface Coverage {
+export interface Coverage {
   first: Int32Array
   /** `each` weights for every new pixel. */
   weights: Float32Array
   each: number
 }
-function coverage(from: number, length: number, size: number): Coverage {
+export function coverage(from: number, length: number, size: number): Coverage {
   const step = length / size
   const each = step <= 1 ? 2 : Math.ceil(step) + 1
   const first = new Int32Array(size)
@@ -43,12 +43,12 @@ function coverage(from: number, length: number, size: number): Coverage {
   return { first, weights, each }
 }
 
-const COLORS = [
+export const COLORS = [
   [1, 0, 0],
   [0, 1, 0],
   [0, 0, 1]
 ]
-const BRIGHTNESS = [[0.299, 0.587, 0.114]]
+export const BRIGHTNESS = [[0.299, 0.587, 0.114]]
 
 /** One plane of 0–1 values for each mix of red, green and blue. */
 function scale(
