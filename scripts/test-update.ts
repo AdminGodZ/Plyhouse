@@ -6,7 +6,8 @@
  *
  * Windows and the AppImage: a server on this computer offers the same download as version 99.0.0.
  * The installed copy, changed a little beforehand, has to fetch it, replace itself when it quits,
- * and open again after "Restart now".
+ * and open again after "Restart now". The connection breaks both times, and the app has to try again
+ * by itself, without the browser. Windows then loads only the parts of the file that changed.
  * macOS and the Debian package: the app has to offer the right file.
  * Everywhere, it first has to refuse a release that somebody else signed.
  */
@@ -23,10 +24,11 @@ import {
   writeFileSync
 } from 'node:fs'
 import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
 import { releaseText, type Release } from '../src/main/signed-release'
 
@@ -77,34 +79,70 @@ function signature(files: string[], { privateKey }: typeof owner): string {
   return JSON.stringify({ ...release, signature: signed.toString('base64') })
 }
 
+interface Offer {
+  server: Server
+  url: string
+  signedBy: (who: typeof owner) => void
+  /** Breaks the connection once that much of the download is on its way. */
+  breakAfter: (bytes: number) => void
+  /** How often somebody asked for the whole download since the last time. */
+  wholeFiles: () => number
+}
+
 /** Offers the download as a newer version, like the files of a GitHub release. */
-async function offer(
-  info: string
-): Promise<{ server: Server; url: string; signedBy: (who: typeof owner) => void }> {
+async function offer(info: string): Promise<Offer> {
   const text = readFileSync(join(downloads, info), 'utf8')
   const feed = text.replace(/^version: .*$/m, `version: ${VERSION}`)
   assert.notEqual(feed, text)
   const files = [...text.matchAll(/^ +- url: (.+)$/gm)].map(([, file]) => file)
   let signed = ''
+  let left = Infinity
+  let whole = 0
+  const sockets = new Set<Socket>()
   const server = createServer(async (request, response) => {
+    response.on('error', () => {})
     const name = basename(new URL(request.url!, 'http://localhost').pathname)
     if (name === info) return void response.end(feed)
     if (name === 'signature.json') return void response.end(signed)
     const file = join(downloads, name)
     if (!existsSync(file)) return void response.writeHead(404).end()
-    response.writeHead(200, { 'Content-Length': statSync(file).size })
+    const { size } = statSync(file)
+    const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '')
+    const [start, end] = range ? [Number(range[1]), Number(range[2])] : [0, size - 1]
+    const isDownload = files.includes(name)
+    if (isDownload && !range) whole++
+    response.writeHead(range ? 206 : 200, {
+      'Content-Length': end - start + 1,
+      ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` })
+    })
     // Slowly, to see how the download goes on.
-    for await (const chunk of createReadStream(file, { highWaterMark: 1 << 20 })) {
+    for await (const chunk of createReadStream(file, { start, end, highWaterMark: 1 << 20 })) {
+      if (response.destroyed) return
       response.write(chunk)
+      if (isDownload && (left -= chunk.length) < 0) {
+        left = Infinity
+        for (const socket of sockets) socket.destroy()
+        return
+      }
       await sleep(25)
     }
     response.end()
+  })
+  server.on('connection', (socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
   })
   await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
   return {
     server,
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    signedBy: (who) => (signed = signature(files, who))
+    signedBy: (who) => (signed = signature(files, who)),
+    breakAfter: (bytes) => (left = bytes),
+    wholeFiles: () => {
+      const count = whole
+      whole = 0
+      return count
+    }
   }
 }
 
@@ -142,6 +180,8 @@ interface Installed {
   /** Makes the installed copy recognizably old, and points it to the server. */
   age: (url: string) => void
   isUpdated: () => boolean
+  /** Makes the next update load only a part of the file. Not every system can do that here. */
+  changePart?: () => void
   /** Part of the path the updated app runs from. */
   runsFrom: string
 }
@@ -153,7 +193,8 @@ function pointTo(url: string, resources: string): void {
   writeFileSync(settings, JSON.stringify({ release: `${url}/signature.json`, keys: knownKeys }))
   writeFileSync(
     join(resources, 'app-update.yml'),
-    `provider: generic\nurl: ${url}\nupdaterCacheDirName: plyhouse-updater\n`
+    // Like GitHub, the server hands out one part at a time.
+    `provider: generic\nurl: ${url}\nuseMultipleRangeRequest: false\nupdaterCacheDirName: plyhouse-updater\n`
   )
 }
 
@@ -165,7 +206,8 @@ function windows(): Installed {
   assert.match(original, /owner: AdminGodZ\s+repo: Plyhouse/)
   // The installer keeps a copy of itself, and the app only downloads what differs from it. Here
   // that's nothing. Without the copy, the first update is a whole download to follow.
-  rmSync(join(process.env.LOCALAPPDATA!, 'plyhouse-updater', 'installer.exe'))
+  const cache = join(process.env.LOCALAPPDATA!, 'plyhouse-updater')
+  rmSync(join(cache, 'installer.exe'))
   return {
     info: 'latest.yml',
     open: () => open(resolve(executable)),
@@ -179,6 +221,15 @@ function windows(): Installed {
       existsSync(config) &&
       readFileSync(config, 'utf8') === original &&
       existsSync(executable),
+    changePart: () => {
+      // The list of the copy's blocks. With another checksum, a block counts as changed.
+      const list = join(cache, 'current.blockmap')
+      const { files, ...rest } = JSON.parse(String(gunzipSync(readFileSync(list)))) as {
+        files: { checksums: string[] }[]
+      }
+      for (const { checksums } of files) checksums.fill('changed', 100, 1500)
+      writeFileSync(list, gzipSync(JSON.stringify({ ...rest, files })))
+    },
     runsFrom: folder
   }
 }
@@ -225,8 +276,11 @@ async function openHint(page: Page, timeout?: number): Promise<Locator> {
   return page.getByRole('dialog', { name: 'Plyhouse', exact: true })
 }
 
-/** About Plyhouse shows how far the download is, and then that it's ready. */
-async function followDownload(page: Page): Promise<void> {
+/**
+ * About Plyhouse shows how far the download is, that it stopped once the connection breaks, and after
+ * "Try again" that it's ready.
+ */
+async function followDownload(page: Page, breakConnection: () => void): Promise<void> {
   await page.getByRole('button', { name: 'About Plyhouse' }).click()
   const about = page.getByRole('dialog', { name: 'Plyhouse', exact: true })
   const progress = about.getByText(/^Downloading 99\.0\.0, \d+%$/)
@@ -236,6 +290,12 @@ async function followDownload(page: Page): Promise<void> {
   })
   console.log(`  ${await progress.innerText()}`)
   if (screenshots) await page.screenshot({ path: join(screenshots, 'about-download.png') })
+  breakConnection()
+  await about.getByText(`The download of ${VERSION} stopped.`).waitFor()
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'about-stopped.png') })
+  await about.getByRole('button', { name: 'Try again' }).click()
+  await progress.waitFor()
+  console.log('  goes on after a broken connection')
   await about.getByText(`${VERSION} is ready.`).waitFor({ timeout: 3 * MINUTE })
   if (screenshots) await page.screenshot({ path: join(screenshots, 'about-ready.png') })
   await about.getByRole('button', { name: 'Close' }).click()
@@ -243,21 +303,31 @@ async function followDownload(page: Page): Promise<void> {
 }
 
 async function selfUpdate(installed: Installed): Promise<void> {
-  const { server, url, signedBy } = await offer(installed.info)
+  const { server, url, signedBy, breakAfter, wholeFiles } = await offer(installed.info)
   try {
     for (const restart of [false, true]) {
       console.log(restart ? 'Restart now' : 'Quit')
       installed.age(url)
       signedBy(restart ? owner : stranger)
+      if (restart) {
+        installed.changePart?.()
+        wholeFiles()
+        breakAfter(10_000_000)
+      }
       const page = await installed.open()
       if (!restart) {
         await refusesStranger(page)
         signedBy(owner)
-        await followDownload(page)
+        await followDownload(page, () => breakAfter(0))
       }
+      // After the broken connection, the button on Home is there to go on.
       const about = await openHint(page, 3 * MINUTE)
-      await about.getByText(`${VERSION} is ready.`).waitFor()
+      await about.getByText(`${VERSION} is ready.`).waitFor({ timeout: MINUTE })
       console.log('  downloaded')
+      if (restart && installed.changePart) {
+        assert.equal(wholeFiles(), 0, 'A changed part is enough, also after a broken connection.')
+        console.log('  only the changed part')
+      }
       // Not Playwright's "close": on Linux the reopened app holds the old one's connections, and
       // Playwright waits for those too.
       const old = app!.process()

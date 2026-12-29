@@ -246,7 +246,7 @@ export default function App(): React.JSX.Element {
                 onKindChange={setHomeKind}
                 onDialogChange={showDialog}
                 onAbout={showAbout}
-                update={update?.action === 'refuse' ? null : update}
+                update={update}
                 message={message}
                 onPlay={(opponent) => {
                   setOpponentType(opponent)

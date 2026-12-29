@@ -529,7 +529,12 @@
   display: none;
   color: #f0cf5b;
 }
-.ph-version:is([data-state='available'], [data-state='downloading'], [data-state='ready'])
+.ph-version:is(
+    [data-state='available'],
+    [data-state='downloading'],
+    [data-state='stopped'],
+    [data-state='ready']
+  )
   > svg
   > g {
   display: inline;
