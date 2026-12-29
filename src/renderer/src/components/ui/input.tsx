@@ -1,7 +1,9 @@
 import * as React from 'react'
 import { cn } from 'cn'
+import { useDropCursor } from '@/hooks/use-drop-cursor'
 
 function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+  useDropCursor()
   return (
     <input
       type={type}
