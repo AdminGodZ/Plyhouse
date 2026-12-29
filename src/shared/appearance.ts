@@ -12,6 +12,22 @@ export const PIECE_STYLES = [
   { id: 'blindfold', name: 'Blindfold', credit: null }
 ] as const
 
+/**
+ * Checkers sets ship under `src/renderer/src/assets/checkers/<id>/`. scripts/draw-pieces.ts draws all
+ * but Regent, whose marble and steel are pictures. `white` and `black` are how the pieces look from a
+ * distance, `crown` is the color of a white king's crown.
+ */
+export const CHECKERS_STYLES = [
+  { id: 'plain', name: 'Plain', white: '#efe8da', black: '#2b2b2b', crown: '#7a6540' },
+  { id: 'club', name: 'Club', white: '#fbf9f5', black: '#3b393f', crown: '#2a282b' },
+  { id: 'boxwood', name: 'Boxwood', white: '#e9c587', black: '#5f2d1d', crown: '#5f2d1d' },
+  { id: 'stencil', name: 'Stencil', white: '#ffffff', black: '#1f1f23', crown: '#1f1f23' },
+  { id: 'folded', name: 'Folded', white: '#f3efe9', black: '#38363c', crown: '#574f47' },
+  { id: 'pixel', name: 'Pixel', white: '#f3e8d2', black: '#4f4959', crown: '#b9791c' },
+  { id: 'tournament', name: 'Tournament', white: '#f0e5cf', black: '#cb2f2a', crown: '#c22d28' },
+  { id: 'regent', name: 'Regent', white: '#e6e0da', black: '#3a3d43', crown: '#c8961e' }
+] as const
+
 /** Color seeds for both light and dark mode. The UI derives readable shades from each seed. */
 export const APP_COLORS = [
   { name: 'Graphite', value: '#858585' },
@@ -137,6 +153,7 @@ export function plainBoard(light: string, dark: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`
 }
 
+export type CheckersStyleId = (typeof CHECKERS_STYLES)[number]['id']
 export type PieceStyleId = (typeof PIECE_STYLES)[number]['id']
 export type BoardStyleId = (typeof BOARD_STYLES)[number]['id']
 /** A set of the user's own, see own-pieces.ts. */
@@ -145,6 +162,7 @@ export const isOwnPiecesId = (value: unknown): value is OwnPiecesId =>
   typeof value === 'string' && /^own-[a-z0-9-]{1,60}$/.test(value)
 
 export const DEFAULT_PIECE_STYLE: PieceStyleId = 'cburnett'
+export const DEFAULT_CHECKERS_STYLE: CheckersStyleId = 'plain'
 export const DEFAULT_BOARD_STYLE: BoardStyleId = 'translucent'
 
 /** Boards from earlier builds, and the current one that comes closest. */
@@ -205,6 +223,9 @@ export function currentPieceStyle(value: unknown): PieceStyleId | OwnPiecesId {
     (Object.hasOwn(RETIRED_PIECES, value) ? RETIRED_PIECES[value] : DEFAULT_PIECE_STYLE)
   )
 }
+
+export const currentCheckersStyle = (value: unknown): CheckersStyleId =>
+  CHECKERS_STYLES.find((style) => style.id === value)?.id ?? DEFAULT_CHECKERS_STYLE
 
 export function currentBoardStyle(value: unknown): BoardStyleId {
   if (typeof value !== 'string') return DEFAULT_BOARD_STYLE

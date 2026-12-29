@@ -3,7 +3,7 @@ import { polygon, type PieceSet, type PieceType, type Point } from './outline'
 
 type Face = [tone: number, points: Point[]]
 
-const COLORS = {
+export const COLORS = {
   w: {
     tones: ['#fff', '#f3efe9', '#e0dad1', '#cbc3b8', '#b3aa9e'],
     edge: '#4b453e',

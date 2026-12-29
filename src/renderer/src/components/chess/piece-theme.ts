@@ -1,11 +1,14 @@
 import { createContext, use } from 'react'
 import {
   BOARD_STYLES,
+  CHECKERS_STYLES,
   DEFAULT_BOARD_STYLE,
   DEFAULT_APP_COLOR,
+  DEFAULT_CHECKERS_STYLE,
   DEFAULT_PIECE_STYLE,
   plainBoard,
   type BoardStyleId,
+  type CheckersStyleId,
   type OwnPiecesId,
   type PieceStyleId
 } from '../../../../shared/appearance'
@@ -13,10 +16,12 @@ import type { OwnPieces } from '../../../../shared/own-pieces'
 
 export const BoardAppearanceContext = createContext<{
   pieceStyle: PieceStyleId | OwnPiecesId
+  checkersStyle: CheckersStyleId
   boardStyle: BoardStyleId
   appColor: string
 }>({
   pieceStyle: DEFAULT_PIECE_STYLE,
+  checkersStyle: DEFAULT_CHECKERS_STYLE,
   appColor: DEFAULT_APP_COLOR,
   boardStyle: DEFAULT_BOARD_STYLE
 })
@@ -80,15 +85,26 @@ export function boardImage(style: BoardStyleId, color: string): string {
   return matching.image
 }
 
+const checkersSet = (id: CheckersStyleId): (typeof CHECKERS_STYLES)[number] =>
+  CHECKERS_STYLES.find((style) => style.id === id)!
+
+/** The colors of the checkers pieces, for the small discs that stand for a side. */
+export function checkersColors(id: CheckersStyleId): React.CSSProperties {
+  const { white, black } = checkersSet(id)
+  return { '--white-piece': white, '--black-piece': black } as React.CSSProperties
+}
+
 export function useBoardAppearance(): {
   appColor: string
   pieceStyle: PieceStyleId | OwnPiecesId
+  checkersStyle: (typeof CHECKERS_STYLES)[number]
   boardStyle: (typeof BOARD_STYLES)[number]
 } {
   const appearance = use(BoardAppearanceContext)
   return {
     pieceStyle: appearance.pieceStyle,
     appColor: appearance.appColor,
+    checkersStyle: checkersSet(appearance.checkersStyle),
     boardStyle: BOARD_STYLES.find((style) => style.id === appearance.boardStyle)!
   }
 }

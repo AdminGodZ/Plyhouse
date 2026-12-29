@@ -1,4 +1,4 @@
-import type { BoardStyleId, OwnPiecesId, PieceStyleId } from './appearance'
+import type { BoardStyleId, CheckersStyleId, OwnPiecesId, PieceStyleId } from './appearance'
 import type { OwnPieces, PieceFolder } from './own-pieces'
 
 export type Side = 'w' | 'b'
@@ -220,7 +220,9 @@ export interface Preferences {
   gameSounds: boolean
   soundStyle: 'auto' | 'wood' | 'disc'
   soundVolume: number
+  /** The chess pieces. */
   pieceStyle: PieceStyleId | OwnPiecesId
+  checkersStyle: CheckersStyleId
   boardStyle: BoardStyleId
   /** How many seconds the computer thinks about each move against you at full strength. */
   thinkSeconds: number

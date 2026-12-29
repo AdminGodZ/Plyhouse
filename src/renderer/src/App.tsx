@@ -9,7 +9,7 @@ import { gameKind, rulesFor, type GameKind } from '../../shared/games'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
-import { BoardAppearanceContext } from '@/components/chess/piece-theme'
+import { BoardAppearanceContext, checkersColors } from '@/components/chess/piece-theme'
 import HomePage from '@/components/workspace/HomePage'
 import {
   Dialog,
@@ -140,10 +140,11 @@ export default function App(): React.JSX.Element {
   const boardAppearance = useMemo(
     () => ({
       pieceStyle: c.preferences.pieceStyle,
+      checkersStyle: c.preferences.checkersStyle,
       boardStyle: c.preferences.boardStyle,
       appColor
     }),
-    [c.preferences.pieceStyle, c.preferences.boardStyle, appColor]
+    [c.preferences.pieceStyle, c.preferences.checkersStyle, c.preferences.boardStyle, appColor]
   )
 
   useLayoutEffect(() => {
@@ -254,7 +255,12 @@ export default function App(): React.JSX.Element {
                 }}
               />
             ) : (
-              <div className="ph-app">
+              <div
+                className="ph-app"
+                style={
+                  kind === 'checkers' ? checkersColors(c.preferences.checkersStyle) : undefined
+                }
+              >
                 <WorkspaceHeader
                   c={c}
                   onDialogChange={showDialog}

@@ -1,6 +1,12 @@
 /** Stencil: circles, straight lines and gaps that let the board through. */
 import { ball, turned, type PieceSet, type PieceType } from './outline'
 
+/** Half of an outline lies under the shape. Black only needs a hint of one, for dark squares. */
+export const COLORS = {
+  w: { fill: '#fff', edge: '#1f1f23', outline: 'stroke-width="3.2"' },
+  b: { fill: '#1f1f23', edge: '#fff', outline: 'stroke-width="1.6" stroke-opacity=".55"' }
+}
+
 const foot = (half: number): string => turned([0, 78], [half - 3, 78], [half, 90], [0, 90])
 const SHAPES: Record<PieceType, string[]> = {
   p: [ball(50, 34, 12.5), turned([0, 50], [8, 50], [17, 74], [0, 74]), foot(22)],
@@ -36,11 +42,7 @@ const SHAPES: Record<PieceType, string[]> = {
 export const stencil: PieceSet = {
   viewBox: '4 3.2 92 92',
   draw(type, color) {
-    // Half of an outline lies under the shape. Black only needs a hint of one, for dark squares.
-    const [fill, edge, outline] =
-      color === 'w'
-        ? ['#fff', '#1f1f23', 'stroke-width="3.2"']
-        : ['#1f1f23', '#fff', 'stroke-width="1.6" stroke-opacity=".55"']
+    const { fill, edge, outline } = COLORS[color]
     const d = SHAPES[type].join('')
     return (
       `<path d="${d}" fill="none" stroke="${edge}" ${outline} stroke-linejoin="round"/><path d="${d}" fill="${fill}"/>` +

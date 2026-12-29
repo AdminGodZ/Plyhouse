@@ -1,7 +1,7 @@
 /** Club: a firm outline, flat color and one shade on the right. */
 import { ball, bar, turned, type PieceSet, type PieceType } from './outline'
 
-const COLORS = {
+export const COLORS = {
   w: { fill: '#fbf9f5', shade: '#ddd6cb', edge: '#2a282b', line: '#2a282b' },
   b: { fill: '#3b393f', shade: '#28262b', edge: '#0e0d10', line: '#e9e5de' }
 }

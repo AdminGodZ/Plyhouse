@@ -1,5 +1,10 @@
 import { memo } from 'react'
-import { boardImage, pieceImage, useBoardAppearance } from '@/components/chess/piece-theme'
+import {
+  boardImage,
+  checkersColors,
+  pieceImage,
+  useBoardAppearance
+} from '@/components/chess/piece-theme'
 import { CheckersPieceArt } from '@/components/checkers/CheckersPieceArt'
 import { parseFen, pieceAt, type CheckersPiece } from '../../../../shared/games/checkers'
 import type { GameKind, Side } from '../../../../shared/types'
@@ -54,7 +59,7 @@ export const BoardThumbnail = memo(function BoardThumbnail({
   /** In pixels, for a list. Without one, the board fills its place and shows real checkers pieces. */
   size?: number
 }): React.JSX.Element {
-  const { pieceStyle, boardStyle, appColor } = useBoardAppearance()
+  const { pieceStyle, checkersStyle, boardStyle, appColor } = useBoardAppearance()
   const at = ({ row, col }: Placed<unknown>): React.CSSProperties => ({
     top: `${row * 12.5}%`,
     left: `${col * 12.5}%`
@@ -65,6 +70,7 @@ export const BoardThumbnail = memo(function BoardThumbnail({
       className="ph-thumbnail"
       style={{
         width: size,
+        ...(kind === 'checkers' && checkersColors(checkersStyle.id)),
         backgroundImage: `url("${boardImage(boardStyle.id, appColor)}")`
       }}
     >

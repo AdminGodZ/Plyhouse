@@ -24,7 +24,9 @@ import {
   currentAppColor,
   DEFAULT_PIECE_STYLE,
   currentBoardStyle,
-  currentPieceStyle
+  currentCheckersStyle,
+  currentPieceStyle,
+  DEFAULT_CHECKERS_STYLE
 } from './appearance'
 
 export const MAX_TITLE_LENGTH = 200
@@ -364,6 +366,7 @@ export const defaultPreferences: Preferences = {
   soundStyle: 'auto',
   soundVolume: 75,
   pieceStyle: DEFAULT_PIECE_STYLE,
+  checkersStyle: DEFAULT_CHECKERS_STYLE,
   boardStyle: DEFAULT_BOARD_STYLE,
   thinkSeconds: 1
 }
@@ -471,6 +474,7 @@ export function validatePreferences(value: Preferences): Preferences {
     reviewDepth: value.reviewDepth ?? defaultPreferences.reviewDepth,
     // Only known names come back, so a stored path or URL can never reach an image source.
     pieceStyle: currentPieceStyle(value.pieceStyle),
+    checkersStyle: currentCheckersStyle(value.checkersStyle),
     boardStyle: currentBoardStyle(value.boardStyle),
     thinkSeconds:
       Number.isInteger(value.thinkSeconds) && value.thinkSeconds >= 1 && value.thinkSeconds <= 60
