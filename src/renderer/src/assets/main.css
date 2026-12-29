@@ -796,6 +796,8 @@
   flex: none;
   align-self: stretch;
   position: relative;
+  /* Over the board's shadow. Under it, the bar's own layer would force another one for the shadow. */
+  z-index: 1;
   border-radius: var(--r-sm);
   overflow: hidden;
   background: var(--eval-black);

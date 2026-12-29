@@ -325,6 +325,29 @@ const SCENARIOS: ((checkout: Checkout) => Promise<void>)[] = [
       add(checkout, 'redraws', (await redraws()) - before)
     })
   },
+  async function painting(checkout) {
+    await withApp(checkout, async ({ page, cdp }) => {
+      await pasteText(page, GAME)
+      await page.getByRole('switch', { name: 'Live analysis' }).setChecked(false)
+      await page.keyboard.press('Home')
+      await wait(500)
+      let painted = 0
+      cdp.on('Tracing.dataCollected', ({ value }) => {
+        painted += value.filter(({ name }) => (name as unknown) === 'RasterTask').length
+      })
+      await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['cc'] } })
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press('ArrowRight')
+        await wait(60)
+      }
+      await wait(200)
+      const complete = new Promise((done) => cdp.once('Tracing.tracingComplete', done))
+      await cdp.send('Tracing.end')
+      await complete
+      if (!painted) throw new Error('Nothing was painted.')
+      add(checkout, 'painted', painted)
+    })
+  },
   async function searchCheck(checkout) {
     const { validateSearch } = await source<typeof import('../src/shared/validation')>(
       checkout.folder,
