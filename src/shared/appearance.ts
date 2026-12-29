@@ -37,8 +37,9 @@ export function currentAppColor(value: unknown): string {
 }
 
 /**
- * Boards are drawn in code as SVG: two square colours, optionally with a noise texture.
- * `coordinateOnLight` labels the light squares and `coordinateOnDark` the dark ones.
+ * Plyhouse's own boards. scripts/draw-boards.ts draws all but the first one into
+ * `src/renderer/src/assets/boards/<id>.svg`. `light` and `dark` are how the squares look from a
+ * distance. `coordinateOnLight` labels the light squares and `coordinateOnDark` the dark ones.
  */
 export const BOARD_STYLES = [
   {
@@ -51,104 +52,78 @@ export const BOARD_STYLES = [
     coordinateOnDark: '#ffffff'
   },
   {
-    id: 'green',
-    name: 'Green',
-    light: '#eeeed5',
-    dark: '#7a9a5a',
-    coordinateOnLight: '#7a9a5a',
-    coordinateOnDark: '#eeeed5'
+    id: 'ply',
+    name: 'Ply',
+    light: '#ecdab8',
+    dark: '#aa7a4a',
+    coordinateOnLight: '#8a5c35',
+    coordinateOnDark: '#f3e3c6'
   },
   {
-    id: 'brown',
-    name: 'Brown',
-    light: '#f0d9b5',
-    dark: '#b58863',
-    coordinateOnLight: '#b58863',
-    coordinateOnDark: '#f0d9b5'
+    id: 'smoked-oak',
+    name: 'Smoked oak',
+    light: '#ddd4c6',
+    dark: '#85756a',
+    coordinateOnLight: '#6f6053',
+    coordinateOnDark: '#ece5da'
   },
   {
-    id: 'blue',
-    name: 'Blue',
-    light: '#dee3e6',
-    dark: '#8ca2ad',
-    coordinateOnLight: '#6f8794',
-    coordinateOnDark: '#eef1f3'
+    id: 'terracotta',
+    name: 'Terracotta',
+    light: '#ede2d6',
+    dark: '#bd7759',
+    coordinateOnLight: '#a05f46',
+    coordinateOnDark: '#fbeee4'
   },
   {
-    id: 'slate',
-    name: 'Slate',
-    light: '#d5dae1',
-    dark: '#66758a',
-    coordinateOnLight: '#66758a',
-    coordinateOnDark: '#e6e9ee'
+    id: 'linen',
+    name: 'Linen',
+    light: '#dfe2d5',
+    dark: '#6d8a80',
+    coordinateOnLight: '#56736a',
+    coordinateOnDark: '#eef1e8'
   },
   {
-    id: 'purple',
-    name: 'Purple',
-    light: '#ece6f5',
-    dark: '#8a79b5',
-    coordinateOnLight: '#8a79b5',
-    coordinateOnDark: '#f3eff9'
+    id: 'book',
+    name: 'Book',
+    light: '#f4f5f3',
+    dark: '#aebac0',
+    coordinateOnLight: '#4c5b66',
+    coordinateOnDark: '#26333d'
   },
   {
-    id: 'coral',
-    name: 'Coral',
-    light: '#f3e1d6',
-    dark: '#c4705d',
-    coordinateOnLight: '#b35f4c',
-    coordinateOnDark: '#f6e8df'
+    id: 'facet',
+    name: 'Facet',
+    light: '#dfe6e4',
+    dark: '#648a8f',
+    coordinateOnLight: '#4d7278',
+    coordinateOnDark: '#eaf2f1'
   },
   {
-    id: 'sage',
-    name: 'Sage',
-    light: '#e6e9d8',
-    dark: '#95a37a',
-    coordinateOnLight: '#7e8c63',
-    coordinateOnDark: '#eef0e3'
-  },
-  {
-    id: 'sand',
-    name: 'Sand',
-    light: '#f1e7d6',
-    dark: '#c6a780',
-    coordinateOnLight: '#a88964',
-    coordinateOnDark: '#f6efe3'
-  },
-  {
-    id: 'ink',
-    name: 'Ink',
-    light: '#e4e4e4',
-    dark: '#505050',
-    coordinateOnLight: '#505050',
-    coordinateOnDark: '#e4e4e4'
-  },
-  {
-    id: 'wood',
-    name: 'Wood',
-    light: '#e2c49a',
-    dark: '#a0693f',
-    texture: 'wood',
-    coordinateOnLight: '#8e5a33',
-    coordinateOnDark: '#ecd5b1'
-  },
-  {
-    id: 'marble',
-    name: 'Marble',
-    light: '#e9e6e1',
-    dark: '#9a948c',
-    texture: 'marble',
-    coordinateOnLight: '#7d776f',
-    coordinateOnDark: '#f0eee9'
+    id: 'midnight',
+    name: 'Midnight',
+    light: '#8a95a9',
+    dark: '#434f67',
+    coordinateOnLight: '#27324a',
+    coordinateOnDark: '#aebbd2'
   }
 ] as const satisfies readonly {
   id: string
   name: string
   light: string
   dark: string
-  texture?: 'wood' | 'marble'
   coordinateOnLight: string
   coordinateOnDark: string
 }[]
+
+/** An 8×8 board of two colors as an SVG data URL, a1 dark. */
+export function plainBoard(light: string, dark: string): string {
+  let squares = ''
+  for (let i = 0; i < 64; i++)
+    squares += `<rect x="${i % 8}" y="${i >> 3}" width="1" height="1" fill="${((i % 8) + (i >> 3)) % 2 ? dark : light}"/>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 8 8" shape-rendering="crispEdges">${squares}</svg>`
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
 
 export type PieceStyleId = (typeof PIECE_STYLES)[number]['id']
 export type BoardStyleId = (typeof BOARD_STYLES)[number]['id']
@@ -156,24 +131,35 @@ export type BoardStyleId = (typeof BOARD_STYLES)[number]['id']
 export const DEFAULT_PIECE_STYLE: PieceStyleId = 'cburnett'
 export const DEFAULT_BOARD_STYLE: BoardStyleId = 'translucent'
 
-/** Boards from earlier builds that have a close match here. Any other old board gets the default. */
+/** Boards from earlier builds, and the current one that comes closest. */
 const RETIRED_BOARDS: Record<string, BoardStyleId> = {
-  'dark-blue': 'blue',
-  sky: 'blue',
-  'icy-sea': 'blue',
+  green: 'linen',
+  brown: 'ply',
+  blue: 'facet',
+  slate: 'facet',
+  purple: 'midnight',
+  coral: 'terracotta',
+  sage: 'linen',
+  sand: 'ply',
+  ink: 'translucent',
+  wood: 'ply',
+  marble: 'translucent',
+  'dark-blue': 'midnight',
+  sky: 'facet',
+  'icy-sea': 'facet',
   glass: 'translucent',
   overlay: 'translucent',
-  walnut: 'wood',
-  'burled-wood': 'wood',
-  dash: 'wood',
-  parchment: 'brown',
-  tournament: 'green',
-  '8-bit': 'green',
-  stone: 'marble',
-  metal: 'slate',
-  red: 'coral',
-  orange: 'sand',
-  bases: 'sand'
+  walnut: 'ply',
+  'burled-wood': 'ply',
+  dash: 'ply',
+  parchment: 'ply',
+  tournament: 'linen',
+  '8-bit': 'linen',
+  stone: 'translucent',
+  metal: 'facet',
+  red: 'terracotta',
+  orange: 'terracotta',
+  bases: 'ply'
 }
 
 /**

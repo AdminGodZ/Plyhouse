@@ -1,13 +1,10 @@
 ---
-import { BOARDS, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '../lib/pieces'
-
-const squares = (light: string, dark: string) =>
-  `repeating-conic-gradient(${dark} 0 25%, ${light} 0 50%) 0 0 / 100% 100%`
+import { BOARDS, boardUrl, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '../lib/pieces'
 ---
 
 <section class="pieces" id="pieces">
   <div class="wrap heading">
-    <h2>Eleven piece sets, twelve boards</h2>
+    <h2>Eleven piece sets, eight boards</h2>
     <p class="lead">
       Pick one and every board on this page changes, the same way it does in the app.
     </p>
@@ -33,11 +30,18 @@ const squares = (light: string, dark: string) =>
     <fieldset class="boards">
       <legend>Board</legend>
       <div class="options">
-        {BOARDS.map(({ id, name, light, dark }) => (
+        {BOARDS.map((board) => (
           <label>
-            <input type="radio" name="board" value={id} checked={id === DEFAULT_BOARD} />
-            <i style={`background:${squares(light, dark)}`} />
-            <span>{name}</span>
+            <input
+              type="radio"
+              name="board"
+              value={board.id}
+              checked={board.id === DEFAULT_BOARD}
+            />
+            <i>
+              <img src={boardUrl(board)} alt="" loading="lazy" />
+            </i>
+            <span>{board.name}</span>
           </label>
         ))}
       </div>
@@ -46,8 +50,7 @@ const squares = (light: string, dark: string) =>
 </section>
 
 <script>
-  import { boardImage } from '../lib/board-image'
-  import { BOARDS, pieceUrl } from '../lib/pieces'
+  import { BOARDS, boardUrl, pieceUrl } from '../lib/pieces'
 
   const root = document.documentElement
   const picked = (event: Event): string => (event.target as HTMLInputElement).value
@@ -70,15 +73,13 @@ const squares = (light: string, dark: string) =>
 
   document.querySelector('.boards')!.addEventListener('change', (event) => {
     const style = BOARDS.find(({ id }) => id === picked(event))!
-    const image = boardImage(style)
     const values = {
       '--square-light': style.light,
       '--square-dark': style.dark,
-      '--board-image': image,
-      '--board-size': image && '100% 100%',
-      '--rank-size': image && '100% 400%'
+      '--on-light': style.coordinateOnLight,
+      '--on-dark': style.coordinateOnDark,
+      '--board-image': `url("${boardUrl(style)}")`
     }
-    // An empty value takes the property away, back to global.css.
     for (const [name, value] of Object.entries(values)) root.style.setProperty(name, value)
   })
 </script>
@@ -91,7 +92,7 @@ const squares = (light: string, dark: string) =>
     display: grid;
     grid-template-columns: repeat(8, 1fr);
     margin-top: clamp(36px, 4.5vw, 64px);
-    background: var(--board-image) 0 0 / var(--rank-size, 25% 100%);
+    background: var(--board-image) 0 0 / 100% 400%;
   }
   .rank img {
     display: block;
@@ -120,7 +121,7 @@ const squares = (light: string, dark: string) =>
     grid-template-columns: repeat(11, minmax(0, 1fr));
   }
   .boards .options {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
   }
   label {
     position: relative;
@@ -159,20 +160,24 @@ const squares = (light: string, dark: string) =>
     width: min(60px, 86%);
     aspect-ratio: 1;
   }
-  label i {
-    width: min(52px, 80%);
+  /* Only the middle of the board, large enough to see what it is made of. */
+  .boards i {
+    width: min(76px, 84%);
     aspect-ratio: 1;
     border-radius: 7px;
-    background-position: 0 0;
+    overflow: hidden;
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
+  }
+
+  .boards img {
+    display: block;
+    width: 200%;
+    margin: -50%;
   }
 
   @media (max-width: 1080px) {
     .sets .options {
       grid-template-columns: repeat(6, minmax(0, 1fr));
-    }
-    .boards .options {
-      grid-template-columns: repeat(7, minmax(0, 1fr));
     }
   }
   @media (max-width: 560px) {

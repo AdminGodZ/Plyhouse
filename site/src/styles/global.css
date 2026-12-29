@@ -1,5 +1,5 @@
 /* White and one dark navy. The review section and the graph take their color from the board, so
-   choosing another board recolors them. It starts on Sage. */
+   choosing another board recolors them. It starts on Linen. */
 :root {
   color-scheme: light dark;
   --navy: #0d1635;
@@ -14,14 +14,16 @@
   --night: light-dark(var(--navy), #060a1c);
   --night-edge: light-dark(var(--navy), #48547d);
 
-  --square-light: #e6e9d8;
-  --square-dark: #95a37a;
+  --square-light: #dfe2d5;
+  --square-dark: #6d8a80;
+  /* The coordinates on the squares. */
+  --on-light: #56736a;
+  --on-dark: #eef1e8;
   --tint: light-dark(
     color-mix(in oklab, var(--square-light) 50%, #fff),
     color-mix(in oklab, var(--square-dark) 16%, var(--navy))
   );
-  --board-image: repeating-conic-gradient(var(--square-dark) 0 25%, var(--square-light) 0 50%);
-  --board-size: 25% 25%;
+  --board-image: url('../../../src/renderer/src/assets/boards/linen.svg?inline');
 
   /* The app's own move grades. */
   --brilliant: #1a9c92;
