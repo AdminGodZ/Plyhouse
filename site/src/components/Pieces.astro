@@ -4,7 +4,7 @@ import { BOARDS, boardUrl, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '..
 
 <section class="pieces" id="pieces">
   <div class="wrap heading">
-    <h2>Six piece sets, eight boards</h2>
+    <h2>Six piece sets, ten boards</h2>
     <p class="lead">
       Pick one and every board on this page changes, the same way it does in the app.
     </p>
@@ -121,7 +121,7 @@ import { BOARDS, boardUrl, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '..
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .boards .options {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(10, minmax(0, 1fr));
   }
   label {
     position: relative;
@@ -175,6 +175,11 @@ import { BOARDS, boardUrl, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '..
     margin: -50%;
   }
 
+  @media (max-width: 1000px) {
+    .boards .options {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
   @media (max-width: 560px) {
     .sets .options {
       grid-template-columns: repeat(3, minmax(0, 1fr));

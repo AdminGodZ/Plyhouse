@@ -102,6 +102,8 @@ In **Sounds**, preview moves and captures, adjust volume or choose which pieces 
 
 Click a square with the right mouse button to mark it, or drag to draw an arrow. Marks are red and arrows are yellow. `Shift` swaps the two colors, `Alt` is green and `Shift` + `Alt` is blue. Draw the same again to remove it, or left-click an empty square to clear the board. Each position keeps its own drawings, in chess and in checkers. **Customize → Pieces** lets you switch chess sets or hide the pieces for blindfold practice.
 
+**Add your own** there takes a chess set from a folder with twelve pictures, one for each piece. Their names say what they show: `wk.png` is the white king and `bn.png` the black knight, and `white-king.svg` works as well. SVG, PNG, WebP, AVIF and JPEG all fit, best square and with a transparent background. Plyhouse keeps its own small copy in your library, so the folder can go. Your pieces never leave your computer.
+
 </details>
 
 <details>
@@ -389,4 +391,4 @@ Plyhouse and its [Knight logo](resources/icon.svg) are distributed under the [MI
 
 The bundled engines, Cburnett chess pieces, fonts and opening data retain their own licenses. See **Help → Third-party notices** or the [notices in this repository](THIRD_PARTY_NOTICES.md) for credits and source information.
 
-The other chess pieces, the boards and the checkers pieces are Plyhouse's own, drawn in code: [draw-pieces.ts](scripts/draw-pieces.ts) and [draw-boards.ts](scripts/draw-boards.ts).
+The other chess pieces, the boards and the checkers pieces are Plyhouse's own, drawn in code: [draw-pieces.ts](scripts/draw-pieces.ts) and [draw-boards.ts](scripts/draw-boards.ts). The Doomsday and God Emperor boards are pictures, made for Plyhouse with an image generator.

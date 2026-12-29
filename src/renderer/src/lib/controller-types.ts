@@ -1,3 +1,5 @@
+import type { OwnPiecesId } from '../../../shared/appearance'
+import type { OwnPieces } from '../../../shared/own-pieces'
 import type { Problem } from './problems'
 import type {
   Arrow,
@@ -133,6 +135,11 @@ export interface PlyhouseController {
    * than `kind`, or to start from `fen`, it shows a board that is saved only once there is a game.
    */
   openWorkspace(mode: Mode, kind?: GameKind, fen?: string): Promise<void>
+  /** The user's own chess sets. */
+  ownPieces: readonly OwnPieces[]
+  /** Asks for a folder with pictures of the pieces and plays with them, or rejects. */
+  addPieces(): Promise<void>
+  removePieces(id: OwnPiecesId): Promise<void>
   addEngine(kind: GameKind): Promise<void>
   /** Asks for a folder (an engine's endgame database); null when cancelled or unavailable. */
   chooseFolder(title: string): Promise<string | null>

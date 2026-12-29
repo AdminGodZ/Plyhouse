@@ -1,7 +1,8 @@
 /**
  * Draws Plyhouse's own boards and writes them to src/renderer/src/assets/boards/, a picture per
  * board of `BOARD_STYLES`. The one that matches the app is missing: piece-theme.ts draws it in the
- * chosen color.
+ * chosen color. The boards of `STONE` are pictures: their stone and metal were made with an image
+ * generator and put together to an exact grid.
  *
  *   node --import tsx scripts/draw-boards.ts
  *
@@ -11,7 +12,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BOARD_STYLES, DEFAULT_BOARD_STYLE, type BoardStyleId } from '../src/shared/appearance'
+import { BOARD_STYLES, type BoardStyleId } from '../src/shared/appearance'
 
 export const BOARD_FOLDER = resolve(import.meta.dirname, '../src/renderer/src/assets/boards')
 
@@ -100,10 +101,10 @@ const weave = (name: string, across: string, down: string): string =>
   `<path stroke="${across}" d="M.5 1.6h4M5.5 6.6h4M.5 3.4h4M5.5 8.4h4"/>` +
   `<path stroke="${down}" d="M6.6 .5v4M8.4 .5v4M1.6 5.5v4M3.4 5.5v4"/></pattern>`
 
-const DRAWINGS: Record<
-  Exclude<BoardStyleId, typeof DEFAULT_BOARD_STYLE>,
-  (light: string, dark: string) => string
-> = {
+export const STONE = ['doomsday', 'god-emperor'] as const
+type Drawn = Exclude<BoardStyleId, 'translucent' | (typeof STONE)[number]>
+
+const DRAWINGS: Record<Drawn, (light: string, dark: string) => string> = {
   /** Plywood: its layers on the dark squares, its face on the light ones. */
   ply: (light) => {
     const layer = 100 / 7
@@ -200,18 +201,20 @@ const DRAWINGS: Record<
     fillBoard('url(#a)')
 }
 
-/** The picture of every board, by the name of its file. */
+const isDrawn = (id: BoardStyleId): id is Drawn => Object.hasOwn(DRAWINGS, id)
+
+/** The picture of every drawn board, by the name of its file. */
 export function drawBoards(): Map<string, string> {
   return new Map(
     BOARD_STYLES.flatMap(({ id, light, dark }) =>
-      id === DEFAULT_BOARD_STYLE
-        ? []
-        : [
+      isDrawn(id)
+        ? [
             [
               `${id}.svg`,
               `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">${DRAWINGS[id](light, dark)}</svg>`
             ] as const
           ]
+        : []
     )
   )
 }
