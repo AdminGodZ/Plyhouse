@@ -218,6 +218,27 @@ test('wrong entries of the index are read again from the study', async () => {
   })
 })
 
+test('the index of a huge library is still used', async () => {
+  const game = createGame(undefined, 'Only in the index')
+  await withLibrary([game], async (directory, open) => {
+    await open()
+    // Nobody can read the study now, so it is only listed when the index is.
+    const file = join(directory, 'games', `${game.id}.json`)
+    const { size, atime, mtime } = await stat(file)
+    await utimes(file, atime, mtime)
+    await open()
+    await writeFile(file, ' '.repeat(size))
+    await utimes(file, atime, mtime)
+    const index = join(directory, 'index.json')
+    await writeFile(index, (await readFile(index, 'utf8')) + ' '.repeat(31_000_000))
+    const { games } = await (await open()).bootstrap()
+    assert.deepEqual(
+      games.map(({ title }) => title),
+      ['Only in the index']
+    )
+  })
+})
+
 test('a copied study file becomes a study of its own', async () => {
   const game = createGame(undefined, 'Opening notes')
   await withLibrary([game], async (directory, open) => {

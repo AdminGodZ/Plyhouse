@@ -37,19 +37,24 @@ const validateGame = (value: unknown): GameDocument =>
 /** A study has at most 10 million characters, and none takes more than three bytes. */
 const MAX_FILE_SIZE = 30_000_000
 
+/** The index grows with the library, by about 350 bytes for a study. */
+const MAX_INDEX_SIZE = 300_000_000
+
 /** After this time without a deleted study, the index forgets it too. */
 const FORGET_MS = 500
 
 /** Refuses what would never end or fill the memory: pipes, devices and huge files. */
-async function fileInfo(file: string): Promise<{ mtimeMs: number; size: number }> {
+async function fileInfo(
+  file: string,
+  maxSize = MAX_FILE_SIZE
+): Promise<{ mtimeMs: number; size: number }> {
   const info = await stat(file)
-  if (!info.isFile() || info.size > MAX_FILE_SIZE)
-    throw new Error('This is not a file of Plyhouse.')
+  if (!info.isFile() || info.size > maxSize) throw new Error('This is not a file of Plyhouse.')
   return info
 }
 
-async function readText(file: string): Promise<string> {
-  await fileInfo(file)
+async function readText(file: string, maxSize?: number): Promise<string> {
+  await fileInfo(file, maxSize)
   return readFile(file, 'utf8')
 }
 
@@ -289,7 +294,7 @@ export class Storage {
   }
   private async readIndex(): Promise<Map<string, IndexedGame>> {
     try {
-      const index = JSON.parse(await readText(this.indexPath))
+      const index = JSON.parse(await readText(this.indexPath, MAX_INDEX_SIZE))
       if (index.version === INDEX_VERSION)
         return new Map(
           Object.entries(index.games).filter((game): game is [string, IndexedGame] =>
