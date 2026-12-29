@@ -12,6 +12,9 @@ const MIN_SCORE = 0.3
 const CANDIDATES = 4
 /** How much better a board with a dark square at the top left has to fit than the usual one. */
 const CLEARLY_DARK = 1.06
+/** How many squares a grid moves at once while it settles, and how often. */
+const FARTHEST_MOVE = 2
+const MOVES = 3
 
 /** A part of the picture, shrunk. */
 interface Level {
@@ -31,6 +34,8 @@ interface Found {
   squareX: number
   squareY: number
   score: number
+  /** Whether the square at the top left is dark. */
+  dark?: boolean
 }
 
 function makeLevel(picture: Picture, area: BoardArea, scale: number): Level {
@@ -149,14 +154,18 @@ function searchLevel(level: Level): Found[] {
   return found
 }
 
-function gridScore(level: Level, grid: Omit<Found, 'score'>, measure = corner): number {
-  const reach = Math.max(2, Math.round((grid.squareX * 0.16) / level.scale))
+/** How far to look from a corner for the colors of its squares. */
+const reachOf = (level: Level, square: number): number =>
+  Math.max(2, Math.round((square * 0.16) / level.scale))
+
+function gridScore(level: Level, grid: Omit<Found, 'score'>): number {
+  const reach = reachOf(level, grid.squareX)
   let sum = 0
   for (let row = 0; row < 7; row++)
     for (let column = 0; column < 7; column++) {
       const x = Math.round((grid.x + column * grid.squareX - level.left) / level.scale)
       const y = Math.round((grid.y + row * grid.squareY - level.top) / level.scale)
-      const value = soften(measure(level, x, y, reach))
+      const value = soften(corner(level, x, y, reach))
       sum += (row + column) % 2 ? -value : value
     }
   return sum / 49
@@ -195,28 +204,91 @@ function refine(level: Level, start: Found): Found {
 }
 
 /**
- * Moves a grid that fits by whole squares, to where its outer squares are part of the board too. A
- * move by one square ends on a board with a dark square at the top left, as some checkers sites
- * draw it.
+ * Moves a grid that fits by whole squares, to where its outer squares are part of the board too.
+ * That can be a board with a dark square at the top left, as some checkers sites draw it.
  */
 function settle(level: Level, start: Found): Found {
-  const moved = (columns: number, rows: number): Found => {
-    const x = start.x + columns * start.squareX
-    const y = start.y + rows * start.squareY
-    const grid = { ...start, x, y }
-    const score = gridScore(level, grid, fullCorner)
-    return { ...grid, score: (rows + columns) % 2 ? -score : score }
-  }
-  let best = moved(0, 0)
-  let dark = moved(0, 1)
-  for (let rows = -1; rows <= 1; rows++)
-    for (let columns = -1; columns <= 1; columns++) {
-      const grid = moved(columns, rows)
-      if ((rows + columns) % 2) {
-        if (grid.score > dark.score) dark = grid
-      } else if (grid.score > best.score) best = grid
+  // All the grids it may move to share their corners.
+  const across = 7 + 2 * FARTHEST_MOVE
+  const reach = reachOf(level, start.squareX)
+  const corners = Array.from({ length: across * across }, (_, i) => {
+    const [column, row] = [(i % across) - FARTHEST_MOVE, Math.floor(i / across) - FARTHEST_MOVE]
+    const x = Math.round((start.x + column * start.squareX - level.left) / level.scale)
+    const y = Math.round((start.y + row * start.squareY - level.top) / level.scale)
+    const value = soften(fullCorner(level, x, y, reach))
+    return (row + column) % 2 ? -value : value
+  })
+  const best: { light?: Found; dark?: Found } = {}
+  for (let rows = 0; rows <= 2 * FARTHEST_MOVE; rows++)
+    for (let columns = 0; columns <= 2 * FARTHEST_MOVE; columns++) {
+      let sum = 0
+      for (let row = rows; row < rows + 7; row++)
+        for (let column = columns; column < columns + 7; column++)
+          sum += corners[row * across + column]
+      const score = (start.dark ? -sum : sum) / 49
+      const dark = !!start.dark !== ((rows + columns) % 2 !== 0)
+      const shade = dark ? 'dark' : 'light'
+      if (score > (best[shade]?.score ?? -Infinity))
+        best[shade] = {
+          ...start,
+          x: start.x + (columns - FARTHEST_MOVE) * start.squareX,
+          y: start.y + (rows - FARTHEST_MOVE) * start.squareY,
+          score,
+          dark
+        }
     }
-  return dark.score > best.score * CLEARLY_DARK ? dark : best
+  const { light, dark } = best as Required<typeof best>
+  return dark.score > light.score * CLEARLY_DARK ? dark : light
+}
+
+/** The board that a grid from the search belongs to. The grid may be off by a few squares. */
+function findPlace(picture: Picture, candidate: Found): Found {
+  // About 64 pixels a square place an edge to within a hundredth of a square. The grid can move by
+  // two squares and a bit.
+  const around = ({ x, y, squareX }: Found): Level => {
+    const near = { left: x - 2.2 * squareX, top: y - 2.2 * squareX, width: 0, height: 0 }
+    near.width = near.height = 10.4 * squareX
+    return makeLevel(picture, near, Math.max(1, squareX / 64))
+  }
+  let level = around(candidate)
+  let place = refine(level, candidate)
+  for (let move = 1; ; move++) {
+    const from = place
+    place = settle(level, from)
+    if (move === MOVES || place.score < MIN_SCORE) return place
+    // After its longest move, the side it came from may still lie beyond the board.
+    const beyond = (moved: number, across: boolean): boolean =>
+      Math.abs(moved) > FARTHEST_MOVE - 0.5 &&
+      Math.abs(lineScore(level, area(place), moved < 0 ? 7 : 1, across)) < place.score / 2
+    const isShort =
+      beyond((place.x - from.x) / from.squareX, false) ||
+      beyond((place.y - from.y) / from.squareY, true)
+    if (!isShort) return place
+    level = around(place)
+  }
+}
+
+/**
+ * How well the seven corners on one line go on with the board's pattern. Lines 1 to 7 lie inside the
+ * board. Negative when the square at the top left is dark.
+ */
+function lineScore(
+  level: Level,
+  { left, top, width, height }: BoardArea,
+  line: number,
+  across: boolean
+): number {
+  const [squareX, squareY] = [width / 8, height / 8]
+  const reach = reachOf(level, squareX)
+  let sum = 0
+  for (let i = 1; i < 8; i++) {
+    const [column, row] = across ? [i, line] : [line, i]
+    const x = Math.round((left + column * squareX - level.left) / level.scale)
+    const y = Math.round((top + row * squareY - level.top) / level.scale)
+    const value = soften(fullCorner(level, x, y, reach))
+    sum += (row + column) % 2 ? -value : value
+  }
+  return sum / 7
 }
 
 const area = ({ x, y, squareX, squareY }: Found): BoardArea => ({
@@ -255,13 +327,7 @@ export function findBoards(picture: Picture): BoardArea[] {
     if (candidate.score < MIN_SCORE) break
     if (tried.some((other) => isNear(other, candidate))) continue
     tried.push(candidate)
-    // About 64 pixels a square place an edge to within a hundredth of a square. The grid can move
-    // by a square and a bit while it settles.
-    const { x, y, squareX } = candidate
-    const near = { left: x - 2.2 * squareX, top: y - 2.2 * squareX, width: 0, height: 0 }
-    near.width = near.height = 10.4 * squareX
-    const level = makeLevel(picture, near, Math.max(1, squareX / 64))
-    const board = settle(level, refine(level, candidate))
+    const board = findPlace(picture, candidate)
     if (board.score < MIN_SCORE) continue
     const same = boards.findIndex((other) => overlap(other, board))
     if (same < 0) boards.push(board)
@@ -279,10 +345,8 @@ export function findBoards(picture: Picture): BoardArea[] {
  * How many squares the board really has across and down. `findBoards` looks for 8 × 8 squares, and
  * finds them in the larger boards of other kinds of draughts as well.
  */
-export function boardSize(
-  picture: Picture,
-  { left, top, width, height }: BoardArea
-): { columns: number; rows: number } {
+export function boardSize(picture: Picture, board: BoardArea): { columns: number; rows: number } {
+  const { left, top, width, height } = board
   const [squareX, squareY] = [width / 8, height / 8]
   const more = 5
   const wide = {
@@ -292,19 +356,7 @@ export function boardSize(
     height: height + 2 * more * squareY
   }
   const level = makeLevel(picture, wide, Math.max(1, squareX / 24))
-  const reach = Math.max(2, Math.round((squareX * 0.16) / level.scale))
-  /** How well the seven corners on one line go on with the board's pattern. */
-  const along = (line: number, across: boolean): number => {
-    let sum = 0
-    for (let i = 1; i < 8; i++) {
-      const [column, row] = across ? [i, line] : [line, i]
-      const x = Math.round((left + column * squareX - level.left) / level.scale)
-      const y = Math.round((top + row * squareY - level.top) / level.scale)
-      const value = soften(fullCorner(level, x, y, reach))
-      sum += (row + column) % 2 ? -value : value
-    }
-    return sum / 7
-  }
+  const along = (line: number, across: boolean): number => lineScore(level, board, line, across)
   const count = (across: boolean): number => {
     let own = 0
     for (let line = 1; line < 8; line++) own += along(line, across) / 7
