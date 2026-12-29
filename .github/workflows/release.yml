@@ -193,7 +193,7 @@ jobs:
             cmp "$file" "$resources/engine/stockfish/$(basename "$file")"
           done
           cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
-          for text in 'Meta Platforms' 'ISC License' 'SIL OPEN FONT LICENSE' 'Apache License' 'Burnett' 'Monge'; do
+          for text in 'Meta Platforms' 'ISC License' 'SIL OPEN FONT LICENSE' 'Apache License' 'Burnett'; do
             grep -q "$text" "$resources/LICENSES.txt" || { echo "LICENSES.txt lacks: $text"; exit 1; }
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

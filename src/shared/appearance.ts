@@ -1,19 +1,14 @@
 /**
- * Piece sets ship as SVG under `src/renderer/src/assets/pieces/<id>/`. Every set allows
- * commercial use; THIRD_PARTY_NOTICES.md credits each one. Blindfold hides the pieces.
+ * Piece sets ship as SVG under `src/renderer/src/assets/pieces/<id>/`. scripts/draw-pieces.ts draws
+ * Plyhouse's own; THIRD_PARTY_NOTICES.md credits the one that isn't. Blindfold hides the pieces.
  */
 export const PIECE_STYLES = [
   { id: 'cburnett', name: 'Cburnett', credit: 'Colin M. L. Burnett, BSD 3-Clause' },
-  { id: 'chessnut', name: 'Chessnut', credit: 'Alexis Luengas, Apache 2.0' },
-  { id: 'fantasy', name: 'Fantasy', credit: 'Maurizio Monge, MIT' },
-  { id: 'spatial', name: 'Spatial', credit: 'Maurizio Monge, MIT' },
-  { id: 'celtic', name: 'Celtic', credit: 'Maurizio Monge, MIT' },
-  { id: 'firi', name: 'Firi', credit: 'James Faure, CC BY 4.0' },
-  { id: 'papercut', name: 'Papercut', credit: 'Nikolay Anzarov, CC BY 4.0' },
-  { id: 'totoy', name: 'Totoy', credit: 'Kosal Sen, CC BY 4.0' },
-  { id: 'kiwen-suwi', name: 'Kiwen-suwi', credit: 'neverRare, CC BY 4.0' },
-  { id: 'rhosgfx', name: 'RhosGFX', credit: 'RhosGFX, CC0 1.0' },
-  { id: 'shapes', name: 'Shapes', credit: 'flugsio, CC BY-SA 4.0' },
+  { id: 'club', name: 'Club', credit: null },
+  { id: 'boxwood', name: 'Boxwood', credit: null },
+  { id: 'stencil', name: 'Stencil', credit: null },
+  { id: 'folded', name: 'Folded', credit: null },
+  { id: 'pixel', name: 'Pixel', credit: null },
   { id: 'blindfold', name: 'Blindfold', credit: null }
 ] as const
 
@@ -162,13 +157,31 @@ const RETIRED_BOARDS: Record<string, BoardStyleId> = {
   bases: 'ply'
 }
 
+/** Piece sets from earlier builds, and the current one that comes closest. */
+const RETIRED_PIECES: Record<string, PieceStyleId> = {
+  chessnut: 'cburnett',
+  fantasy: 'club',
+  spatial: 'club',
+  celtic: 'club',
+  firi: 'boxwood',
+  rhosgfx: 'boxwood',
+  papercut: 'folded',
+  totoy: 'stencil',
+  'kiwen-suwi': 'stencil',
+  shapes: 'stencil'
+}
+
 /**
  * The style a saved preference names, or the closest current one. Earlier builds shipped other
  * boards and piece sets, so an unknown name is not an error: it falls back to the default rather
  * than resetting the user's other settings.
  */
 export function currentPieceStyle(value: unknown): PieceStyleId {
-  return PIECE_STYLES.find((style) => style.id === value)?.id ?? DEFAULT_PIECE_STYLE
+  if (typeof value !== 'string') return DEFAULT_PIECE_STYLE
+  return (
+    PIECE_STYLES.find((style) => style.id === value)?.id ??
+    (Object.hasOwn(RETIRED_PIECES, value) ? RETIRED_PIECES[value] : DEFAULT_PIECE_STYLE)
+  )
 }
 
 export function currentBoardStyle(value: unknown): BoardStyleId {

@@ -14,27 +14,17 @@ Corresponding source and build instructions for the Lite engine are available at
 
 ## Libraries and artwork
 
-Chess rules use [chess.js](https://github.com/jhlywa/chess.js), BSD-2-Clause. Updates use [electron-updater](https://github.com/electron-userland/electron-builder/tree/master/packages/electron-updater), MIT. Interface components use [shadcn/ui](https://github.com/shadcn-ui/ui) and Radix UI, MIT, with Lucide icons, ISC. The bundled Geist font uses the SIL Open Font License. The license texts of the bundled libraries, the font and the chess pieces are in `LICENSES.txt`.
+Chess rules use [chess.js](https://github.com/jhlywa/chess.js), BSD-2-Clause. Updates use [electron-updater](https://github.com/electron-userland/electron-builder/tree/master/packages/electron-updater), MIT. Interface components use [shadcn/ui](https://github.com/shadcn-ui/ui) and Radix UI, MIT, with Lucide icons, ISC. The bundled Geist font uses the SIL Open Font License. The license texts of the bundled libraries, the font and the Cburnett pieces are in `LICENSES.txt`.
 
-The chess piece sets are unmodified SVG files, taken from the [lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece) repository, whose `COPYING.md` records each set's licence. Only the file names were changed, to lower case:
-
-- Cburnett by [Colin M. L. Burnett](https://en.wikipedia.org/wiki/User:Cburnett), used under the 3-clause BSD licence, one of the licences he offers on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) (the others are GPL, GFDL and CC BY-SA 3.0).
-- Chessnut by [Alexis Luengas](https://github.com/LexLuengas/chessnut-pieces), Apache 2.0.
-- Fantasy, Spatial and Celtic by [Maurizio Monge](https://github.com/maurimo/chess-art), MIT.
-- Firi by [James Faure](https://github.com/jfaure/Firi-pieceset), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- Papercut by [Nikolay Anzarov](https://nikoichu.itch.io/), CC BY 4.0.
-- Totoy by Kosal Sen, CC BY 4.0.
-- Kiwen-suwi by [neverRare](https://github.com/neverRare), CC BY 4.0.
-- RhosGFX by [RhosGFX](https://rhosgfx.itch.io/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-- Shapes by [flugsio](https://github.com/flugsio/chess_shapes), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The Cburnett chess pieces are by [Colin M. L. Burnett](https://en.wikipedia.org/wiki/User:Cburnett), used under the 3-clause BSD licence, one of the licences he offers on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) (the others are GPL, GFDL and CC BY-SA 3.0). They are unmodified SVG files from the [lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece) repository; only the file names were changed, to lower case.
 
 The sounds of the wooden pieces come from [Chess Pieces Move (Far)](https://freesound.org/s/733932/) by JJTaynos, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). `scripts/board-sounds/make.py` cuts and softens them.
 
-The boards, the checkers pieces and the move-quality icons are drawn in Plyhouse's own code. The Book icon is Lucide's `book-open`, ISC, and the punctuation marks are outlines from Geist.
+The other chess pieces, the boards, the checkers pieces and the move-quality icons are drawn in Plyhouse's own code. The Book icon is Lucide's `book-open`, ISC, and the punctuation marks are outlines from Geist.
 
 ## Screenshot reader
 
-The networks that read chess and checkers positions from screenshots were trained for Plyhouse, on boards drawn by the scripts in `scripts/board-reader`. For chess they use the chess piece sets listed above, the chess figures of the fonts [DejaVu Sans](https://dejavu-fonts.github.io/) (Bitstream Vera license), [Fairfax HD](https://github.com/kreativekorp/open-relay), [Gothic A1](https://fonts.google.com/specimen/Gothic+A1), [JuliaMono](https://github.com/cormullion/juliamono) and [Noto Sans Symbols 2](https://fonts.google.com/noto/specimen/Noto+Sans+Symbols+2) (all SIL Open Font License 1.1), and positions from the first 36,000 games of `lichess_db_standard_rated_2026-09.pgn.zst` in the [lichess.org open database](https://database.lichess.org/), CC0 1.0 Universal. For checkers the scripts draw the pieces themselves; some kings show the outline of a king or queen from the chess piece sets listed above. The checkers positions come from games that Regicide played against itself. Plyhouse ships only the resulting weights, not the fonts or the games.
+The networks that read chess and checkers positions from screenshots were trained for Plyhouse, on boards drawn by the scripts in `scripts/board-reader`. For chess they use eleven piece sets from [lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece) (Cburnett, Chessnut, Fantasy, Spatial, Celtic, Firi, Papercut, Totoy, Kiwen-suwi, RhosGFX and Shapes; its `COPYING.md` names the author and the licence of each), the chess figures of the fonts [DejaVu Sans](https://dejavu-fonts.github.io/) (Bitstream Vera license), [Fairfax HD](https://github.com/kreativekorp/open-relay), [Gothic A1](https://fonts.google.com/specimen/Gothic+A1), [JuliaMono](https://github.com/cormullion/juliamono) and [Noto Sans Symbols 2](https://fonts.google.com/noto/specimen/Noto+Sans+Symbols+2) (all SIL Open Font License 1.1), and positions from the first 36,000 games of `lichess_db_standard_rated_2026-09.pgn.zst` in the [lichess.org open database](https://database.lichess.org/), CC0 1.0 Universal. For checkers the scripts draw the pieces themselves; some kings show the outline of a king or queen from these piece sets. The checkers positions come from games that Regicide played against itself. Plyhouse ships only the resulting weights, not the piece sets, the fonts or the games.
 
 ## Opening data
 

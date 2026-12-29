@@ -8,7 +8,7 @@ The checkers network also tells whether a board shows checkers or chess, so ever
 
 ## What it learns from
 
-- The chess piece sets that Plyhouse ships, listed in `THIRD_PARTY_NOTICES.md`.
+- Eleven chess piece sets that Plyhouse once shipped, listed in `THIRD_PARTY_NOTICES.md`. They are still in this repository's history.
 - The chess figures of five openly licensed fonts: DejaVu Sans, Fairfax HD, Gothic A1, JuliaMono and Noto Sans Symbols 2.
 - Positions from the [lichess.org open database](https://database.lichess.org/), CC0.
 - Checkers pieces that `checkers.py` makes up, new ones for every board: discs with rings, grain, shine and edges. Kings carry crowns, stars, letters or the outline of a chess king or queen, or are a stack of two or three discs.
@@ -25,7 +25,8 @@ pip install torch numpy opencv-python-headless pillow chess
 
 # Piece sets as pictures, from Plyhouse and from the fonts you downloaded
 npx playwright install chromium
-node --import tsx render-pieces.ts work/pieces
+mkdir -p work/sets && git -C ../.. archive c7959c7 src/renderer/src/assets/pieces | tar -x --strip-components 5 -C work/sets
+node --import tsx render-pieces.ts work/pieces work/sets
 python font_sets.py work/pieces fonts/*.ttf
 
 # Positions from the first 36,000 games of a month

@@ -4,7 +4,7 @@ import { BOARDS, boardUrl, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '..
 
 <section class="pieces" id="pieces">
   <div class="wrap heading">
-    <h2>Eleven piece sets, eight boards</h2>
+    <h2>Six piece sets, eight boards</h2>
     <p class="lead">
       Pick one and every board on this page changes, the same way it does in the app.
     </p>
@@ -118,7 +118,7 @@ import { BOARDS, boardUrl, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '..
     gap: 8px;
   }
   .sets .options {
-    grid-template-columns: repeat(11, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .boards .options {
     grid-template-columns: repeat(8, minmax(0, 1fr));
@@ -157,7 +157,7 @@ import { BOARDS, boardUrl, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '..
     outline-offset: 4px;
   }
   label img {
-    width: min(60px, 86%);
+    width: min(84px, 86%);
     aspect-ratio: 1;
   }
   /* Only the middle of the board, large enough to see what it is made of. */
@@ -175,13 +175,10 @@ import { BOARDS, boardUrl, DEFAULT_BOARD, DEFAULT_SET, pieceUrl, SETS } from '..
     margin: -50%;
   }
 
-  @media (max-width: 1080px) {
-    .sets .options {
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-    }
-  }
   @media (max-width: 560px) {
-    .sets .options,
+    .sets .options {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
     .boards .options {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }

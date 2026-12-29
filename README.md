@@ -387,6 +387,6 @@ Add `--depth N` to change the depth, `--native-engine /absolute/stockfish` to us
 
 Plyhouse and its [Knight logo](resources/icon.svg) are distributed under the [MIT License](LICENSE). In the app, open **Help → Plyhouse license (MIT)** to read the full text.
 
-The bundled engines, chess pieces, fonts and opening data retain their own licenses. See **Help → Third-party notices** or the [notices in this repository](THIRD_PARTY_NOTICES.md) for credits and source information.
+The bundled engines, Cburnett chess pieces, fonts and opening data retain their own licenses. See **Help → Third-party notices** or the [notices in this repository](THIRD_PARTY_NOTICES.md) for credits and source information.
 
-Plyhouse draws the boards and checkers pieces in code.
+The other chess pieces, the boards and the checkers pieces are Plyhouse's own, drawn in code: [draw-pieces.ts](scripts/draw-pieces.ts) and [draw-boards.ts](scripts/draw-boards.ts).

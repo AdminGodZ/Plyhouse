@@ -183,7 +183,7 @@ test('the pickers change every board', async ({ page }) => {
   await page.goto('/')
   const rook = page.locator('#puzzle [data-piece="R"] img').first()
   const before = await rook.getAttribute('src')
-  await page.getByRole('radio', { name: 'Fantasy' }).check({ force: true })
+  await page.getByRole('radio', { name: 'Boxwood' }).check({ force: true })
   await expect(rook).not.toHaveAttribute('src', before!)
   await page.getByRole('radio', { name: 'Ply' }).check({ force: true })
   await expect(page.locator('#review .board')).toHaveCSS('background-image', /ply.*\.svg/)

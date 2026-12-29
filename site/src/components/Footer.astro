@@ -3,11 +3,12 @@ import { SETS } from '../lib/pieces'
 import { blob, REPO } from '../lib/site'
 import Brand from './Brand.astro'
 
-// "Colin M. L. Burnett, BSD 3-Clause" becomes "Colin M. L. Burnett (Cburnett, BSD 3-Clause)".
+// "Colin M. L. Burnett, BSD 3-Clause" becomes "Cburnett pieces by Colin M. L. Burnett (BSD 3-Clause). ".
 const credits = SETS.map(({ name, credit }) => {
+  if (!credit) return ''
   const [author, license] = credit.split(', ')
-  return author === name ? `${author} (${license})` : `${author} (${name}, ${license})`
-}).join('; ')
+  return `${name} pieces by ${author} (${license}). `
+}).join('')
 ---
 
 <footer class="wrap">
@@ -18,7 +19,7 @@ const credits = SETS.map(({ name, credit }) => {
     <a href={blob('LICENSE')}>MIT license</a>
     <a href={blob('THIRD_PARTY_NOTICES.md')}>Third-party notices</a>
   </nav>
-  <p>Piece sets by {credits}. Mona Sans by GitHub (SIL Open Font License).</p>
+  <p>{credits}Mona Sans by GitHub (SIL Open Font License).</p>
 </footer>
 
 <style>
