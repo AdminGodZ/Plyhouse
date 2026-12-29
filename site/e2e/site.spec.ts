@@ -185,10 +185,10 @@ test('the pickers change every board', async ({ page }) => {
   const before = await rook.getAttribute('src')
   await page.getByRole('radio', { name: 'Fantasy' }).check({ force: true })
   await expect(rook).not.toHaveAttribute('src', before!)
-  await page.getByRole('radio', { name: 'Wood' }).check({ force: true })
+  await page.getByRole('radio', { name: 'Ply' }).check({ force: true })
+  await expect(page.locator('#review .board')).toHaveCSS('background-image', /ply.*\.svg/)
+  await page.getByRole('radio', { name: 'Translucent' }).check({ force: true })
   await expect(page.locator('#review .board')).toHaveCSS('background-image', /data:image\/svg/)
-  await page.getByRole('radio', { name: 'Green' }).check({ force: true })
-  await expect(page.locator('#review .board')).toHaveCSS('background-image', /122, 154, 90/)
   // A piece drawn after the change comes from the new set too.
   await page.locator('#review').getByRole('slider').focus()
   await page.keyboard.press('Home')

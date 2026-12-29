@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { BOARD_FOLDER, drawBoards } from '../scripts/draw-boards'
 import { Storage } from '../src/main/storage'
 import type { Preferences } from '../src/shared/types'
 import { defaultPreferences, validatePreferences } from '../src/shared/validation'
@@ -52,9 +53,11 @@ test('unknown style identifiers and asset paths fall back to defaults, keeping o
 
 test('boards from earlier builds map to their closest current board', () => {
   for (const [old, current] of [
-    ['icy-sea', 'blue'],
-    ['walnut', 'wood'],
-    ['green', 'green'],
+    ['icy-sea', 'facet'],
+    ['walnut', 'ply'],
+    ['green', 'linen'],
+    ['ink', 'translucent'],
+    ['terracotta', 'terracotta'],
     ['lolz', 'translucent']
   ]) {
     const restored = validatePreferences({
@@ -63,6 +66,13 @@ test('boards from earlier builds map to their closest current board', () => {
     } as unknown as Preferences)
     assert.equal(restored.boardStyle, current)
   }
+})
+
+test('the board pictures are the ones scripts/draw-boards.ts draws', async () => {
+  const boards = drawBoards()
+  assert.deepEqual((await readdir(BOARD_FOLDER)).sort(), [...boards.keys()].sort())
+  for (const [file, picture] of boards)
+    assert.equal(await readFile(join(BOARD_FOLDER, file), 'utf8'), picture, file)
 })
 
 test('board and piece selections persist across storage restarts, including legacy settings', async () => {
@@ -74,7 +84,7 @@ test('board and piece selections persist across storage restarts, including lega
     await storage.savePreferences({
       ...original,
       pieceStyle: 'fantasy',
-      boardStyle: 'slate',
+      boardStyle: 'midnight',
       appColor: '#f680a0',
       soundStyle: 'disc',
       soundVolume: 26,
@@ -85,7 +95,7 @@ test('board and piece selections persist across storage restarts, including lega
     await restarted.initialize()
     const saved = (await restarted.bootstrap()).preferences
     assert.equal(saved.pieceStyle, 'fantasy')
-    assert.equal(saved.boardStyle, 'slate')
+    assert.equal(saved.boardStyle, 'midnight')
     assert.equal(saved.appColor, '#f680a0')
     assert.equal(saved.soundStyle, 'disc')
     assert.equal(saved.soundVolume, 26)
@@ -133,12 +143,12 @@ test('invalid colors and audio settings fall back independently of the selected 
     appColor: 'url(bad)',
     soundStyle: 'invalid',
     soundVolume: 105,
-    boardStyle: 'wood'
+    boardStyle: 'ply'
   } as unknown as Preferences)
   assert.equal(prefs.appColor, defaultPreferences.appColor)
   assert.equal(prefs.soundStyle, 'auto')
   assert.equal(prefs.soundVolume, defaultPreferences.soundVolume)
-  assert.equal(prefs.boardStyle, 'wood')
+  assert.equal(prefs.boardStyle, 'ply')
   assert.equal(validatePreferences({ ...prefs, appColor: '#AA00CC' }).appColor, '#aa00cc')
 })
 

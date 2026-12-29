@@ -1,7 +1,12 @@
 // The app's own piece sets and boards, read from its source, so the page always shows what ships.
-import { BOARD_STYLES, PIECE_STYLES } from '../../../src/shared/appearance'
+import { BOARD_STYLES, PIECE_STYLES, plainBoard } from '../../../src/shared/appearance'
 
 const files = import.meta.glob<string>('../../../src/renderer/src/assets/pieces/*/*.svg', {
+  eager: true,
+  query: '?url',
+  import: 'default'
+})
+const boards = import.meta.glob<string>('../../../src/renderer/src/assets/boards/*.svg', {
   eager: true,
   query: '?url',
   import: 'default'
@@ -11,8 +16,12 @@ const files = import.meta.glob<string>('../../../src/renderer/src/assets/pieces/
 export const SETS = PIECE_STYLES.filter((style) => style.id !== 'blindfold')
 export const BOARDS = BOARD_STYLES
 export const DEFAULT_SET = 'cburnett'
-/** The board in the app's screenshots. The colors in styles/global.css match it. */
-export const DEFAULT_BOARD = 'sage'
+/** The colors and the picture in styles/global.css match it. */
+export const DEFAULT_BOARD = 'linen'
+
+/** The picture of a whole board. The app tints the one that isn't a file. */
+export const boardUrl = ({ id, light, dark }: (typeof BOARDS)[number]): string =>
+  boards[`../../../src/renderer/src/assets/boards/${id}.svg`] ?? plainBoard(light, dark)
 
 /** The drawing of a FEN letter, uppercase for White. */
 export function pieceUrl(set: string, piece: string): string {

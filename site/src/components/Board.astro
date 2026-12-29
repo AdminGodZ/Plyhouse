@@ -64,7 +64,7 @@ const rows = arriving ? (from >> 3) - (to >> 3) : 0
     aspect-ratio: 1;
     container-type: inline-size;
     border-radius: 6px;
-    background: var(--board-image) 0 0 / var(--board-size);
+    background: var(--board-image) 0 0 / 100% 100%;
     user-select: none;
     -webkit-user-select: none;
     touch-action: manipulation;
@@ -154,10 +154,10 @@ const rows = arriving ? (from >> 3) - (to >> 3) : 0
     opacity: var(--flip);
   }
   .coordinate.on-dark {
-    color: var(--square-light);
+    color: var(--on-dark);
   }
   .coordinate.on-light {
-    color: var(--square-dark);
+    color: var(--on-light);
   }
   .coordinate.on-mark {
     color: #6b4a00;

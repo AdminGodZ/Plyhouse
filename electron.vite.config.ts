@@ -6,6 +6,8 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   main: {
     build: {
+      // Off by default for programs that don't travel over a network, but this one gets downloaded.
+      minify: true,
       rollupOptions: {
         input: {
           index: resolve('src/main/index.ts'),
@@ -16,7 +18,7 @@ export default defineConfig({
       }
     }
   },
-  preload: {},
+  preload: { build: { minify: true } },
   renderer: {
     // Ship optional piece sets as local assets so the renderer only reads the chosen set.
     build: { minify: true, assetsInlineLimit: 0 },

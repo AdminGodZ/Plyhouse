@@ -65,6 +65,13 @@ test('reads a board seen from Black’s side, right after castling', async () =>
   })
 })
 
+test('finds the first file in a picture of Plyhouse with its Ply board', async () => {
+  const picture = openPng('own-board.png')
+  const read = await readScreenshot(picture)
+  assert.equal(read?.fen, 'rn2kb1r/p3qppp/2p2n2/1N2p1B1/2B1P3/1Q6/PPP2PPP/R3K2R b KQkq - 0 1')
+  assert.deepEqual(read.unsure, [])
+})
+
 test('reads a board whose edges are cut off, and says that the side to move is a guess', async () => {
   assert.deepEqual(await readScreenshot(openPng('cut-close.png')), {
     fen: 'rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 1',
