@@ -249,7 +249,7 @@ export function BoardAppearanceSettings({
             <SoundSettings c={c} kind={kind} />
           </TabsContent>
           <TabsContent value="boards" className={contentClass}>
-            <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-6" aria-label="Board styles">
+            <div className="grid grid-cols-4 gap-2.5" aria-label="Board styles">
               {BOARD_STYLES.map((style) => {
                 const selected = boardStyle === style.id
                 return (
@@ -267,7 +267,8 @@ export function BoardAppearanceSettings({
                       src={boardImage(style.id, appColor)}
                       alt=""
                       draggable={false}
-                      className="size-12 rounded-sm object-cover"
+                      // Only the middle of the board, large enough to see what it is made of.
+                      className="size-18 rounded-sm [object-view-box:inset(25%)]"
                     />
                     <span className="w-full truncate text-center">
                       {style.id === DEFAULT_BOARD_STYLE ? 'Match app' : style.name}
