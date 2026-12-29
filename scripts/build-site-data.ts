@@ -7,9 +7,9 @@
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { Chess } from 'chess.js'
-import { EngineManager } from '../src/main/engines'
+import { EngineManager, defaultStockfishPath } from '../src/main/engines'
 import { Storage } from '../src/main/storage'
 import { addMove, createGame, importPgn, mainline, pvToSan } from '../src/shared/game'
 import type { EngineLine, GameDocument, ReviewReport } from '../src/shared/types'
@@ -37,7 +37,7 @@ async function withReviewer<T>(
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-site-'))
   const storage = new Storage(directory)
   await storage.initialize()
-  const engines = new EngineManager(storage, resolve('node_modules/stockfish/bin/stockfish-19.js'))
+  const engines = new EngineManager(storage, defaultStockfishPath())
   let count = 0
   try {
     return await task((game) =>

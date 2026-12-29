@@ -9,8 +9,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve('src/main/index.ts'),
-          'mate-evidence-utility': resolve('src/main/mate-evidence-utility.ts'),
-          'engine-loader': resolve('src/main/engine-loader.ts')
+          'mate-evidence-utility': resolve('src/main/mate-evidence-utility.ts')
         },
         output: { entryFileNames: '[name].js' }
       }

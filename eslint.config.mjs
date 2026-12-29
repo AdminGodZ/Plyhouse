@@ -6,7 +6,7 @@ import eslintPluginReactHooks from 'eslint-plugin-react-hooks'
 import eslintPluginReactRefresh from 'eslint-plugin-react-refresh'
 
 export default defineConfig(
-  { ignores: ['**/node_modules', '**/dist', '**/out', '**/.astro'] },
+  { ignores: ['**/node_modules', '**/dist', '**/out', '**/.astro', 'resources/engines'] },
   tseslint.configs.recommended,
   eslintPluginReact.configs['recommended-typescript'],
   {

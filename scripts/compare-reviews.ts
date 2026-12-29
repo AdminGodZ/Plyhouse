@@ -1,9 +1,9 @@
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { Storage } from '../src/main/storage'
-import { EngineManager } from '../src/main/engines'
+import { EngineManager, defaultStockfishPath } from '../src/main/engines'
 import { importPgn, mainline } from '../src/shared/game'
 import {
   currentReviewBenchmarkIdentity,
@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), 'plyhouse-benchmark-'))
   const storage = new Storage(directory)
   await storage.initialize()
-  const manager = new EngineManager(storage, resolve('node_modules/stockfish/bin/stockfish-19.js'))
+  const manager = new EngineManager(storage, defaultStockfishPath())
   const observer = snapshot ? null : observeReviewSearchWork()
   try {
     const profile: EngineProfile | null = snapshot

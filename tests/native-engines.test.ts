@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { EngineManager } from '../src/main/engines'
+import { EngineManager, defaultStockfishPath } from '../src/main/engines'
 import { nativeReviewBackend } from '../src/main/bundled-engines'
 import { Storage } from '../src/main/storage'
 import { importPgn } from '../src/shared/game'
@@ -15,7 +15,7 @@ const capabilities: EngineOption[] = [
   { name: 'MultiPV', type: 'spin', min: 1, max: 256 },
   { name: 'UCI_ShowWDL', type: 'check' }
 ]
-const bundledPath = resolve('node_modules/stockfish/bin/stockfish-19.js')
+const bundledPath = defaultStockfishPath()
 const nativeProfile: EngineProfile = {
   id: 'native-review',
   name: 'Native fixture',

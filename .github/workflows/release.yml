@@ -26,11 +26,11 @@ on:
       - scripts/before-pack.mjs
       - scripts/build-regicide.ts
       - scripts/compress-dmg.mjs
+      - scripts/fetch-stockfish.ts
       - scripts/test-package.ts
       - scripts/test-update.ts
       - scripts/sign-release.ts
       - resources/update.json
-      - src/main/engine-loader.ts
       - src/main/signed-release.ts
       - src/main/update*.ts
 
@@ -68,7 +68,7 @@ jobs:
     env:
       # Pull requests get the same local Mac signature as a release. No certificate is involved.
       CSC_FOR_PULL_REQUEST: true
-      REGICIDE_ARCH: ${{ matrix.arch }}
+      ENGINE_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Check that the tag matches the version
@@ -132,10 +132,10 @@ jobs:
               echo "$exe depends on an MSYS2 runtime DLL"; exit 1
             fi
           done
-      - name: Check that the Linux engine needs only glibc 2.35
+      - name: Check that the Linux engines need only glibc 2.35
         if: runner.os == 'Linux'
         run: |
-          for bin in resources/engines/regicide/linux-x64/{regicide,checkerboard-host}; do
+          for bin in resources/engines/{regicide/linux-x64/{regicide,checkerboard-host},stockfish/linux-x64/stockfish}; do
             echo "$bin:"; ldd "$bin"
             if ldd "$bin" | grep -Eq 'lib(c\+\+|c\+\+abi|stdc\+\+|gcc_s|unwind)'; then
               echo "$bin depends on a C++ runtime library"; exit 1
@@ -180,7 +180,8 @@ jobs:
             echo "$bin: $(lipo -archs "$bin")"
             test "$(lipo -archs "$bin")" = "${{ matrix.arch || 'x86_64' }}"
           done
-      - name: Verify the packaged licenses
+          lipo Resources/engine/stockfish/stockfish -verify_arch "${{ matrix.arch || 'x86_64' }}"
+      - name: Verify the packaged licenses, and that nothing changed Stockfish
         shell: bash
         run: |
           shopt -s nullglob
@@ -188,7 +189,9 @@ jobs:
           resources=${found[0]}
           cmp LICENSE "$resources/LICENSE.txt"
           cmp resources/engines/regicide/*/LICENSE.txt "$resources/engine/regicide/LICENSE.txt"
-          cmp node_modules/stockfish/Copying.txt "$resources/engine/Copying.txt"
+          for file in resources/engines/stockfish/*/{stockfish*,Copying.txt}; do
+            cmp "$file" "$resources/engine/stockfish/$(basename "$file")"
+          done
           cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
           for text in 'Meta Platforms' 'ISC License' 'SIL OPEN FONT LICENSE' 'Apache License' 'Burnett' 'Monge'; do
             grep -q "$text" "$resources/LICENSES.txt" || { echo "LICENSES.txt lacks: $text"; exit 1; }

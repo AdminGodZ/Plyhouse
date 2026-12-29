@@ -4,7 +4,7 @@ out
 .DS_Store
 .eslintcache
 *.log*
-# Regicide builds (npm run build:regicide)
+# The engines (npm run build:regicide and npm run fetch:stockfish)
 resources/engines/
 
 # Training the board reader (scripts/board-reader)

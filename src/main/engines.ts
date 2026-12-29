@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
-import { UciEngine } from './uci'
+import { EngineStartError, UciEngine } from './uci'
 import { CheckerBoardEngine } from './checkerboard'
 import { checkEngineFile } from './engine-file'
 import { killOwnEngines } from './engine-process'
@@ -28,7 +28,8 @@ import {
   isRegicide,
   nativeReviewBackend,
   regicideBinaryPath,
-  regicideUnavailable
+  regicideUnavailable,
+  stockfishBinaryPath
 } from './bundled-engines'
 import { mainline } from '../shared/game'
 import { CHECKERS_REVIEW_MODEL_VERSION, checkersAverageAccuracy } from '../shared/checkers-review'
@@ -50,6 +51,11 @@ import type {
 /** The development location of the Regicide build for this platform (see build-regicide.ts). */
 export function defaultRegicidePath(): string {
   return regicideBinaryPath(resolve('resources/engines/regicide'))
+}
+
+/** The development location of Stockfish for this platform (see fetch-stockfish.ts). */
+export function defaultStockfishPath(): string {
+  return stockfishBinaryPath(resolve('resources/engines/stockfish'))
 }
 
 type Engine = UciEngine | RegicideEngine | CheckerBoardEngine
@@ -89,6 +95,8 @@ export class EngineManager {
   private ownedConfirmations = new Set<MateEvidenceController>()
   /** What each engine said about itself, and the file it had then. */
   private inspected = new Map<string, { file?: string; profile: EngineProfile }>()
+  /** Stockfish does not start on this computer. Until Plyhouse starts again, Lite stands in. */
+  private stockfishFails = false
   constructor(
     private storage: Storage,
     private bundledPath: string,
@@ -97,8 +105,32 @@ export class EngineManager {
     /** How many engines share a review. */
     private reviewEngines = reviewEngineCount,
     /** Whether a program of the user may start on this computer (see engine-approvals.ts). */
-    private mayStart: (path: string) => boolean | Promise<boolean> = () => true
+    private mayStart: (path: string) => boolean | Promise<boolean> = () => true,
+    /** Hears once that Stockfish does not start. */
+    private onStockfishFails: () => void = () => {}
   ) {}
+  /** Runs a task of the chess engines, and once more with Lite when Stockfish does not start. */
+  private async withStandIn<T>(task: () => Promise<T>): Promise<T> {
+    try {
+      return await task()
+    } catch (error) {
+      if (!(error instanceof EngineStartError) || error.engineId !== bundledEngines[0].id)
+        throw error
+      if (!this.stockfishFails) {
+        this.stockfishFails = true
+        console.error('Stockfish does not start:', error.message)
+        this.onStockfishFails()
+      }
+      return task()
+    }
+  }
+  /** The engine that runs for a profile. */
+  private standIn(profile: EngineProfile): EngineProfile {
+    const [stockfish, lite] = bundledEngines
+    return this.stockfishFails && profile.id === stockfish.id
+      ? this.storage.engine(lite.id)
+      : profile
+  }
   /**
    * Someone's own engine starts only when the user allowed it. Undefined when that is settled, which
    * it is for the bundled ones. Comes before anything else touches the file.
@@ -122,10 +154,12 @@ export class EngineManager {
     if (this.asking.get(channel) !== id) throw new Error('Search cancelled')
     this.asking.delete(channel)
   }
-  /** Why an engine cannot run here, or undefined. Only the bundled checkers engine can be missing. */
+  /** Why a bundled engine cannot run here, or undefined. */
   availability(profile: EngineProfile): string | undefined {
     if (isRegicide(profile)) return regicideUnavailable(this.regicidePath)
-    return undefined
+    return this.stockfishFails && profile.id === bundledEngines[0].id
+      ? 'Doesn’t start on this computer.'
+      : undefined
   }
   /**
    * The engine of a checkers profile: Regicide, or someone's own engine. That one is made for
@@ -188,7 +222,7 @@ export class EngineManager {
   async inspect(profile: EngineProfile): Promise<EngineProfile> {
     await this.approval(profile)
     const file = fileVersion(profile)
-    const found = await this.ask(profile)
+    const found = await this.withStandIn(() => this.ask(this.standIn(profile)))
     this.inspected.set(profile.id, { file, profile: found })
     return found
   }
@@ -286,17 +320,23 @@ export class EngineManager {
     this.parked?.engine.dispose()
     this.parked = null
   }
-  async search(value: SearchRequest, emit: (update: EngineUpdate) => void): Promise<SearchResult> {
+  search(value: SearchRequest, emit: (update: EngineUpdate) => void): Promise<SearchResult> {
+    return this.withStandIn(() => this.searchOnce(value, emit))
+  }
+  private async searchOnce(
+    value: SearchRequest,
+    emit: (update: EngineUpdate) => void
+  ): Promise<SearchResult> {
     const request = validateSearch(value)
     if (request.channel === 'review')
       throw new Error('Use the game review action for review searches.')
-    const profile = this.storage.engine(request.engineId)
+    const profile = this.standIn(this.storage.engine(request.engineId))
     const game = request.game ?? 'chess'
     assertEnginePlays(profile, game)
     this.asking.delete(request.channel)
     const approval = this.approval(profile)
     if (approval) await this.approved(request.channel, request.id, approval)
-    // Compiling bundled Stockfish's WASM on each move costs more than many searches.
+    // Starting the bundled Stockfish for each move costs more than many searches.
     // Keep at most one worker per interactive channel. Your own chess engines get a new process for
     // each search, except as a player at full strength, who plans a whole game. Reviews continue to
     // own a separate process.
@@ -349,7 +389,10 @@ export class EngineManager {
       throw error
     }
   }
-  async review(
+  review(value: ReviewRequest, emit: (progress: ReviewProgress) => void): Promise<ReviewReport> {
+    return this.withStandIn(() => this.reviewOnce(value, emit))
+  }
+  private async reviewOnce(
     value: ReviewRequest,
     emit: (progress: ReviewProgress) => void
   ): Promise<ReviewReport> {
@@ -373,7 +416,11 @@ export class EngineManager {
     const reviewEngine =
       selected?.reviewBackend === 'native-stockfish'
         ? selected
-        : this.storage.engine(isBundledChessEngineId(value.engineId) ? value.engineId : 'stockfish')
+        : this.standIn(
+            this.storage.engine(
+              isBundledChessEngineId(value.engineId) ? value.engineId : 'stockfish'
+            )
+          )
     // Several copies of the bundled engine share a review, one thread each. That beats one copy with
     // many threads, and the review is the same on every computer. More memory changes little.
     const bundled = bundledEngines.find(({ id }) => id === reviewEngine.id)
@@ -442,7 +489,10 @@ export class EngineManager {
         throw new Error('Review cancelled')
     }
     try {
-      const identity = await engine.inspect()
+      const identity = await engine.inspect().catch((error) => {
+        check()
+        throw error
+      })
       const major = Number(identity.name.match(/^Stockfish\s+(\d+)\b/i)?.[1])
       if (!Number.isFinite(major) || major < 19)
         throw new Error('Game review requires Stockfish 19 or newer.')
