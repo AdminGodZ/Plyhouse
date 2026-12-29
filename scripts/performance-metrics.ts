@@ -31,6 +31,12 @@ export const METRICS = {
     tolerance: 0.25,
     floor: 5
   },
+  painted: {
+    label: 'Areas painted during 12 moves on the board',
+    unit: '',
+    tolerance: 0.15,
+    floor: 8
+  },
   check: time('Check of a search at move 100', 0.3),
   setting: time('Change of an engine setting', 10),
   review: time('Review of 18 moves at depth 10', 150),
