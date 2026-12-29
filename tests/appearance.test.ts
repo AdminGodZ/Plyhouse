@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BOARD_FOLDER, drawBoards } from '../scripts/draw-boards'
+import { drawPieces, PIECE_FOLDER } from '../scripts/draw-pieces'
 import { Storage } from '../src/main/storage'
 import type { Preferences } from '../src/shared/types'
 import { defaultPreferences, validatePreferences } from '../src/shared/validation'
@@ -38,6 +39,7 @@ test('unknown style identifiers and asset paths fall back to defaults, keeping o
     { pieceStyle: null },
     { boardStyle: 'unknown-board' },
     { boardStyle: 'constructor' },
+    { pieceStyle: 'constructor' },
     { pieceStyle: 'alpha' }
   ]) {
     const restored = validatePreferences({
@@ -68,6 +70,35 @@ test('boards from earlier builds map to their closest current board', () => {
   }
 })
 
+test('piece sets from earlier builds map to their closest current set', () => {
+  for (const [old, current] of [
+    ['chessnut', 'cburnett'],
+    ['celtic', 'club'],
+    ['papercut', 'folded'],
+    ['boxwood', 'boxwood'],
+    ['blindfold', 'blindfold']
+  ]) {
+    const restored = validatePreferences({
+      ...defaultPreferences,
+      pieceStyle: old
+    } as unknown as Preferences)
+    assert.equal(restored.pieceStyle, current)
+  }
+})
+
+test('the piece pictures are the ones scripts/draw-pieces.ts draws', async () => {
+  const pieces = drawPieces()
+  const files = (await readdir(PIECE_FOLDER, { recursive: true })).map((file) =>
+    file.replaceAll('\\', '/')
+  )
+  assert.deepEqual(
+    files.filter((file) => file.endsWith('.svg') && !file.startsWith('cburnett/')).sort(),
+    [...pieces.keys()].sort()
+  )
+  for (const [file, picture] of pieces)
+    assert.equal(await readFile(join(PIECE_FOLDER, file), 'utf8'), picture, file)
+})
+
 test('the board pictures are the ones scripts/draw-boards.ts draws', async () => {
   const boards = drawBoards()
   assert.deepEqual((await readdir(BOARD_FOLDER)).sort(), [...boards.keys()].sort())
@@ -83,7 +114,7 @@ test('board and piece selections persist across storage restarts, including lega
     const original = (await storage.bootstrap()).preferences
     await storage.savePreferences({
       ...original,
-      pieceStyle: 'fantasy',
+      pieceStyle: 'boxwood',
       boardStyle: 'midnight',
       appColor: '#f680a0',
       soundStyle: 'disc',
@@ -94,7 +125,7 @@ test('board and piece selections persist across storage restarts, including lega
     const restarted = new Storage(directory)
     await restarted.initialize()
     const saved = (await restarted.bootstrap()).preferences
-    assert.equal(saved.pieceStyle, 'fantasy')
+    assert.equal(saved.pieceStyle, 'boxwood')
     assert.equal(saved.boardStyle, 'midnight')
     assert.equal(saved.appColor, '#f680a0')
     assert.equal(saved.soundStyle, 'disc')

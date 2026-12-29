@@ -284,7 +284,7 @@ export function BoardAppearanceSettings({
             </div>
           </TabsContent>
           <TabsContent value="pieces" className={contentClass}>
-            <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-6" aria-label="Piece styles">
+            <div className="grid grid-cols-4 gap-2.5" aria-label="Piece styles">
               {PIECE_STYLES.map((style) => {
                 const selected = pieceStyle === style.id
                 return (
@@ -297,7 +297,7 @@ export function BoardAppearanceSettings({
                     className={tile(selected)}
                   >
                     {style.id === 'blindfold' ? (
-                      <span className="flex size-12 items-center justify-center rounded-sm border border-dashed border-muted-foreground/40 text-[9px] text-muted-foreground">
+                      <span className="flex size-18 items-center justify-center rounded-sm border border-dashed border-muted-foreground/40 text-xs text-muted-foreground">
                         Invisible
                       </span>
                     ) : (
@@ -305,7 +305,7 @@ export function BoardAppearanceSettings({
                         src={pieceImage(style.id, 'w', 'n')}
                         alt=""
                         draggable={false}
-                        className="size-12 object-contain"
+                        className="size-18 object-contain"
                       />
                     )}
                     <span className="w-full truncate text-center">{style.name}</span>
