@@ -175,6 +175,18 @@ test('Great requires the best move and a meaningful gap to the next candidate', 
     'great'
   )
 })
+test('taking back is not Great, even when it is the only good move', () => {
+  const grade = (fen: string, move: string, answer: string): string => {
+    const game = addMove(addMove(createGame(fen), move), answer)
+    const node = game.nodes[game.currentId]
+    const best = line(0, [node.uci])
+    const lines = [best, line(-300, ['e1f1'])]
+    return classifyMove(game, node, best, best, lines, 1500).classification
+  }
+  assert.equal(grade('4k3/8/8/8/3p4/4N3/3Q4/4K3 b - - 0 1', 'dxe3', 'Qxe3+'), 'best')
+  // Taking a piece that only moved there is something to find.
+  assert.equal(grade('4k3/8/8/3p4/8/4N3/3Q4/4K3 b - - 0 1', 'd4', 'Qxd4'), 'great')
+})
 test('legal static exchange ignores pinned captures', () => {
   assert.equal(staticExchange('4k3/Q3r3/8/8/8/8/8/4R1K1 b - - 0 1', 'a7'), 0)
   assert.equal(staticExchange('4k3/Q3r3/8/8/8/8/8/6K1 b - - 0 1', 'a7'), 900)

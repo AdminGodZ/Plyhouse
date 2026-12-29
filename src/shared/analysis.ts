@@ -68,6 +68,10 @@ export function isBookMove(game: GameDocument, node: GameNode): boolean {
     path.length <= 40 && path.every((position) => openingPositions.has(positionKey(position.fen)))
   )
 }
+/** Whether a move takes back on the square where the opponent has just captured. */
+function takesBack(previous: GameNode, node: GameNode): boolean {
+  return previous.san.includes('x') && previous.uci.slice(2, 4) === node.uci.slice(2, 4)
+}
 export function isSoundSacrifice(beforeFen: string, afterFen: string, uci: string): boolean {
   return sacrificeEvidence(beforeFen, afterFen, uci) !== null
 }
@@ -139,7 +143,13 @@ export function classifyMove(
   const missedTactic = bestMaterial - playedMaterial >= 100 && bestMaterial >= 100
   const winBoundary = 0.75 + Math.max(0, rating - 1200) / 10000
   const soundBoundary = rating < 1200 ? 0.4 : 0.45
-  const onlyGood = second && prior >= 0.35 && secondPoints <= 0.5 && prior - secondPoints >= 0.12
+  // Taking back is often the only good move, but nobody has to find it.
+  const onlyGood =
+    second &&
+    prior >= 0.35 &&
+    secondPoints <= 0.5 &&
+    prior - secondPoints >= 0.12 &&
+    !takesBack(parent, node)
   // Established opening theory need not be the engine's first choice, but a
   // named trap that loses substantial expected points must still be graded.
   // Chess.com keeps dubious known moves such as 1. f4 as Book, so only a
