@@ -110,6 +110,7 @@
   --eval-white: #ededed;
   --eval-black: #262626;
   /* Move classification palette, shared by move list, review and board badges. */
+  --engine-arrow: #0f7d67;
   --q-brilliant: #1fb2a6;
   --q-great: #3b82c4;
   --q-best: #2f9e4f;
@@ -783,6 +784,7 @@
   gap: 8px;
 }
 .ph-board-size {
+  position: relative;
   flex: 1;
   min-width: 0;
   aspect-ratio: 1;

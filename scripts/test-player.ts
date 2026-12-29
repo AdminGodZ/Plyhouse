@@ -162,8 +162,15 @@ async function drawOnBoards(page: Page): Promise<void> {
   ]) {
     await button(game).click()
     await button('New board').first().click()
-    // Its best move is an arrow, too.
-    await page.getByRole('switch', { name: 'Live analysis' }).setChecked(false)
+    // Each line of the engine has an arrow of its own. Regicide reports one line.
+    const live = page.getByRole('switch', { name: 'Live analysis' })
+    const engineArrows = page.locator('.ph-board-overlay > g > path[fill]')
+    const engineShows = (count: number): Promise<void> =>
+      waitUntil(async () => (await engineArrows.count()) === count)
+    await live.setChecked(true)
+    await engineShows(game === 'Chess' ? 3 : 1)
+    await live.setChecked(false)
+    await engineShows(0)
     await shows(0, 0)
     await mark(empty)
     await shows(1, 0)
