@@ -1,10 +1,22 @@
 /** Launch the built desktop app with a disposable library and use the player controls. */
 import assert from 'node:assert/strict'
-import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
+import { Storage } from '../src/main/storage'
+import { importPgn } from '../src/shared/game'
 import type { PlyhouseAPI, SearchRequest, UpdateCheck } from '../src/shared/types'
 
 const GAME = '1. e4 e5 2. Nf3 d6 3. d4 Bg4'
@@ -1351,6 +1363,38 @@ async function removePieces(page: Page): Promise<void> {
   await button('Done').click()
 }
 
+/** Home lists a copied library as it was known last. What has become different follows by itself. */
+async function openCopiedLibrary(folder: string): Promise<void> {
+  const games = join(folder, 'library', 'games')
+  await mkdir(games, { recursive: true })
+  const studies = Array.from({ length: 150 }, (_, i) => ({
+    ...importPgn(GAME),
+    title: `Study ${i}`,
+    updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 150 - i)).toISOString()
+  }))
+  const write = async (time?: Date): Promise<void> => {
+    for (const study of studies) {
+      const file = join(games, `${study.id}.json`)
+      await writeFile(file, JSON.stringify(study))
+      if (time) await utimes(file, time, time)
+    }
+  }
+  await write()
+  await new Storage(join(folder, 'library')).initialize()
+  studies[0].title = 'Other 0'
+  await write(new Date(Date.UTC(2027, 0, 1)))
+  // The file that a start reads last holds the study that Home shows first.
+  await utimes(join(games, `${studies[0].id}.json`), 1, 1)
+  await withApp(folder, async (page) => {
+    const recent = page.locator('.ph-recents li')
+    await recent.filter({ hasText: 'Other 0' }).waitFor()
+    assert.match(await recent.first().innerText(), /^Other 0/)
+    await page.getByRole('button', { name: '150 chess studies' }).click()
+    await page.getByPlaceholder('Search 150 studies').fill('Other')
+    await page.getByRole('button', { name: 'Open Other 0' }).waitFor()
+  })
+}
+
 /** Plyhouse in a folder whose name looks different in an address. */
 async function moveTo(parent: string): Promise<string> {
   const folder = join(parent, 'a~b [1] 100%')
@@ -1366,7 +1410,9 @@ async function main(): Promise<void> {
   const sounds = await mkdtemp(join(tmpdir(), 'plyhouse-sounds-'))
   const foreign = await mkdtemp(join(tmpdir(), 'plyhouse-foreign-'))
   const elsewhere = await mkdtemp(join(tmpdir(), 'plyhouse-elsewhere-'))
+  const copied = await mkdtemp(join(tmpdir(), 'plyhouse-copied-'))
   try {
+    await openCopiedLibrary(copied)
     await withApp(pictures, readScreenshots)
     await withApp(pictures, drawOnBoards)
     await withApp(pictures, (page, app) => bringPieces(page, app, elsewhere))
@@ -1413,7 +1459,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
+      'Copied library, preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
@@ -1421,6 +1467,7 @@ async function main(): Promise<void> {
     await rm(sounds, { recursive: true, force: true, maxRetries: 5 })
     await rm(foreign, { recursive: true, force: true, maxRetries: 5 })
     await rm(elsewhere, { recursive: true, force: true, maxRetries: 5 })
+    await rm(copied, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 void main().catch((error) => {

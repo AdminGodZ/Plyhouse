@@ -329,6 +329,11 @@ export function usePlyhouse(): PlyhouseController {
     }
   }, [api, commit, showOwnPieces])
 
+  // Only once Home is there, so that it doesn't wait for the studies that have to be read again.
+  useEffect(() => {
+    if (ready) void api?.checkLibrary?.().then((games) => games && setLibrary(games), noop)
+  }, [api, ready])
+
   useEffect(() => api?.onAway?.(setAway), [api])
 
   useEffect(
