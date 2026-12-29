@@ -1,4 +1,5 @@
-import type { BoardStyleId, PieceStyleId } from './appearance'
+import type { BoardStyleId, OwnPiecesId, PieceStyleId } from './appearance'
+import type { OwnPieces, PieceFolder } from './own-pieces'
 
 export type Side = 'w' | 'b'
 /** The games Plyhouse plays. Studies saved before checkers existed have no kind and are chess. */
@@ -219,7 +220,7 @@ export interface Preferences {
   gameSounds: boolean
   soundStyle: 'auto' | 'wood' | 'disc'
   soundVolume: number
-  pieceStyle: PieceStyleId
+  pieceStyle: PieceStyleId | OwnPiecesId
   boardStyle: BoardStyleId
   /** How many seconds the computer thinks about each move against you at full strength. */
   thinkSeconds: number
@@ -261,6 +262,7 @@ export interface BootstrapData {
   current: GameDocument | null
   engines: EngineProfile[]
   preferences: Preferences
+  ownPieces?: OwnPieces[]
 }
 /**
  * A newer version: already downloaded and installed by a restart, one to download, or one whose file
@@ -298,6 +300,10 @@ export interface PlyhouseAPI {
   /** Saves a game file; `format` picks the extension (PGN unless given). */
   exportFile(text: string, title: string, format?: 'PGN' | 'PDN'): Promise<boolean>
   savePreferences(preferences: Preferences): Promise<void>
+  /** Asks for a folder and reads the chess pieces in it; null when cancelled. */
+  choosePieces?(): Promise<PieceFolder | null>
+  savePieces?(pieces: Omit<OwnPieces, 'id'>): Promise<OwnPieces>
+  removePieces?(id: OwnPiecesId): Promise<void>
   addEngine(game: GameKind): Promise<EngineProfile | null>
   updateEngine(engine: EngineProfile): Promise<EngineProfile>
   removeEngine(id: string): Promise<void>

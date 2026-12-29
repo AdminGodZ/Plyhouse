@@ -1,6 +1,6 @@
 /** Launch the built desktop app with a disposable library and use the player controls. */
 import assert from 'node:assert/strict'
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -1220,6 +1220,70 @@ async function confinePage(page: Page, app: ElectronApplication): Promise<void> 
   await closed
 }
 
+/** A chess set from a folder of the user's own. It stays when the folder goes. */
+async function bringPieces(page: Page, app: ElectronApplication, folder: string): Promise<void> {
+  const set = join(folder, 'Night owls')
+  await mkdir(set)
+  const names = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' }
+  const club = 'src/renderer/src/assets/pieces/club'
+  for (const [letter, name] of Object.entries(names)) {
+    await cp(`${club}/w${letter}.svg`, join(set, `white-${name}.svg`))
+    await cp(`${club}/b${letter}.svg`, join(set, `b${letter.toUpperCase()}.svg`))
+  }
+  await rename(join(set, 'bN.svg'), join(folder, 'bN.svg'))
+  const dialog = page.getByRole('dialog', { name: 'Customize Plyhouse' })
+  const button = (name: string): Locator => dialog.getByRole('button', { name, exact: true })
+  const preview = dialog.locator('[data-square="e8"] img')
+  await page.getByRole('button', { name: 'Chess', exact: true }).click()
+  await page.getByRole('button', { name: 'Customize' }).click()
+  await dialog.getByRole('tab', { name: 'Pieces' }).click()
+  // The system's own window for folders cannot be clicked from here.
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+  }, set)
+  await button('Add your own pieces').click()
+  await dialog.getByText('This folder has no picture of the black knight.').waitFor()
+  await writeFile(join(set, 'bN.png'), 'This is no picture.')
+  await button('Add your own pieces').click()
+  await dialog.getByText('bN.png is not a picture that Plyhouse can show.').waitFor()
+  assert.equal(await button('Cburnett pieces').getAttribute('aria-pressed'), 'true')
+  // With two files for a piece, the drawing wins.
+  await rename(join(folder, 'bN.svg'), join(set, 'bN.svg'))
+  await button('Add your own pieces').click()
+  await dialog.locator('button[aria-label="Night owls pieces"][aria-pressed="true"]').waitFor()
+  assert.equal(await dialog.getByRole('alert').count(), 0)
+  assert.match((await preview.getAttribute('src')) ?? '', /^data:image\/webp;base64,/)
+  assert.ok(await preview.evaluate((image: HTMLImageElement) => image.naturalWidth === 384))
+  await button('Done').click()
+  await rm(set, { recursive: true })
+}
+
+/** After a restart, they are still there until they are removed. */
+async function removePieces(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Customize Plyhouse' })
+  const button = (name: string): Locator => dialog.getByRole('button', { name, exact: true })
+  const shown = dialog.locator('[data-square="e8"] img')
+  await page.getByRole('button', { name: 'Chess', exact: true }).click()
+  await page.getByRole('button', { name: 'Customize' }).click()
+  await dialog.getByRole('tab', { name: 'Pieces' }).click()
+  assert.equal(await button('Night owls pieces').getAttribute('aria-pressed'), 'true')
+  assert.match((await shown.getAttribute('src')) ?? '', /^data:image\/webp;base64,/)
+  page.once('dialog', (question) => void question.accept())
+  await button('Remove these pieces').click()
+  await dialog.locator('button[aria-label="Cburnett pieces"][aria-pressed="true"]').waitFor()
+  assert.equal(await button('Night owls pieces').count(), 0)
+  assert.doesNotMatch((await shown.getAttribute('src')) ?? '', /^data:/)
+  await dialog.getByRole('tab', { name: 'Boards' }).click()
+  await button('God Emperor board').click()
+  const board = dialog.locator('[data-board-style="god-emperor"]')
+  await board.waitFor()
+  assert.match(
+    await board.evaluate((element) => getComputedStyle(element).backgroundImage),
+    /god-emperor.*\.avif/
+  )
+  await button('Done').click()
+}
+
 /** Plyhouse in a folder whose name looks different in an address. */
 async function moveTo(parent: string): Promise<string> {
   const folder = join(parent, 'a~b [1] 100%')
@@ -1238,6 +1302,8 @@ async function main(): Promise<void> {
   try {
     await withApp(pictures, readScreenshots)
     await withApp(pictures, drawOnBoards)
+    await withApp(pictures, (page, app) => bringPieces(page, app, elsewhere))
+    await withApp(pictures, removePieces)
     await withApp(pictures, confinePage, await moveTo(elsewhere))
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
@@ -1273,7 +1339,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, move grades, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color and audio preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

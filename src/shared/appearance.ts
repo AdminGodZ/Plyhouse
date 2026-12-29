@@ -32,9 +32,10 @@ export function currentAppColor(value: unknown): string {
 }
 
 /**
- * Plyhouse's own boards. scripts/draw-boards.ts draws all but the first one into
- * `src/renderer/src/assets/boards/<id>.svg`. `light` and `dark` are how the squares look from a
- * distance. `coordinateOnLight` labels the light squares and `coordinateOnDark` the dark ones.
+ * Plyhouse's own boards, in `src/renderer/src/assets/boards/`. scripts/draw-boards.ts draws all but
+ * the first one and the last two, whose stone is a picture. `light` and `dark` are how the squares
+ * look from a distance. `coordinateOnLight` labels the light squares and `coordinateOnDark` the dark
+ * ones.
  */
 export const BOARD_STYLES = [
   {
@@ -101,6 +102,22 @@ export const BOARD_STYLES = [
     dark: '#434f67',
     coordinateOnLight: '#27324a',
     coordinateOnDark: '#aebbd2'
+  },
+  {
+    id: 'doomsday',
+    name: 'Doomsday',
+    light: '#aebda3',
+    dark: '#306343',
+    coordinateOnLight: '#1b3526',
+    coordinateOnDark: '#fff3d3'
+  },
+  {
+    id: 'god-emperor',
+    name: 'God Emperor',
+    light: '#ede4d4',
+    dark: '#83929a',
+    coordinateOnLight: '#384554',
+    coordinateOnDark: '#0f1a24'
   }
 ] as const satisfies readonly {
   id: string
@@ -122,6 +139,10 @@ export function plainBoard(light: string, dark: string): string {
 
 export type PieceStyleId = (typeof PIECE_STYLES)[number]['id']
 export type BoardStyleId = (typeof BOARD_STYLES)[number]['id']
+/** A set of the user's own, see own-pieces.ts. */
+export type OwnPiecesId = `own-${string}`
+export const isOwnPiecesId = (value: unknown): value is OwnPiecesId =>
+  typeof value === 'string' && /^own-[a-z0-9-]{1,60}$/.test(value)
 
 export const DEFAULT_PIECE_STYLE: PieceStyleId = 'cburnett'
 export const DEFAULT_BOARD_STYLE: BoardStyleId = 'translucent'
@@ -176,8 +197,9 @@ const RETIRED_PIECES: Record<string, PieceStyleId> = {
  * boards and piece sets, so an unknown name is not an error: it falls back to the default rather
  * than resetting the user's other settings.
  */
-export function currentPieceStyle(value: unknown): PieceStyleId {
+export function currentPieceStyle(value: unknown): PieceStyleId | OwnPiecesId {
   if (typeof value !== 'string') return DEFAULT_PIECE_STYLE
+  if (isOwnPiecesId(value)) return value
   return (
     PIECE_STYLES.find((style) => style.id === value)?.id ??
     (Object.hasOwn(RETIRED_PIECES, value) ? RETIRED_PIECES[value] : DEFAULT_PIECE_STYLE)

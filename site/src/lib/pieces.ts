@@ -6,7 +6,7 @@ const files = import.meta.glob<string>('../../../src/renderer/src/assets/pieces/
   query: '?url',
   import: 'default'
 })
-const boards = import.meta.glob<string>('../../../src/renderer/src/assets/boards/*.svg', {
+const boards = import.meta.glob<string>('../../../src/renderer/src/assets/boards/*.{svg,avif}', {
   eager: true,
   query: '?url',
   import: 'default'
@@ -21,7 +21,7 @@ export const DEFAULT_BOARD = 'linen'
 
 /** The picture of a whole board. The app tints the one that isn't a file. */
 export const boardUrl = ({ id, light, dark }: (typeof BOARDS)[number]): string =>
-  boards[`../../../src/renderer/src/assets/boards/${id}.svg`] ?? plainBoard(light, dark)
+  Object.entries(boards).find(([path]) => path.includes(`/${id}.`))?.[1] ?? plainBoard(light, dark)
 
 /** The drawing of a FEN letter, uppercase for White. */
 export function pieceUrl(set: string, piece: string): string {

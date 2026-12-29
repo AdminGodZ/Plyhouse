@@ -20,7 +20,7 @@ The Cburnett chess pieces are by [Colin M. L. Burnett](https://en.wikipedia.org/
 
 The sounds of the wooden pieces come from [Chess Pieces Move (Far)](https://freesound.org/s/733932/) by JJTaynos, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). `scripts/board-sounds/make.py` cuts and softens them.
 
-The other chess pieces, the boards, the checkers pieces and the move-quality icons are drawn in Plyhouse's own code. The Book icon is Lucide's `book-open`, ISC, and the punctuation marks are outlines from Geist.
+The other chess pieces, the boards, the checkers pieces and the move-quality icons are drawn in Plyhouse's own code. The stone and metal of the Doomsday and God Emperor boards were made for Plyhouse with an image generator. The Book icon is Lucide's `book-open`, ISC, and the punctuation marks are outlines from Geist.
 
 ## Screenshot reader
 

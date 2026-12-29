@@ -27,9 +27,13 @@ import type {
 import { DEFAULT_MATCH_SETUP, matchLabel, matchPlayer, playerLabel } from '@/lib/match'
 import { useLiveAnalysis } from './use-live-analysis'
 import { saveOrDiscard } from '@/lib/close-request'
+import { drawOwnPieces } from '@/lib/own-pieces'
 import { isCancelled, messageOf, uid } from '@/lib/requests'
+import { registerOwnPieces } from '@/components/chess/piece-theme'
 import { importProblem, problemOf, type Problem } from '@/lib/problems'
+import { DEFAULT_PIECE_STYLE, isOwnPiecesId, type OwnPiecesId } from '../../../shared/appearance'
 import { importGame } from '../../../shared/import-game'
+import type { OwnPieces } from '../../../shared/own-pieces'
 import { defaultPreferences, playMoveTime, playSearchDepth } from '../../../shared/validation'
 import {
   GAME_KINDS,
@@ -136,6 +140,11 @@ export function usePlyhouse(): PlyhouseController {
   const [game, setGame] = useState<GameDocument>(() => createGame())
   const [library, setLibrary] = useState<LibraryEntry[]>([])
   const [engines, setEngines] = useState<EngineProfile[]>([])
+  const [ownPieces, setOwnPieces] = useState<readonly OwnPieces[]>([])
+  const showOwnPieces = useCallback((sets: readonly OwnPieces[]) => {
+    registerOwnPieces(sets)
+    setOwnPieces(sets)
+  }, [])
   const [engineRevision, setEngineRevision] = useState(0)
   const [savedPreferences, setPrefsState] = useState<Preferences>(DEFAULT_PREFERENCES)
   const [mode, setModeState] = useState<Mode>('analyze')
@@ -292,6 +301,10 @@ export function usePlyhouse(): PlyhouseController {
           ? data.preferences.engineId
           : (chessEngines[0]?.id ?? '')
         const prefs = { ...DEFAULT_PREFERENCES, ...data.preferences, engineId }
+        const sets = data.ownPieces ?? []
+        if (isOwnPiecesId(prefs.pieceStyle) && !sets.some(({ id }) => id === prefs.pieceStyle))
+          prefs.pieceStyle = DEFAULT_PIECE_STYLE
+        showOwnPieces(sets)
         prefsRef.current = prefs
         setPrefsState(prefs)
         setEngines(data.engines)
@@ -308,7 +321,7 @@ export function usePlyhouse(): PlyhouseController {
     return () => {
       cancelled = true
     }
-  }, [api, commit])
+  }, [api, commit, showOwnPieces])
 
   useEffect(() => api?.onAway?.(setAway), [api])
 
@@ -1413,6 +1426,23 @@ export function usePlyhouse(): PlyhouseController {
     [api]
   )
 
+  const addPieces = useCallback(async () => {
+    const folder = await api?.choosePieces?.()
+    if (!folder || !api?.savePieces) return
+    const set = await api.savePieces(await drawOwnPieces(folder))
+    showOwnPieces([...ownPieces, set].sort((a, b) => a.name.localeCompare(b.name)))
+    setPreferences({ pieceStyle: set.id })
+  }, [api, ownPieces, showOwnPieces, setPreferences])
+
+  const removePieces = useCallback(
+    async (id: OwnPiecesId) => {
+      await api?.removePieces?.(id)
+      if (prefsRef.current.pieceStyle === id) setPreferences({ pieceStyle: DEFAULT_PIECE_STYLE })
+      showOwnPieces(ownPieces.filter((set) => set.id !== id))
+    },
+    [api, ownPieces, showOwnPieces, setPreferences]
+  )
+
   const addEngine = useCallback(
     async (kind: GameKind) => {
       if (!api) {
@@ -1559,6 +1589,9 @@ export function usePlyhouse(): PlyhouseController {
     toggleMatchPause,
     stopMatch,
     openWorkspace,
+    ownPieces,
+    addPieces,
+    removePieces,
     addEngine,
     chooseFolder,
     inspectEngine,

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BOARD_FOLDER, drawBoards } from '../scripts/draw-boards'
+import { BOARD_FOLDER, drawBoards, STONE } from '../scripts/draw-boards'
 import { drawPieces, PIECE_FOLDER } from '../scripts/draw-pieces'
 import { Storage } from '../src/main/storage'
 import type { Preferences } from '../src/shared/types'
@@ -101,7 +101,10 @@ test('the piece pictures are the ones scripts/draw-pieces.ts draws', async () =>
 
 test('the board pictures are the ones scripts/draw-boards.ts draws', async () => {
   const boards = drawBoards()
-  assert.deepEqual((await readdir(BOARD_FOLDER)).sort(), [...boards.keys()].sort())
+  assert.deepEqual(
+    (await readdir(BOARD_FOLDER)).sort(),
+    [...boards.keys(), ...STONE.map((id) => `${id}.avif`)].sort()
+  )
   for (const [file, picture] of boards)
     assert.equal(await readFile(join(BOARD_FOLDER, file), 'utf8'), picture, file)
 })

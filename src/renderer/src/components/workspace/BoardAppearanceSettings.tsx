@@ -1,12 +1,14 @@
 import { useState } from 'react'
-import { Check, RotateCcw, Play } from 'lucide-react'
+import { Check, Play, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { ProblemNote } from './Message'
 import { AppearanceSelect } from './Panels'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Slider } from '@/components/ui/slider'
 import { useBoardAudio } from '@/hooks/use-game-sounds'
+import { problemOf, type Problem } from '@/lib/problems'
 import { segmentedProps } from '@/lib/segmented'
 import { SegmentedThumb, SegmentedTabsList } from '@/components/ui/segmented'
 import { ChessBoard } from '@/components/chess/ChessBoard'
@@ -23,6 +25,7 @@ import {
 } from '../../../../shared/appearance'
 import { defaultPreferences } from '../../../../shared/validation'
 import { GAMES, type GameKind } from '../../../../shared/games'
+import type { OwnPieces } from '../../../../shared/own-pieces'
 
 const PREVIEW_FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3'
 /** A checkers study previews a checkers board: 1. 11-15 23-19 2. 8-11 22-17. */
@@ -218,7 +221,26 @@ export function BoardAppearanceSettings({
   const [tab, setTab] = useState('colors')
   const { boardStyle, pieceStyle, appColor } = c.preferences
   const board = BOARD_STYLES.find((style) => style.id === boardStyle)!
-  const pieces = PIECE_STYLES.find((style) => style.id === pieceStyle)!
+  const own = c.ownPieces.find((style) => style.id === pieceStyle)
+  const pieces = own ?? PIECE_STYLES.find((style) => style.id === pieceStyle)!
+  const credit = 'credit' in pieces ? pieces.credit : null
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const [adding, setAdding] = useState(false)
+  const add = (): void => {
+    setProblem(null)
+    setAdding(true)
+    void c
+      .addPieces()
+      .catch((error: unknown) => setProblem(problemOf('No pieces added', error)))
+      .finally(() => setAdding(false))
+  }
+  const remove = (set: OwnPieces): void => {
+    if (!window.confirm(`Remove the ${set.name} pieces from Plyhouse?`)) return
+    setProblem(null)
+    void c
+      .removePieces(set.id)
+      .catch((error: unknown) => setProblem(problemOf('These pieces can’t be removed', error)))
+  }
   // Piece sets are chess pieces: a checkers study previews the board with checkers on it.
   const checkers = kind === 'checkers'
   const reset =
@@ -285,7 +307,7 @@ export function BoardAppearanceSettings({
           </TabsContent>
           <TabsContent value="pieces" className={contentClass}>
             <div className="grid grid-cols-4 gap-2.5" aria-label="Piece styles">
-              {PIECE_STYLES.map((style) => {
+              {[...PIECE_STYLES, ...c.ownPieces].map((style) => {
                 const selected = pieceStyle === style.id
                 return (
                   <button
@@ -293,7 +315,10 @@ export function BoardAppearanceSettings({
                     type="button"
                     aria-label={`${style.name} pieces`}
                     aria-pressed={selected}
-                    onClick={() => c.setPreferences({ pieceStyle: style.id })}
+                    onClick={() => {
+                      setProblem(null)
+                      c.setPreferences({ pieceStyle: style.id })
+                    }}
                     className={tile(selected)}
                   >
                     {style.id === 'blindfold' ? (
@@ -317,7 +342,32 @@ export function BoardAppearanceSettings({
                   </button>
                 )
               })}
+              {c.desktop && (
+                <button
+                  type="button"
+                  aria-label="Add your own pieces"
+                  aria-describedby="own-pieces-hint"
+                  disabled={adding}
+                  onClick={add}
+                  className={tile(false)}
+                >
+                  <span className="flex size-18 items-center justify-center rounded-sm border border-dashed border-muted-foreground/40 text-muted-foreground">
+                    <Plus size={20} aria-hidden="true" />
+                  </span>
+                  <span className="w-full truncate text-center">Add your own</span>
+                </button>
+              )}
             </div>
+            {problem ? (
+              <div className="mt-4">
+                <ProblemNote problem={problem} />
+              </div>
+            ) : c.desktop ? (
+              <p id="own-pieces-hint" className="mt-4 text-xs text-muted-foreground">
+                Your own set is a folder with twelve pictures, named like wk.png for the white king
+                and bn.png for the black knight.
+              </p>
+            ) : null}
           </TabsContent>
         </Tabs>
         <aside className="flex flex-col gap-3 pt-1" aria-label="Style preview">
@@ -331,9 +381,7 @@ export function BoardAppearanceSettings({
             <p className="text-xs text-muted-foreground">
               {pieces.name} pieces{checkers ? ' in chess' : ''}
             </p>
-            {pieces.credit ? (
-              <p className="text-xs text-muted-foreground">{pieces.credit}</p>
-            ) : null}
+            {credit ? <p className="text-xs text-muted-foreground">{credit}</p> : null}
           </div>
           <div className="pointer-events-none" aria-hidden="true" inert>
             {checkers ? (
@@ -352,6 +400,12 @@ export function BoardAppearanceSettings({
             <p className="text-xs text-muted-foreground">
               Blindfold hides the pieces on every board.
             </p>
+          ) : null}
+          {own && tab === 'pieces' ? (
+            <Button variant="outline" onClick={() => remove(own)}>
+              <Trash2 aria-hidden="true" />
+              Remove these pieces
+            </Button>
           ) : null}
         </aside>
       </div>

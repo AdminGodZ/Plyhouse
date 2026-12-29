@@ -19,7 +19,9 @@ import {
   validateGame as validateGameBase,
   validatePreferences
 } from '../shared/validation'
+import { DEFAULT_PIECE_STYLE, isOwnPiecesId, type OwnPiecesId } from '../shared/appearance'
 import { toLibraryEntry } from '../shared/game'
+import { validateOwnPieces, type OwnPieces } from '../shared/own-pieces'
 import {
   REGICIDE_ID,
   REGICIDE_NAME,
@@ -378,7 +380,8 @@ export class Storage {
       games: [...this.entries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
       current,
       engines: this.engines(),
-      preferences: { ...this.state.preferences }
+      preferences: { ...this.state.preferences },
+      ownPieces: await this.ownPieces()
     }
   }
   saveGame(value: GameDocument): Promise<LibraryEntry> {
@@ -445,6 +448,45 @@ export class Storage {
       if (this.state.preferences.engineId === id) this.state.preferences.engineId = 'stockfish'
       if (this.state.preferences.checkersEngineId === id)
         this.state.preferences.checkersEngineId = REGICIDE_ID
+      await this.saveState()
+    })
+  }
+  private piecesFile(id: OwnPiecesId): string {
+    if (!isOwnPiecesId(id)) throw new Error('Invalid identifier.')
+    return join(this.directory, 'pieces', id + '.json')
+  }
+  /** The user's own chess sets by name. A damaged one is left out. */
+  private async ownPieces(): Promise<OwnPieces[]> {
+    const files = await readdir(join(this.directory, 'pieces')).catch(() => [])
+    const sets = await Promise.all(
+      files
+        .filter((file) => file.endsWith('.json'))
+        .map(async (file) => {
+          const id = file.slice(0, -'.json'.length) as OwnPiecesId
+          try {
+            return [validateOwnPieces({ ...JSON.parse(await readText(this.piecesFile(id))), id })]
+          } catch {
+            return []
+          }
+        })
+    )
+    return sets.flat().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  }
+  async addPieces(value: Omit<OwnPieces, 'id'>): Promise<OwnPieces> {
+    const pieces = validateOwnPieces({ ...value, id: `own-${randomUUID()}` })
+    const { name, pictures } = pieces
+    return this.locked(async () => {
+      await mkdir(join(this.directory, 'pieces'), { recursive: true })
+      await this.atomic(this.piecesFile(pieces.id), { name, pictures })
+      return pieces
+    })
+  }
+  async removePieces(id: OwnPiecesId): Promise<void> {
+    const file = this.piecesFile(id)
+    return this.locked(async () => {
+      await unlink(file)
+      if (this.state.preferences.pieceStyle !== id) return
+      this.state.preferences.pieceStyle = DEFAULT_PIECE_STYLE
       await this.saveState()
     })
   }

@@ -25,10 +25,13 @@ import { watchAway } from './away'
 import { confinePage } from './confine-page'
 import { isOwnLink, leadsTo } from './own-link'
 import { installMenu } from './menu'
+import { readPieceFolder } from './piece-folder'
 import { Updates, downloadUrl } from './updates'
 import { latestRelease, packageKind, updateInstaller } from './update-installer'
 import { programName, regicideBinaryPath, stockfishBinaryPath } from './bundled-engines'
+import type { OwnPiecesId } from '../shared/appearance'
 import { MAX_GAME_TEXT } from '../shared/game-file'
+import type { OwnPieces } from '../shared/own-pieces'
 import type {
   EngineProfile,
   GameDocument,
@@ -177,6 +180,15 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
     })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
+  handle('choose-pieces', async () => {
+    const result = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Choose a folder with chess pieces',
+      properties: ['openDirectory']
+    })
+    return result.canceled ? null : readPieceFolder(result.filePaths[0])
+  })
+  handle('save-pieces', (pieces: Omit<OwnPieces, 'id'>) => storage.addPieces(pieces))
+  handle('remove-pieces', (id: OwnPiecesId) => storage.removePieces(id))
   handle('add-engine', async (game: GameKind) => {
     const checkers = game === 'checkers'
     const result = await dialog.showOpenDialog(mainWindow!, {
