@@ -2,7 +2,13 @@ import { Chess } from 'chess.js'
 import type { Classification, EngineLine, GameDocument, GameNode, MoveReview, Side } from './types'
 import { pathTo } from './game'
 import { openingPositions } from './opening-book'
-import { sacrificeEvidence, tacticalMaterialChange, lineMaterialDeficit } from './tactics'
+import {
+  SACRIFICE,
+  lineMaterialDeficit,
+  sacrificedMaterial,
+  sacrificeEvidence,
+  tacticalMaterialChange
+} from './tactics'
 
 export const ANALYSIS_MODEL_VERSION = 7 as const
 // Calibrated on the three public-archive tuning games, never the labeled reviews.
@@ -92,6 +98,34 @@ function worsensMateDistance(before: EngineLine, after: EngineLine, side: Side):
     ? Math.abs(after.mate) + 1 > Math.abs(before.mate)
     : Math.abs(after.mate) < Math.abs(before.mate)
 }
+/**
+ * The material a move offers, or null if it offers none or the game is as good as won
+ * without giving anything away. Another winning sacrifice doesn't make this one needless.
+ */
+export function neededSacrifice(
+  parentFen: string,
+  node: GameNode,
+  before: EngineLine,
+  alternatives: EngineLine[],
+  rating: number
+): ReturnType<typeof sacrificeEvidence> {
+  const side = new Chess(parentFen).turn()
+  const wins = (line: EngineLine): boolean => expectedPoints(sideScore(line, side), rating) >= 0.9
+  const others = alternatives.filter((line) => line.pv[0] !== node.uci)
+  // No move left out by the search is better than the last candidate.
+  if (wins(others.at(-1) ?? before)) return null
+  const offer = sacrificeEvidence(parentFen, node.fen, node.uci)
+  if (!offer) return null
+  const needless = others.some((line) => {
+    if (!wins(line)) return false
+    const uci = line.pv[0]
+    if (!uci) return true
+    const position = new Chess(parentFen)
+    position.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })
+    return !sacrificeEvidence(parentFen, position.fen(), uci)
+  })
+  return needless ? null : offer
+}
 /** The parts of the move before that a grade takes into account. */
 export type PreviousMove = Pick<MoveReview, 'classification' | 'expectedPointsLoss'>
 export function classifyMove(
@@ -160,8 +194,8 @@ export function classifyMove(
     loss < 0.1 &&
     (!previous || previous.classification === 'book')
   let brilliant = false
-  if (!book && loss < 0.02 && actual >= soundBoundary && secondPoints < 0.9 && !forced) {
-    const offer = sacrificeEvidence(parent.fen, node.fen, node.uci)
+  if (!book && loss < 0.02 && actual >= soundBoundary && !forced) {
+    const offer = neededSacrifice(parent.fen, node, before, alternatives, rating)
     if (offer && sacrificeLine) {
       const capture = new Chess(node.fen)
         .moves({ verbose: true })
@@ -172,17 +206,17 @@ export function classifyMove(
             move.from + move.to + (move.promotion || '') === sacrificeLine.pv[0]
         )
       const acceptanceScore = sideScore(sacrificeLine, side)
-      // The best reply may decline a genuine sacrifice. Evaluate accepting it,
-      // and wait for a non-checking reply before treating material as lost.
+      // The best reply may decline a genuine sacrifice. Evaluate accepting it.
       brilliant =
         !!capture &&
         expectedPoints(acceptanceScore, rating) >= soundBoundary &&
         ((sacrificeLine.mate !== null && acceptanceScore > 0) ||
-          lineMaterialDeficit(parent.fen, [node.uci, ...sacrificeLine.pv], side, true) >= 50)
+          sacrificedMaterial(parent.fen, [node.uci, ...sacrificeLine.pv], side, offer.square) >=
+            SACRIFICE)
     } else if (offer) {
       // Older saved reviews have no acceptance search. Preserve their
       // conservative best-line witness when replaying those snapshots.
-      brilliant = lineMaterialDeficit(parent.fen, playedLine, side) >= 50
+      brilliant = lineMaterialDeficit(parent.fen, playedLine, side) >= SACRIFICE
     }
   }
   const concreteBlunder = classification === 'blunder' && (allowsMate || concreteLoss)

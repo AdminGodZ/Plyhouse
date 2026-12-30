@@ -1,6 +1,8 @@
 import { Chess, type Color, type Square } from 'chess.js'
 
 const value = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 }
+/** Giving away less than this is an even exchange, such as a bishop for a knight. */
+export const SACRIFICE = 50
 function materialBalance(chess: Chess, side: Color): number {
   return chess
     .board()
@@ -85,7 +87,8 @@ export function sacrificeEvidence(
     const exchange = staticExchange(afterFen, piece.square)
     if (exchange === null) continue
     const netLoss = exchange - gain
-    if (netLoss >= 50 && (!best || netLoss > best.netLoss)) best = { square: piece.square, netLoss }
+    if (netLoss >= SACRIFICE && (!best || netLoss > best.netLoss))
+      best = { square: piece.square, netLoss }
   }
   return best
 }
@@ -219,4 +222,37 @@ export function lineMaterialDeficit(
   quietOnly = false
 ): number {
   return Math.max(0, -Math.min(...lineMaterialChanges(fen, pv, side, quietOnly)))
+}
+// How much material the player gives in a line that accepts a sacrifice on
+// `square`. A quiet move while behind proves it. Behind after a check, the
+// player may only be taking the piece back one move later, which is an
+// exchange. Winning the material back anywhere else is a sacrifice.
+export function sacrificedMaterial(fen: string, pv: string[], side: Color, square: string): number {
+  const chess = new Chess(fen)
+  const initial = materialBalance(chess, side)
+  let given = 0
+  let behind = 0
+  let checks = 0
+  for (const uci of pv.slice(0, 16)) {
+    const own = chess.turn() === side
+    let takesBack: boolean
+    try {
+      const move = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })
+      takesBack = !!move.captured && move.to === square
+    } catch {
+      break
+    }
+    const deficit = initial - materialBalance(chess, side)
+    if (chess.isGameOver() || (own && !chess.isCheck())) given = Math.max(given, deficit)
+    if (!own) continue
+    if (deficit >= SACRIFICE) {
+      behind = Math.max(behind, deficit)
+      checks++
+    } else {
+      if (!takesBack) given = Math.max(given, behind)
+      behind = checks = 0
+    }
+  }
+  // The line may end between a check and taking back.
+  return checks > 1 ? Math.max(given, behind) : given
 }

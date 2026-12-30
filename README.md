@@ -222,6 +222,7 @@ Up to six copies of the engine share the game, depending on your computer's proc
 - A single verification pass can revisit an unstable result, a close grading decision or a tactical sequence. Plyhouse checks material recoveries and whether a sacrifice can be accepted. An exchange it cannot finish evaluating within budget stays unresolved.
 - A provisional notice marks uncertain evidence. A separate check can run one more search for a reported mate. Its findings appear alongside the original grade without changing the score.
 - In a lost game, winning chances hardly change anymore. So a move by the side that isn't ahead is at least a **Mistake** when it costs a pawn or lets the opponent mate by force. Chess.com's reviews usually do the same.
+- **Brilliant** gives material away and is right. It still counts when the player wins everything back with checks, but not when they take the piece back one move later or when a move without a sacrifice wins as well.
 - **Great** is the only good move. Taking back a piece doesn't count, as nobody has to find that.
 - A forced move gets **Best** and full move accuracy. Opening recognition uses [Lichess opening and game data](THIRD_PARTY_NOTICES.md) to restore eligible **Book** labels after grading, leaving the search and accuracy unchanged.
 
