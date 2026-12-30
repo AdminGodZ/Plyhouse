@@ -16,6 +16,7 @@ import {
   staticExchange,
   lineMaterialChange,
   lineMaterialDeficit,
+  sacrificedMaterial,
   tacticalMaterialChange
 } from '../src/shared/tactics'
 import type { EngineLine } from '../src/shared/types'
@@ -286,19 +287,61 @@ test('an equal queen exchange is not Brilliant even with an acceptance search', 
     'best'
   )
 })
-test('material regained through checks is not a settled sacrifice on acceptance', () => {
-  const fen = '4k2r/5p2/8/8/2B5/8/8/3Q2K1 w k - 0 1'
-  const game = addMove(createGame(fen), 'Bxf7+')
-  const node = game.nodes[game.currentId]
-  const pv = ['e8f7', 'd1h5', 'f7g8', 'h5h8', 'g8f7', 'h8h3']
-  const before = line(0, [node.uci, ...pv])
-  assert.equal(lineMaterialDeficit(fen, before.pv, 'w'), 230)
-  assert.equal(lineMaterialDeficit(fen, before.pv, 'w', true), 0)
+test('winning the material back with a check is still a sacrifice, taking the piece back is not', () => {
+  // The queen forks king and rook.
+  const forkFen = '4k2r/5p2/8/8/2B5/8/8/3Q2K1 w k - 0 1'
+  const forked = addMove(createGame(forkFen), 'Bxf7+')
+  const bishop = forked.nodes[forked.currentId]
+  const fork = ['e8f7', 'd1h5', 'f7g8', 'h5h8', 'g8f7', 'h8h3']
+  const before = line(500, [bishop.uci, ...fork])
+  assert.equal(sacrificedMaterial(forkFen, before.pv, 'w', 'f7'), 230)
   assert.equal(
-    classifyMove(game, node, before, line(0, pv), [before], 1500, undefined, line(500, pv))
-      .classification,
-    'best'
+    sacrificedMaterial(forkFen, before.pv.slice(0, 3), 'w', 'f7'),
+    0,
+    'A line that ends with the check proves nothing.'
   )
+  assert.equal(
+    classifyMove(forked, bishop, before, line(500, fork), [before], 1500, undefined, line(0, fork))
+      .classification,
+    'brilliant'
+  )
+  // The bishop on d6 gives a check, which lets the rook take back on d5.
+  const fen = '3r1k2/p5Bp/1p1b4/3r4/1P2p3/P7/5PPP/3R1RK1 b - - 0 26'
+  const game = addMove(createGame(fen), 'Kxg7')
+  const node = game.nodes[game.currentId]
+  const pv = ['d1d5', 'd6h2', 'g1h2', 'd8d5', 'f1c1', 'g7f6']
+  assert.equal(lineMaterialDeficit(fen, [node.uci, ...pv], 'b'), 70)
+  assert.equal(sacrificedMaterial(fen, [node.uci, ...pv], 'b', 'd5'), 0)
+  assert.equal(sacrificedMaterial(fen, [node.uci, ...pv.slice(0, 2)], 'b', 'd5'), 0)
+})
+test('a queen sacrifice is Brilliant even if another queen sacrifice also wins', () => {
+  // Gukesh against Sindarov, World Championship 2026, game 12.
+  const fen = '1k2r3/1p1brpR1/p2pq3/2p4p/2P2b1P/1PPB1P2/P1K2BQ1/7R b - - 1 33'
+  const game = addMove(createGame(fen), 'Qe2+')
+  const node = game.nodes[game.currentId]
+  const accepted = [
+    ...['d3e2', 'e7e2', 'c2d1', 'e2d2', 'd1c1', 'd2f2', 'c1d1', 'f2g2', 'g7g2'],
+    ...['f4e5', 'h1g1', 'd7c6']
+  ]
+  const before = line(-644, [node.uci, ...accepted])
+  const otherSacrifice = line(-638, ['e6f5', 'd3f5', 'e7e2', 'c2d1', 'e2d2', 'd1c1', 'd7f5'])
+  const quiet = line(-180, ['e6f6', 'h1e1'])
+  const grade = (alternatives: EngineLine[]): string =>
+    classifyMove(
+      game,
+      node,
+      before,
+      line(-644, accepted),
+      alternatives,
+      2750,
+      undefined,
+      line(-554, accepted)
+    ).classification
+  assert.equal(lineMaterialDeficit(fen, before.pv, 'b', true), 0, 'Black wins it all with checks.')
+  assert.equal(sacrificedMaterial(fen, before.pv, 'b', 'e2'), 570)
+  assert.equal(grade([before, otherSacrifice, quiet]), 'brilliant')
+  assert.equal(grade([before, otherSacrifice, line(-600, quiet.pv)]), 'best', 'A quiet move wins.')
+  assert.equal(grade([before, otherSacrifice]), 'best', 'Whether a quiet move wins is unknown.')
 })
 test('sacrifice material evidence excludes immediate recaptures and survives later recovery', () => {
   const game = importPgn('1. e4 e5 2. Bc4 Nc6 3. Bxf7+ *')
