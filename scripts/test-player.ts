@@ -436,6 +436,30 @@ async function hearAnalysis(page: Page): Promise<void> {
   assert.deepEqual(await heard(), [])
 }
 
+/** In a PGN a side can pass, often to show a threat. The board goes on and the engine as well. */
+async function passMove(page: Page): Promise<void> {
+  const current = page.locator('.ph-moves [aria-current="true"]')
+  const lines = page.locator('.ph-engine-lines .ph-pv:not([aria-hidden])')
+  const lastMove = page.locator('[data-square] [style*="--square-last"]')
+  await pasteText(page, '1. e4 e5 2. -- Nc6 3. Nf3 *')
+  await page.getByRole('switch', { name: 'Live analysis' }).setChecked(true)
+  await page.keyboard.press('Home')
+  for (const [move, marked] of [
+    ['e4', 2],
+    ['e5', 2],
+    ['--', 0],
+    ['Nc6', 2]
+  ] as const) {
+    await page.keyboard.press('ArrowRight')
+    await waitUntil(async () => (await current.innerText()) === move)
+    await waitUntil(async () => (await lines.count()) === 3)
+    assert.equal(await lastMove.count(), marked, move)
+  }
+  await page.getByRole('button', { name: 'Review game' }).click()
+  await page.getByText('This game can’t be reviewed').waitFor()
+  await page.getByRole('button', { name: 'Plyhouse home' }).click()
+}
+
 /** A reviewed move wears its grade on the board, whichever game it is and however the board is turned. */
 async function markMoves(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
@@ -1652,6 +1676,7 @@ async function main(): Promise<void> {
     await withApp(sounds, setUpMatch)
     await withApp(sounds, checkVersion)
     await withApp(sounds, keepWayOut)
+    await withApp(sounds, passMove)
     await withApp(sounds, markMoves)
     await withApp(sounds, reviewAgain)
     await withApp(sounds, keepMates)
@@ -1686,7 +1711,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Copied library, preview, screenshots, closed-in page, sounds, drawings, open dialogs and lists, own chess pieces, move grades, reviews from memory, players, version check, engine names, own checkers engines, engines that need a yes, replies at a level, draw offers, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
+      'Copied library, preview, screenshots, closed-in page, sounds, drawings, open dialogs and lists, own chess pieces, passed moves, move grades, reviews from memory, players, version check, engine names, own checkers engines, engines that need a yes, replies at a level, draw offers, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

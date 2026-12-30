@@ -6,7 +6,9 @@ import {
   chessAt,
   createGame,
   exportPgn,
+  historyOf,
   importPgn,
+  isNullMove,
   mainline,
   pathTo,
   promoteVariation,
@@ -15,6 +17,7 @@ import {
   setupPosition
 } from '../src/shared/game'
 import { DRAWING_COLORS } from '../src/shared/drawings'
+import { rulesFor } from '../src/shared/games'
 import {
   isOrdinaryFen,
   playSearchDepth,
@@ -363,4 +366,37 @@ test('marked squares are saved next to the arrows, and older colors still count'
   assert.match(exportPgn(game), /\{Center \[%csl Gd5,Re5\]\[%cal Ye4d5\]\}/)
   e4.arrows = [{ from: 'a1', to: 'a1', color: '#2563eb' }]
   assert.match(exportPgn(game), /\{Center \[%csl Ba1\]\}/)
+})
+
+test('a side may pass in a line, and engines get the line from there', () => {
+  const pgn = '1. e4 e5 (1... -- 2. d4 d5) 2. -- Nc6 3. Nf3 Nf6 *'
+  const game = importPgn(pgn)
+  assert.ok(exportPgn(game).endsWith('1. e4 e5 (1... -- 2. d4 d5) 2. -- Nc6 3. Nf3 Nf6 *'))
+  const line = mainline(game)
+  // Back and forth over it, as someone steps through the game.
+  for (const { id } of [...line, ...line.toReversed(), ...line])
+    assert.equal(rulesFor(game).outcome(game, id), null)
+  const variation = game.nodes[line[0].children[1]]
+  assert.deepEqual([variation.san, isNullMove(variation.uci)], ['--', true])
+  assert.deepEqual(
+    line.map((node) => historyOf({ ...game, currentId: node.id }).moves),
+    [['e2e4'], ['e2e4', 'e7e5'], [], ['b8c6'], ['b8c6', 'g1f3'], ['b8c6', 'g1f3', 'g8f6']]
+  )
+  for (const { id, fen } of [...line, variation]) {
+    const history = historyOf({ ...game, currentId: id })
+    const request: SearchRequest = {
+      id: 'request',
+      engineId: 'stockfish',
+      channel: 'live',
+      fen,
+      depth: 12,
+      multiPV: 1,
+      history
+    }
+    assert.deepEqual(validateSearch(request).history, history)
+  }
+  // A move to the square it came from exists in no other line.
+  assert.equal(isNullMove('e2e4'), false)
+  // Passing out of a check is no move.
+  assert.throws(() => importPgn('1. e4 f6 2. Qh5+ -- *'), /--/)
 })
