@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { Chess } from 'chess.js'
+import { Chess, type Move } from 'chess.js'
 import { mainline } from '../shared/game'
 import { expectedPoints, sideScore } from '../shared/analysis'
 import { projectPlayedAfter } from '../shared/played-root-projection'
@@ -40,9 +40,8 @@ export interface UtilityJob {
   abortAtEpochMs: number
   hardAtEpochMs: number
 }
-const play = (b: Chess, uci: string): void => {
+const play = (b: Chess, uci: string): Move =>
   b.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })
-}
 export function selectFirstEligible(
   game: GameDocument,
   report: ReviewReport,
@@ -108,27 +107,46 @@ export function selectFirstEligible(
   }
   return null
 }
-export function rules(board: Chess): { automatic: string | null; claimable: boolean } {
-  const history = board.history({ verbose: true }),
-    key = board.fen().split(' ').slice(0, 4).join(' ')
-  const repeated = [history[0]?.before ?? board.fen(), ...history.map((m) => m.after)].filter(
-    (fen) => fen.split(' ').slice(0, 4).join(' ') === key
-  ).length
-  const halfmove = Number(board.fen().split(' ')[4]),
-    mate = board.isCheckmate()
-  return {
-    automatic: mate
-      ? 'checkmate'
-      : board.isStalemate()
-        ? 'stalemate'
-        : board.isInsufficientMaterial()
-          ? 'insufficient-material'
-          : repeated >= 5
-            ? 'fivefold'
-            : halfmove >= 150
-              ? 'seventy-five-move'
-              : null,
-    claimable: !mate && (repeated >= 3 || halfmove >= 100)
+/** Plays a game and counts its positions on the way, so that no move needs the whole game again. */
+export class Replay {
+  readonly board: Chess
+  private seen = new Map<string, number>()
+  private fen = ''
+  private repeated = 0
+  constructor(initialFen: string, moves: string[]) {
+    this.board = new Chess(initialFen)
+    this.count(this.board.fen())
+    for (const uci of moves) this.play(uci)
+  }
+  play(uci: string): void {
+    this.count(play(this.board, uci).after)
+  }
+  private count(fen: string): void {
+    // The same position with other move counters is a repetition.
+    const key = fen.split(' ').slice(0, 4).join(' ')
+    this.fen = fen
+    this.repeated = (this.seen.get(key) ?? 0) + 1
+    this.seen.set(key, this.repeated)
+  }
+  /** Whether the game is over here, or a draw can be claimed. */
+  rules(): { automatic: string | null; claimable: boolean } {
+    const { board, repeated } = this,
+      halfmove = Number(this.fen.split(' ')[4]),
+      mate = board.isCheckmate()
+    return {
+      automatic: mate
+        ? 'checkmate'
+        : board.isStalemate()
+          ? 'stalemate'
+          : board.isInsufficientMaterial()
+            ? 'insufficient-material'
+            : repeated >= 5
+              ? 'fivefold'
+              : halfmove >= 150
+                ? 'seventy-five-move'
+                : null,
+      claimable: !mate && (repeated >= 3 || halfmove >= 100)
+    }
   }
 }
 export function summarizeConfirmation(
@@ -223,11 +241,11 @@ export function summarizeConfirmation(
   let child: EngineLine | null = null,
     legalCompleteMate = false
   if (chosen && frameValid) {
-    const b = new Chess(frame.history.initialFen)
     try {
-      for (const uci of frame.history.moves) play(b, uci)
+      const replay = new Replay(frame.history.initialFen, frame.history.moves),
+        b = replay.board
       for (const [i, uci] of chosen.line.pv.entries()) {
-        const before = rules(b),
+        const before = replay.rules(),
           defender = b.turn() !== side
         if (before.automatic) throw new Error('PV continues past automatic ending')
         if (defender && before.claimable)
@@ -235,9 +253,9 @@ export function summarizeConfirmation(
             kind: 'defensive-draw-claim-before-move',
             pvPly: i + 1
           })
-        play(b, uci)
+        replay.play(uci)
         if (i === 0 && b.fen() !== frame.afterFen) throw new Error('Wrong child frame')
-        const after = rules(b)
+        const after = replay.rules()
         if (defender && after.claimable)
           adverse.push({
             kind: 'defensive-draw-claim-by-intended-move',
