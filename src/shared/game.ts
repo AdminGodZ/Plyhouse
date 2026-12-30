@@ -172,6 +172,17 @@ export function chessAt(game: GameDocument, nodeId = game.currentId): Chess {
   for (const node of pathTo(game, nodeId)) chess.move(node.san)
   return chess
 }
+/** Whether a side only passes, written `--` in a PGN. Annotated games show threats so. */
+export const isNullMove = (uci: string): boolean => /^([a-h][1-8])\1$/.test(uci)
+/** The line to the current position as engines get it. They can't pass, so it starts after that. */
+export function historyOf(game: GameDocument): { initialFen: string; moves: string[] } {
+  const line = pathTo(game)
+  const pass = line.findLastIndex(({ uci }) => isNullMove(uci))
+  return {
+    initialFen: (line[pass] ?? game.nodes[game.rootId]).fen,
+    moves: line.slice(pass + 1).map(({ uci }) => uci)
+  }
+}
 /**
  * One board for line after line. The next one is mostly the last one and a move, so only the moves
  * that differ are taken back and played.
@@ -198,7 +209,11 @@ export class LineBoard {
       moves.pop()
     }
     for (const move of line.slice(common)) {
-      board.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] })
+      board.move(
+        isNullMove(move)
+          ? null
+          : { from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] }
+      )
       moves.push(move)
     }
     return board

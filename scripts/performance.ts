@@ -28,6 +28,8 @@ interface Checkout {
   folder: string
   /** A library with 300 studies, copied for every start. */
   library: string
+  /** Writes the index of a library, as a start does. */
+  index: (library: string) => Promise<void>
   samples: Samples
 }
 interface Running {
@@ -83,9 +85,9 @@ async function prepare(folder: string): Promise<Checkout> {
   const { preferences } = await storage.initialize().then(() => storage.bootstrap())
   await storage.savePreferences({ ...preferences, depth: 12 })
   for (let i = 0; i < 300; i++) await storage.saveGame(importPgn(GAME))
-  // The next start writes down what every study holds. People start with that list.
-  await new Storage(join(library, 'library')).initialize()
-  return { folder, library, samples: {} }
+  const index = (library: string): Promise<void> =>
+    new Storage(join(library, 'library')).initialize()
+  return { folder, library, index, samples: {} }
 }
 
 /** Once in a while, Electron's connection for tests dies before the window is there. */
@@ -129,9 +131,15 @@ async function withApp(
 ): Promise<void> {
   const library = await mkdtemp(join(tmpdir(), 'plyhouse-performance-run-'))
   await cp(checkout.library, library, { recursive: true })
+  // People start with an index that knows every file. The copies have other times, so each needs its own.
+  await checkout.index(library)
+  const indexed = async (): Promise<number> =>
+    (await stat(join(library, 'library', 'index.json'))).mtimeMs
+  const written = await indexed()
   try {
     const running = await launch(checkout, library)
     await run(running).finally(() => close(running.app))
+    if ((await indexed()) !== written) throw new Error('The start did not trust its index.')
   } finally {
     await rm(library, { recursive: true, force: true })
   }

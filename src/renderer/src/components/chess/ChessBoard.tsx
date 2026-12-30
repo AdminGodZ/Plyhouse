@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
+import { isNullMove } from '../../../../shared/game'
 import type { Side, Arrow, Classification } from '../../../../shared/types'
 import { BoardOverlay, SquareMark } from '@/components/board/BoardOverlay'
 import { MoveBadge } from '@/components/board/MoveBadge'
@@ -234,8 +235,9 @@ export const ChessBoard = memo(function ChessBoard(props: ChessBoardProps): Reac
     )
   }, [chess, pieces, turn])
 
-  const lmFrom = lastMove?.slice(0, 2)
-  const lmTo = lastMove?.slice(2, 4)
+  const moved = lastMove && !isNullMove(lastMove) ? lastMove : undefined
+  const lmFrom = moved?.slice(0, 2)
+  const lmTo = moved?.slice(2, 4)
 
   const files = orientation === 'w' ? FILES : [...FILES].reverse()
   const ranks = orientation === 'w' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8]

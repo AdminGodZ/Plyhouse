@@ -1,7 +1,9 @@
 import * as React from 'react'
 import { cn } from 'cn'
+import { useDropCursor } from '@/hooks/use-drop-cursor'
 
 function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
+  useDropCursor()
   return (
     <textarea
       data-slot="textarea"

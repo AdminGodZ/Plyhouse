@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { Chess } from 'chess.js'
+import { Chess, type Move } from 'chess.js'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
 import { MAX_LINE_MOVES, engineLimit, keepDepth } from './engine-limits'
 import { EngineProcess } from './engine-process'
@@ -23,6 +23,10 @@ export class EngineStartError extends Error {
 
 /** A custom engine that stays silent is probably not an engine, so it gets less time. */
 const CUSTOM_ENGINE_START_MS = 15000
+/** How much later than a new engine one that runs on may give the first line of a search. */
+const NEXT_LINE_MS = 250
+/** The clocks of engines are about this exact. */
+const CLOCK_MS = 20
 /** No engine has more options than this. */
 const MAX_OPTIONS = 1000
 
@@ -123,6 +127,42 @@ export function clockLimit({ w, b }: NonNullable<SearchRequest['clock']>): strin
   const ms = (time: number): number => Math.max(1, Math.round(time))
   return `wtime ${ms(w.left)} btime ${ms(b.left)} winc ${Math.round(w.increment)} binc ${Math.round(b.increment)}`
 }
+/** The lowest and highest `UCI_Elo` of Stockfish. The lowest is its `Skill Level` 0. */
+const LOWEST_ELO = 1320
+const HIGHEST_ELO = 3190
+/**
+ * The depth at which the bundled Stockfish picks its move at a level. What it searches after that
+ * no longer changes the move, so its search can end there. This is `Skill` in src/search.h of
+ * Stockfish 19. A test asks the engine itself, in case a newer one does it differently.
+ */
+export function levelDepth(elo: number): number {
+  const e = (Math.min(elo, HIGHEST_ELO) - LOWEST_ELO) / (HIGHEST_ELO - LOWEST_ELO)
+  const level = ((37.2473 * e - 40.8525) * e + 22.2943) * e - 0.311438
+  return 1 + Math.floor(Math.min(19, Math.max(0, level)))
+}
+
+type PlayedMove = Pick<Move, 'from' | 'to' | 'captured' | 'promotion'>
+const moveText = ({ from, to, promotion }: PlayedMove): string => from + to + (promotion ?? '')
+/**
+ * The moves that a player below the engine's lowest Elo notices. It plays the best of them at a
+ * glance. Like a person, it notices most captures but few quiet moves, and fewer of both the lower
+ * its level is. The shares come from matches between the levels, which are about as far apart as
+ * their names say.
+ */
+export function noticedMoves(
+  moves: PlayedMove[],
+  elo: number,
+  random: () => number = Math.random
+): string[] {
+  const captures = 0.4 + elo / 2000
+  const quiet = (elo - 400) / 3150
+  const noticed = moves.filter(
+    ({ captured, promotion }) => promotion || random() < (captured ? captures : quiet)
+  )
+  // It has to move, even if it notices nothing.
+  if (!noticed.length && moves.length) noticed.push(moves[Math.floor(random() * moves.length)])
+  return noticed.map(moveText)
+}
 
 export class UciEngine {
   private transportStart = performance.now()
@@ -153,11 +193,20 @@ export class UciEngine {
     reject: (error: Error) => void
     timer: ReturnType<typeof setTimeout>
     stopping?: boolean
+    timedOut?: boolean
+    /** Ends an engine that runs on, but gives no line. */
+    late?: ReturnType<typeof setTimeout>
+    /** An answer of an older search ends the engine. */
+    strict: boolean
     update: (line: EngineLine) => void
   } | null = null
   private closed = false
   /** Whether it was ever ready for a search. */
   private started = false
+  /** Whether it has begun a search. */
+  private searched = false
+  /** How long it took from its start to its first line. */
+  private firstLineTook: number | undefined
   /** Whether it has given its name and options. */
   private introduced = false
   private queue: Promise<unknown> = Promise.resolve()
@@ -306,6 +355,12 @@ export class UciEngine {
     if (searchedNodes)
       this.active.searchedNodes = Math.max(this.active.searchedNodes, Number(searchedNodes[1]))
     const info = parseInfo(line, this.active.request.fen)
+    if (this.active.strict && !this.active.stopping && this.isOld(line, info))
+      return this.fail(new Error('Engine answered an older search.'))
+    if (info) {
+      clearTimeout(this.active.late)
+      this.firstLineTook ??= performance.now() - this.transportStart
+    }
     if (
       info &&
       info.multipv <= this.active.request.multiPV &&
@@ -350,10 +405,23 @@ export class UciEngine {
           depth,
           lines: Array.from({ length: active.expectedLines }, (_, i) => iteration.get(i + 1)!)
         })),
-        engineName: this.name
+        engineName: this.name,
+        ...((active.timedOut || active.stopping) && { cutOff: true })
       })
       this.events.emit('idle')
     }
+  }
+  /**
+   * Whether an answer can be from an older search: its move is impossible here, it took longer than
+   * this search runs, or it doesn't say how long.
+   */
+  private isOld(line: string, info: EngineLine | null): boolean {
+    const { legalMoves, lines, startedAt } = this.active!
+    if (line.startsWith('bestmove '))
+      return legalMoves.size > 0 && !(lines.size && legalMoves.has(line.split(' ')[1]))
+    if (!info) return false
+    const time = Number(line.match(/\btime (\d+)/)?.[1] ?? Infinity)
+    return !legalMoves.has(info.pv[0]) || time > performance.now() - startedAt + CLOCK_MS
   }
   async inspect(): Promise<{ name: string; options: EngineOption[] }> {
     await this.ready
@@ -376,12 +444,27 @@ export class UciEngine {
     this.send(`setoption name ${name} value ${String(value)}`)
     this.configuredOptions.set(name, String(value))
   }
+  /**
+   * `replaceable` is for an engine that the caller can start anew. When it runs on, it must answer
+   * about as soon as a new one, and never an older search. Otherwise it ends.
+   */
   search(
     request: SearchRequest,
     profile: EngineProfile,
     update: (line: EngineLine) => void,
-    { current, newGame }: { current?: () => boolean; newGame?: boolean } = {}
+    {
+      current,
+      newGame,
+      replaceable = false
+    }: { current?: () => boolean; newGame?: boolean; replaceable?: boolean } = {}
   ): Promise<SearchResult> {
+    const late =
+      replaceable && this.firstLineTook !== undefined
+        ? setTimeout(
+            () => this.fail(new Error('Engine did not respond in time.')),
+            this.firstLineTook + NEXT_LINE_MS
+          )
+        : undefined
     const task = this.queue.then(async () => {
       await this.ready
       if (current && !current()) throw new Error('Search cancelled')
@@ -393,19 +476,21 @@ export class UciEngine {
       if (hash !== undefined) this.setOption('Hash', hash)
       this.setOption('MultiPV', request.multiPV)
       this.setOption('UCI_ShowWDL', true)
-      const eloOption = this.options.find((option) => option.name === 'UCI_Elo')
-      this.setOption(
-        'UCI_LimitStrength',
-        request.elo !== undefined && request.elo >= (eloOption?.min ?? 1320)
-      )
+      const { elo } = request
+      const { bundled } = this.profile
+      const scale = this.options.find((option) => option.name === 'UCI_Elo')
+      const limited = elo !== undefined && elo >= (scale?.min ?? LOWEST_ELO)
+      // Its `Skill Level` starts at the lowest Elo, so it is no way to play weaker than that. An
+      // own engine without an Elo has nothing else, and there it is in order.
+      const below = elo !== undefined && !limited && (bundled || !!scale)
+      this.setOption('UCI_LimitStrength', limited)
       this.setOption(
         'Skill Level',
-        request.elo !== undefined
-          ? Math.round((request.elo - 400) / 100)
-          : (this.options.find((option) => option.name === 'Skill Level')?.max ?? 20)
+        elo === undefined || below
+          ? (this.options.find((option) => option.name === 'Skill Level')?.max ?? 20)
+          : Math.round((elo - 400) / 100)
       )
-      if (request.elo !== undefined && request.elo >= (eloOption?.min ?? 1320))
-        this.setOption('UCI_Elo', request.elo)
+      if (limited) this.setOption('UCI_Elo', elo)
       // A review owns one engine and one game. Preserve its transposition table
       // between related positions, but reset independent searches as before.
       if (newGame || !request.history || this.gameRoot !== request.history.initialFen)
@@ -416,11 +501,11 @@ export class UciEngine {
       // The position may have changed while queued or waiting for this handshake. In
       // particular, never start a superseded unlimited search that nobody can stop.
       if (current && !current()) throw new Error('Search cancelled')
-      const legal = new Chess(request.fen)
-        .moves({ verbose: true })
-        .map((move) => move.from + move.to + (move.promotion || ''))
+      const moves = new Chess(request.fen).moves({ verbose: true })
+      const legal = moves.map(moveText)
+      const searchMoves = below ? noticedMoves(moves, elo) : request.searchMoves
       const legalMoves = new Set(
-        request.searchMoves ? legal.filter((move) => request.searchMoves!.includes(move)) : legal
+        searchMoves ? legal.filter((move) => searchMoves.includes(move)) : legal
       )
       return new Promise<SearchResult>((resolve, reject) => {
         // A depth or node limit is not a time limit: a transposition table left
@@ -432,6 +517,7 @@ export class UciEngine {
         const timer = setTimeout(
           () => {
             if (this.active?.request !== request || request.channel === 'live') return
+            this.active.timedOut = true
             this.send('stop')
             this.active.timer = setTimeout(() => {
               this.fail(new Error('Engine search timed out. Choose a lower depth.'))
@@ -454,29 +540,38 @@ export class UciEngine {
           resolve,
           reject,
           timer,
+          late,
+          strict: replaceable && this.searched,
           update
         }
+        this.searched = true
         this.send(
           request.history
             ? `position fen ${request.history.initialFen}${request.history.moves.length ? ' moves ' + request.history.moves.join(' ') : ''}`
             : `position fen ${request.fen}`
         )
+        // Nobody knows how someone's own engine weakens itself, so that one keeps its time.
+        const picked = below
+          ? ' depth 1'
+          : bundled && elo !== undefined
+            ? ` depth ${levelDepth(elo)}`
+            : ''
         const limit =
           request.nodes !== undefined
             ? `nodes ${request.nodes}`
             : request.clock
-              ? clockLimit(request.clock)
+              ? clockLimit(request.clock) + picked
               : request.moveTime
-                ? `movetime ${request.moveTime}`
+                ? `movetime ${request.moveTime}${picked}`
                 : request.depth === 0
                   ? 'infinite'
                   : `depth ${request.depth}`
         this.send(
-          `go ${limit}${request.searchMoves?.length ? ' searchmoves ' + request.searchMoves.join(' ') : ''}`
+          `go ${limit}${searchMoves?.length ? ' searchmoves ' + searchMoves.join(' ') : ''}`
         )
       })
     })
-    this.queue = task.catch(() => {})
+    this.queue = task.catch(() => {}).finally(() => clearTimeout(late))
     return task
   }
   async stop(): Promise<void> {

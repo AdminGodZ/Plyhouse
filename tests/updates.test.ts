@@ -1,8 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { once } from 'node:events'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import http from 'node:http'
+import { registerHooks } from 'node:module'
+import { Socket, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setImmediate as turn } from 'node:timers/promises'
+import type { AppUpdater } from 'electron-updater'
 import {
   Updates,
   downloadUrl,
@@ -169,6 +175,91 @@ test('when the updater cannot start, it can try again', () =>
     await assert.rejects(offline.updates.check(), /offline/)
     assert.deepEqual(offline.announced, [])
   }))
+
+const silence = 'a server that goes silent counts as a broken connection, a slow one does not'
+/** The library's own requests, with a stand-in for Electron: its requests never show their socket. */
+test(silence, { timeout: 20_000 }, async (t) => {
+  let request!: http.ClientRequest
+  let stopped = 0
+  const net = {
+    request: (options: http.RequestOptions) => {
+      const made = (request = http.request(options))
+      const { emit } = made
+      made.emit = (name: string, ...args: unknown[]) =>
+        !(args[0] instanceof Socket) && emit.call(made, name, ...args)
+      return made.on('abort', () => stopped++)
+    }
+  }
+  Object.assign(globalThis, { electronStandIn: { net, session: { fromPartition: () => ({}) } } })
+  const url = 'stand-in:electron'
+  const source = 'module.exports = globalThis.electronStandIn'
+  const hooks = registerHooks({
+    resolve: (name, context, next) =>
+      name === 'electron' ? { url, shortCircuit: true, format: 'commonjs' } : next(name, context),
+    load: (from, context, next) =>
+      from === url ? { format: 'commonjs', shortCircuit: true, source } : next(from, context)
+  })
+  const folder = mkdtempSync(join(tmpdir(), 'plyhouse-silent-'))
+  const server = http.createServer()
+  t.after(() => {
+    hooks.deregister()
+    server.closeAllConnections()
+    server.close()
+    rmSync(folder, { recursive: true, force: true })
+  })
+  const { noticeSilence } = await import('../src/main/update-installer')
+  const { CancellationToken } = await import('electron-updater')
+  const { ElectronHttpExecutor } = await import('electron-updater/out/electronHttpExecutor')
+  const httpExecutor = new ElectronHttpExecutor()
+  noticeSilence({ httpExecutor } as unknown as AppUpdater)
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
+  const { port } = server.address() as AddressInfo
+  const address = new URL(`http://127.0.0.1:${port}/file`)
+  const file = join(folder, 'file')
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const pass = (seconds: number): void => t.mock.timers.tick(seconds * 1000)
+
+  const options = { cancellationToken: new CancellationToken() }
+  const lists = { protocol: 'http:', hostname: '127.0.0.1', port, path: '/list' }
+  for (const [what, load] of Object.entries({
+    list: () => httpExecutor.request(lists),
+    'block map': async () => String(await httpExecutor.downloadToBuffer(address, options)),
+    file: async () => readFileSync(await httpExecutor.download(address, file, options), 'utf8')
+  })) {
+    const ask = async (): Promise<[Promise<string | null>, http.ServerResponse]> => {
+      const loaded = load()
+      const [, response] = await once(server, 'request')
+      return [loaded, response]
+    }
+    const send = async (response: http.ServerResponse, text: string): Promise<void> => {
+      const before = request.socket!.bytesRead
+      response.write(text)
+      while (request.socket!.bytesRead === before) await turn()
+    }
+    stopped = 0
+    const [unanswered] = await ask()
+    pass(60)
+    await assert.rejects(unanswered, /timed out/, what)
+
+    const [half, stops] = await ask()
+    await send(stops, 'half')
+    pass(60)
+    await assert.rejects(half, /timed out/, what)
+
+    // Four minutes for a few letters, but never a whole one without any.
+    const [slow, goesOn] = await ask()
+    for (const letter of 'slow') {
+      pass(50)
+      await send(goesOn, letter)
+    }
+    pass(50)
+    goesOn.end()
+    assert.equal(await slow, 'slow', what)
+    pass(600)
+    await turn()
+    assert.equal(stopped, 2, what)
+  }
+})
 
 test('checks at the same time ask only once', async () => {
   let asked = 0

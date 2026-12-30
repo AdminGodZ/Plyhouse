@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEFAULT_POSITION } from 'chess.js'
+import { Chess, DEFAULT_POSITION } from 'chess.js'
 import { CheckerBoardEngine, parseStatus } from '../src/main/checkerboard'
 import { EngineApprovals } from '../src/main/engine-approvals'
 import { keepDepth } from '../src/main/engine-limits'
@@ -16,7 +16,7 @@ import { Storage } from '../src/main/storage'
 import { UciEngine, parseInfo } from '../src/main/uci'
 import { addMove, createGame } from '../src/shared/game'
 import { START_FEN } from '../src/shared/games/checkers'
-import type { EngineLine, EngineProfile, SearchRequest } from '../src/shared/types'
+import type { EngineLine, EngineProfile, SearchRequest, SearchResult } from '../src/shared/types'
 
 // An engine is a program with a first line that names Node, which Windows does not read.
 const skip = process.platform === 'win32'
@@ -295,6 +295,278 @@ test('an engine that has ended gets no more signals', { skip }, (t) =>
     engine.hardTerminate()
     killOwnEngines()
     assert.deepEqual(signals, [])
+  })
+)
+
+// ---- Live analysis --------------------------------------------------------------------------------
+
+/** Quiet moves that never touch the pawns on the h-file. */
+const WALK =
+  'a2a3 a7a6 b2b3 b7b6 c2c3 c7c6 d2d3 d7d6 e2e3 e7e6 f2f3 f7f6 g2g3 g7g6 b1d2 b8d7 a3a4 a6a5 b3b4 b6b5'
+const walk = Array.from({ length: 21 }, (_, ply) => {
+  const chess = new Chess()
+  const moves = WALK.split(' ').slice(0, ply)
+  for (const move of moves) chess.move(move)
+  return { fen: chess.fen(), history: { initialFen: DEFAULT_POSITION, moves } }
+})
+
+/**
+ * An engine that says in each line, as its nodes, how many moves its position has. It always wants
+ * to move a pawn on the h-file, so its lines are also possible two moves later. `habit` changes it.
+ */
+const analyst = (habit = ''): string => `
+  const fs = require('node:fs')
+  fs.appendFileSync(__dirname + '/started', process.pid + ' ')
+  const say = (text) => console.log(text)
+  let ply = 0, searches = 0, finish = () => {}
+  const best = (at) => (at % 2 ? 'h7h6' : 'h2h3')
+  const info = (at, depth, began) =>
+    'info depth ' + depth + ' score cp 1 nodes ' + at + ' time ' + (Date.now() - began) + ' pv ' + best(at)
+  const engine = {
+    uci: () => say('id name Own\\noption name Style type spin default 1 min 1 max 9\\nuciok'),
+    isready: () => say('readyok'),
+    position: (line) => (ply = line.split(' moves ')[1]?.split(' ').length ?? 0),
+    go: (line) => {
+      searches++
+      const at = ply, began = Date.now(), last = Number(line.split('depth ')[1] ?? Infinity)
+      let depth = 0
+      const think = () => {
+        say(info(at, ++depth, began))
+        if (depth === last) finish()
+      }
+      const timer = setInterval(think, 5)
+      finish = () => {
+        clearInterval(timer)
+        finish = () => {}
+        say('bestmove ' + best(at))
+        engine.after(at, began)
+      }
+      think()
+    },
+    stop: () => finish(),
+    after: () => {},
+    quit: () => process.exit()
+  }
+  ${habit}
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    fs.appendFileSync(__dirname + '/heard', line + '\\n')
+    engine[line.split(' ')[0]]?.(line)
+  })`
+
+interface Live {
+  directory: string
+  path: string
+  storage: Storage
+  manager: EngineManager
+  /** Analyzes the position after `ply` moves. A line about another one fails the test. */
+  look: (ply: number, depth?: number, engineId?: string) => Promise<SearchResult>
+  /** Resolves with the first line of the newest search. */
+  line: () => Promise<void>
+}
+
+async function withLive(habit: string, run: (live: Live) => Promise<void>): Promise<void> {
+  await withFolder(async (directory) => {
+    const path = await program(join(directory, 'engine'), analyst(habit))
+    const storage = new Storage(join(directory, 'library'))
+    await storage.initialize()
+    await storage.updateEngine(own(path))
+    const manager = new EngineManager(storage, 'unused')
+    let searches = 0
+    let heard = (): void => {}
+    const wrong: string[] = []
+    const check = (ply: number, line: EngineLine): void => {
+      if (line.nodes !== ply) wrong.push(`${line.nodes} moves instead of ${ply}`)
+    }
+    try {
+      await run({
+        directory,
+        path,
+        storage,
+        manager,
+        look: async (ply, depth = 3, engineId = 'own') => {
+          const result = await manager.search(
+            { ...request, ...walk[ply], id: `search${++searches}`, depth, engineId },
+            ({ line }) => {
+              check(ply, line)
+              heard()
+            }
+          )
+          assert.equal(result.lines.length, 1)
+          check(ply, result.lines[0])
+          return result
+        },
+        line: () => new Promise((resolve) => (heard = resolve))
+      })
+      assert.deepEqual(wrong, [])
+    } finally {
+      manager.dispose()
+    }
+    const pids = await started(directory)
+    await until(() => !pids.some(runs), 'an engine still runs')
+  })
+}
+
+const cancelled = (search: Promise<unknown>): Promise<void> =>
+  assert.rejects(search, /Search cancelled/)
+
+/** What engines do, and whether they can still run on from one position to the next. */
+const HABITS: [name: string, runsOn: boolean, habit: string][] = [
+  ['behaves', true, ''],
+  [
+    'is slow to get ready',
+    true,
+    `engine.isready = () => setTimeout(say, 100, 'readyok')
+     engine.uci = ((uci) => () => setTimeout(uci, 400))(engine.uci)`
+  ],
+  [
+    'does not know ucinewgame',
+    true,
+    `engine.ucinewgame = () => say('Unknown command: ucinewgame')`
+  ],
+  [
+    'repeats itself after its move',
+    true,
+    `engine.after = (at, began) => say(info(at, 99, began) + '\\nbestmove ' + best(at))`
+  ],
+  ['ignores stop', false, `engine.stop = () => {}`],
+  [
+    'crashes in its second search',
+    false,
+    `engine.go = ((go) => (line) => { go(line); if (searches === 2) process.exit(1) })(engine.go)`
+  ],
+  [
+    'does not get ready twice',
+    false,
+    `engine.isready = ((ready) => () => { if (!searches) ready() })(engine.isready)`
+  ],
+  [
+    'does not begin a second search',
+    false,
+    `engine.go = ((go) => (line) => { if (!searches) go(line) })(engine.go)`
+  ],
+  [
+    'still talks about its last position',
+    false,
+    `engine.after = (at, began) => {
+       const late = setInterval(() => say(info(at, 99, began)), 2)
+       setTimeout(clearInterval, 200, late)
+     }`
+  ],
+  [
+    'gives its move twice',
+    false,
+    `engine.after = (at) => setImmediate(() => setTimeout(say, 3, 'bestmove ' + best(at)))
+     engine.go = ((go) => (line) => setTimeout(go, 20, line))(engine.go)`
+  ],
+  [
+    'does not say how long it took',
+    false,
+    `const { log } = console
+     console.log = (text) => log(text.replace(/ time \\d+/, ''))`
+  ]
+]
+
+for (const [name, runsOn, habit] of HABITS)
+  test(`live analysis with an engine that ${name}`, { skip, timeout: 20_000 }, () =>
+    withLive(habit, async ({ directory, look, line }) => {
+      // Two moves on while it still thinks, so that its old lines are possible in the new position.
+      for (const ply of [0, 2]) {
+        const first = line()
+        void cancelled(look(ply, 0))
+        await first
+        await new Promise((resolve) => setTimeout(resolve, 40))
+      }
+      assert.equal((await look(4)).lines[0].depth, 3)
+      const before = (await started(directory)).length
+      if (runsOn) assert.equal(before, 1)
+      else assert.ok(before > 1)
+      // Once is enough to know.
+      const began = performance.now()
+      for (const ply of [5, 6, 8]) assert.equal((await look(ply)).lines[0].depth, 3)
+      assert.equal((await started(directory)).length, before + (runsOn ? 0 : 3))
+      assert.ok(performance.now() - began < 3000)
+    })
+  )
+
+test('quick steps wait for one engine instead of starting one each', { skip }, () =>
+  withLive(
+    `engine.uci = ((uci) => () => setTimeout(uci, 500))(engine.uci)`,
+    async ({ directory, look }) => {
+      for (const depth of [0, 3]) {
+        for (let ply = 0; ply < 20; ply++) {
+          void cancelled(look(ply, depth))
+          await new Promise((resolve) => setTimeout(resolve, 10))
+        }
+        await look(20)
+      }
+      assert.equal((await started(directory)).length, 1)
+    }
+  )
+)
+
+test('an engine runs on only while it is the same one with the same settings', { skip }, () =>
+  withLive('', async ({ directory, path, storage, manager, look }) => {
+    const count = async (): Promise<number> => (await started(directory)).length
+    await look(0)
+    await look(1)
+    assert.equal(await count(), 1)
+
+    await storage.updateEngine({ ...own(path), options: { Style: 5 } })
+    await look(2)
+    assert.equal(await count(), 2)
+    assert.match(await readFile(join(directory, 'heard'), 'utf8'), /setoption name Style value 5/)
+    // Without the setting, the engine has its own value again.
+    await storage.updateEngine(own(path))
+    await look(3)
+    assert.equal(await count(), 3)
+
+    const newer = await program(join(directory, 'newer'), analyst().replace('name Own', 'name New'))
+    await rename(newer, path)
+    assert.equal((await look(4)).engineName, 'New')
+    assert.equal(await count(), 4)
+
+    // It crashes while nobody needs it.
+    const [pid] = (await started(directory)).slice(-1)
+    process.kill(pid, 'SIGKILL')
+    await until(() => !runs(pid), 'the engine ends')
+    await look(5)
+    await look(6)
+    assert.equal(await count(), 5)
+
+    await mkdir(join(directory, 'other'))
+    const other = await program(join(directory, 'other', 'engine'), analyst())
+    await storage.updateEngine({ ...own(other), id: 'other' })
+    for (const id of ['other', 'own', 'other']) await look(7, 3, id)
+    assert.equal(await count(), 6)
+    assert.equal((await started(join(directory, 'other'))).length, 2)
+    const all = [...(await started(directory)), ...(await started(join(directory, 'other')))]
+    await until(() => all.filter(runs).length === 1, 'only the last one runs')
+    manager.cancel('live')
+    await until(() => !all.some(runs), 'leaving live analysis ends it')
+
+    await rm(path)
+    await assert.rejects(look(8), /could not start/)
+  })
+)
+
+test('an own engine leaves the memory as soon as the bundled one', { skip }, (t) =>
+  withLive('', async ({ directory, look }) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    try {
+      await look(0)
+      t.mock.timers.tick(14_000)
+      await look(1)
+      t.mock.timers.tick(14_000)
+      const [pid] = await started(directory)
+      assert.ok(runs(pid))
+      t.mock.timers.tick(1000)
+      t.mock.timers.reset()
+      await until(() => !runs(pid), 'the engine ends')
+      await look(2)
+      assert.equal((await started(directory)).length, 2)
+    } finally {
+      t.mock.timers.reset()
+    }
   })
 )
 

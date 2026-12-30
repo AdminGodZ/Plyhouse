@@ -1,11 +1,24 @@
 /** Launch the built desktop app with a disposable library and use the player controls. */
 import assert from 'node:assert/strict'
-import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core'
+import { Storage } from '../src/main/storage'
+import { importPgn } from '../src/shared/game'
 import type { PlyhouseAPI, SearchRequest, UpdateCheck } from '../src/shared/types'
+import { KERNELS } from '../src/shared/screenshot/kernels'
 
 const GAME = '1. e4 e5 2. Nf3 d6 3. d4 Bg4'
 
@@ -47,6 +60,21 @@ async function pastePicture(page: Page, picture: Buffer): Promise<void> {
   }, picture.toString('base64'))
 }
 
+/** A screenshot of a web page that is 20,000 pixels long, with `picture` near its end. */
+async function drawLongPage(page: Page, picture: Buffer): Promise<Buffer> {
+  const drawn = await page.evaluate(async (base64) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${base64}`
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = 1440
+    canvas.height = 20000
+    canvas.getContext('2d')!.drawImage(image, 200, 17000)
+    return canvas.toDataURL('image/png').split(',')[1]
+  }, picture.toString('base64'))
+  return Buffer.from(drawn, 'base64')
+}
+
 /** Pastes a game, also without the computer's clipboard. */
 async function pasteText(page: Page, text: string): Promise<void> {
   await page.evaluate((value) => {
@@ -79,6 +107,14 @@ async function readScreenshots(page: Page): Promise<void> {
   await pastePicture(page, stream)
   await card.waitFor()
   await page.getByText('Black to move', { exact: true }).first().waitFor()
+  // The page's policy forbids WebAssembly, but not its worker, which would need several times as long
+  // without it.
+  const reader = page.workers().find((worker) => worker.url().includes('screenshot-worker'))
+  const compiled = await reader?.evaluate(async (module) => {
+    const bytes = Uint8Array.from(atob(module), (character) => character.charCodeAt(0))
+    return String(await WebAssembly.compile(bytes))
+  }, KERNELS)
+  assert.equal(compiled, '[object WebAssembly.Module]')
   assert.match((await pieceOn('c3')) ?? '', /white knight/i)
   assert.match((await pieceOn('e7')) ?? '', /black queen/i)
   await turn('White', false).click()
@@ -127,6 +163,11 @@ async function readScreenshots(page: Page): Promise<void> {
   assert.equal(await pieceOn('26'), 'Square 26')
   await button('Plyhouse home').click()
   await page.getByText('1 checkers study').waitFor()
+  // A whole web page with the stream far down. Shrunk like other pictures, it has no board left.
+  await pastePicture(page, await drawLongPage(page, stream))
+  await card.waitFor()
+  assert.match((await pieceOn('c3')) ?? '', /white knight/i)
+  assert.match((await pieceOn('e7')) ?? '', /black queen/i)
 }
 
 /** The right mouse button marks squares and draws arrows, on both boards and also without a turn. */
@@ -221,6 +262,94 @@ async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<voi
     /^(exit|ph-fold|ph-disappear|ph-message-out)$/
   )
   await popup.waitFor({ state: 'hidden' })
+}
+
+/** While a dialog or a list is open, nothing reaches the page behind it or changes its style. */
+async function leavePageAlone(page: Page): Promise<void> {
+  const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
+  const square = (name: string): Locator => page.locator(`[data-square="${name}"]`)
+  const moves = page.locator('.ph-moves')
+  const current = moves.locator('[aria-current="true"]')
+  const list = page.getByRole('listbox')
+  const dialog = page.getByRole('dialog')
+  const cdp = await page.context().newCDPSession(page)
+  /** Opening or closing a layer never gives a large part of the page behind it its style again. */
+  const isLight = async (layer: Locator, act: () => Promise<void>): Promise<void> => {
+    let most = 0
+    const own = await layer.locator('*').count()
+    const onData = ({ value }: { value: unknown[] }): void => {
+      for (const { name, args } of value as { name: string; args: { elementCount?: number } }[])
+        if (name === 'UpdateLayoutTree') most = Math.max(most, args.elementCount ?? 0)
+    }
+    cdp.on('Tracing.dataCollected', onData)
+    await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['devtools.timeline'] } })
+    await act()
+    await page.waitForTimeout(300)
+    const complete = new Promise((done) => cdp.once('Tracing.tracingComplete', done))
+    await cdp.send('Tracing.end')
+    await complete
+    cdp.off('Tracing.dataCollected', onData)
+    const all = await page.locator('.ph-window *').count()
+    const behind = most - Math.max(own, await layer.locator('*').count())
+    assert.ok(most > 0 && behind < all / 3, `${behind} of ${all} elements got their style again`)
+  }
+  const middle = async (target: Locator): Promise<[number, number]> => {
+    const box = (await target.boundingBox())!
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  const rounds = Array.from({ length: 40 }, (_, i) => 2 * i + 1)
+  await pasteText(page, rounds.map((n) => `${n}. Nf3 Nf6 ${n + 1}. Ng1 Ng8`).join(' '))
+  await moves.waitFor()
+  await page.getByRole('switch', { name: 'Live analysis' }).setChecked(false)
+  await page.keyboard.press('Home')
+  const place = await middle(moves.getByRole('button').nth(3))
+  // Both lists open from a popover, which stays.
+  for (const [popover, trigger, layer] of [
+    [button('Settings'), page.locator('[aria-label="Appearance"]'), list],
+    [page.locator('.ph-player').first(), page.locator('.ph-country'), list],
+    [null, page.getByRole('button', { name: /^Rename study/ }), dialog]
+  ] as const) {
+    await popover?.click()
+    const top = await moves.evaluate((el) => el.scrollTop)
+    await isLight(layer, async () => {
+      await trigger.click()
+      await layer.waitFor()
+    })
+    // Not hovered, not scrolled, not drawn on.
+    await page.mouse.move(...place)
+    await page.mouse.wheel(0, 200)
+    await page.waitForTimeout(100)
+    assert.equal(await page.locator('.ph-app:hover').count(), 0)
+    assert.equal(await moves.evaluate((el) => el.scrollTop), top)
+    await page.mouse.move(...(await middle(square('e2'))))
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.move(...(await middle(square('e4'))), { steps: 3 })
+    await page.mouse.up({ button: 'right' })
+    // This closes some lists as well.
+    if (layer === list && (await trigger.getAttribute('aria-expanded')) === 'false') {
+      await list.waitFor({ state: 'detached' })
+      await trigger.click()
+    }
+    // A click beside it closes it and does nothing else.
+    await isLight(layer, async () => {
+      await page.mouse.click(...place)
+      await layer.waitFor({ state: 'detached' })
+    })
+    assert.equal(await page.locator('.ph-board-overlay > g').count(), 0)
+    assert.equal(await current.count(), 0)
+    if (popover) await page.keyboard.press('Escape')
+  }
+  await page.mouse.click(...place)
+  await waitUntil(async () => (await current.innerText()) === 'Ng8')
+  // Text marked in a note stays marked when the fields of a popover go.
+  await page.getByRole('textbox', { name: 'Note on this move' }).fill('Back home')
+  await page.keyboard.press('Shift+Home')
+  await button('Analysis settings').click()
+  await page.getByRole('spinbutton', { name: /^Player rating/ }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('[data-slot="popover-content"]').waitFor({ state: 'detached' })
+  assert.equal(await page.evaluate(() => getSelection()?.toString()), 'Back home')
+  await button('Plyhouse home').click()
 }
 
 /** What comes out of the speakers: how many milliseconds ahead each sound was started. */
@@ -327,6 +456,62 @@ async function hearAnalysis(page: Page): Promise<void> {
   assert.deepEqual(await heard(), [])
 }
 
+/** In a PGN a side can pass, often to show a threat. The board goes on and the engine as well. */
+async function passMove(page: Page): Promise<void> {
+  const current = page.locator('.ph-moves [aria-current="true"]')
+  const lines = page.locator('.ph-engine-lines .ph-pv:not([aria-hidden])')
+  const lastMove = page.locator('[data-square] [style*="--square-last"]')
+  await pasteText(page, '1. e4 e5 2. -- Nc6 3. Nf3 *')
+  await page.getByRole('switch', { name: 'Live analysis' }).setChecked(true)
+  await page.keyboard.press('Home')
+  for (const [move, marked] of [
+    ['e4', 2],
+    ['e5', 2],
+    ['--', 0],
+    ['Nc6', 2]
+  ] as const) {
+    await page.keyboard.press('ArrowRight')
+    await waitUntil(async () => (await current.innerText()) === move)
+    await waitUntil(async () => (await lines.count()) === 3)
+    assert.equal(await lastMove.count(), marked, move)
+  }
+  await page.getByRole('button', { name: 'Review game' }).click()
+  await page.getByText('This game can’t be reviewed').waitFor()
+  await page.getByRole('button', { name: 'Plyhouse home' }).click()
+}
+
+/** What was changed last is on disk before Plyhouse goes, however slow the disk is. */
+async function keepLastSetting(folder: string): Promise<void> {
+  const quit = (app: ElectronApplication): Promise<void> => app.close()
+  const closeWindow = (app: ElectronApplication): Promise<void> =>
+    app.evaluate(({ app, BrowserWindow }) => {
+      // Everywhere but on macOS, the app goes with its last window by itself.
+      app.on('window-all-closed', () => app.quit())
+      BrowserWindow.getAllWindows()[0].close()
+    })
+  for (const [leave, name, sounds] of [
+    [quit, 'Mute game sounds', false],
+    [closeWindow, 'Enable game sounds', true]
+  ] as const) {
+    await withApp(folder, async (page, app) => {
+      await app.evaluate(() => {
+        const files = process.getBuiltinModule('node:fs/promises')
+        const { rename } = files
+        files.rename = async (...names) => {
+          await new Promise((resolve) => setTimeout(resolve, 500))
+          return rename(...names)
+        }
+      })
+      const gone = new Promise((resolve) => app.process().once('exit', resolve))
+      await page.getByRole('button', { name }).click()
+      await leave(app)
+      await gone
+    })
+    const state = await readFile(join(folder, 'library', 'state.json'), 'utf8')
+    assert.equal(JSON.parse(state).preferences.gameSounds, sounds, name)
+  }
+}
+
 /** A reviewed move wears its grade on the board, whichever game it is and however the board is turned. */
 async function markMoves(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
@@ -373,6 +558,36 @@ async function markMoves(page: Page): Promise<void> {
     await mark.waitFor({ state: 'detached' })
     await button('Plyhouse home').click()
   }
+}
+
+/** Plyhouse still knows a game it has just reviewed, so its report never leaves the panel. */
+async function reviewAgain(page: Page): Promise<void> {
+  await pasteText(page, GAME)
+  await page.getByRole('button', { name: 'Review game' }).click()
+  await page.locator('.ph-counts').waitFor()
+  const seen = await page.evaluate(async () => {
+    const { api } = window as unknown as { api: PlyhouseAPI }
+    const panel = document.querySelector('.ph-review')!
+    let gone = false
+    const observer = new MutationObserver(() => {
+      gone ||= !panel.querySelector('.ph-counts')
+    })
+    observer.observe(panel, { childList: true, subtree: true })
+    const known = new Promise<number | undefined>((resolve) => {
+      const stop = api.onReviewProgress((progress) => {
+        stop()
+        resolve(progress.known?.length)
+      })
+    })
+    const buttons = [...panel.querySelectorAll('button')]
+    buttons.find((button) => button.textContent?.includes('Review again'))!.click()
+    const moves = await known
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    observer.disconnect()
+    return { moves, gone }
+  })
+  assert.deepEqual(seen, { moves: 6, gone: false })
+  await page.getByRole('button', { name: 'Plyhouse home' }).click()
 }
 
 /** On the way to a mate the bar stays full and counts down, whatever the new search says first. */
@@ -483,6 +698,102 @@ async function namePlayers(page: Page): Promise<void> {
   assert.deepEqual(await players.allInnerTexts(), ['Ann', 'BEN'])
   assert.equal(await players.nth(0).getByRole('img', { name: 'Norway' }).count(), 0)
   await button('Plyhouse home').click()
+}
+
+/**
+ * At a level, Stockfish knows its reply at once. Your own piece still arrives first, and nobody's
+ * clock runs until then. Here, every answer comes at once, and the test decides about the score.
+ */
+async function answerAtOnce(page: Page, app: ElectronApplication): Promise<void> {
+  const button = (name: string | RegExp): Locator =>
+    page.getByRole('button', { name, exact: typeof name === 'string' })
+  const says = (text: string): Promise<void> => page.getByText(text, { exact: true }).waitFor()
+  type Score = { atFullStrength?: number }
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('plyhouse:search')
+    ipcMain.handle('plyhouse:search', (_, { id, elo, history }: SearchRequest) => {
+      const bestMove = ['e2e4', 'e7e5', 'g1f3', 'a7a6'][history!.moves.length] ?? 'b7b6'
+      const cp = elo === undefined ? ((globalThis as Score).atFullStrength ?? 0) : 0
+      const line = { depth: 1, multipv: 1, cp, mate: null, nodes: 1, nps: 1, pv: [bestMove] }
+      return { id, bestMove, lines: [line], elapsedMs: 0, engineName: 'Stockfish 19' }
+    })
+  })
+  const score = (cp: number): Promise<void> =>
+    app.evaluate((_, cp) => void ((globalThis as Score).atFullStrength = cp), cp)
+  /** Clicks squares and buttons, each some milliseconds after the one before. */
+  const clicks = (names: string[], pause: number): Promise<void> =>
+    page.evaluate(
+      async ([names, pause]) => {
+        for (const name of names as string[]) {
+          const buttons = [...document.querySelectorAll<HTMLElement>('button')]
+          buttons
+            .find(({ dataset, innerText }) => dataset.square === name || innerText.trim() === name)!
+            .click()
+          await new Promise((resolve) => setTimeout(resolve, pause as number))
+        }
+      },
+      [names, pause] as const
+    )
+  const pieceOn = (square: string): Promise<string | null> =>
+    page.locator(`[data-square="${square}"]`).getAttribute('aria-label')
+
+  await button('Chess').click()
+  await button(/^Play the computer/).click()
+  await button('Level 1500').click()
+  await button('White').click()
+  await button('1 min').click()
+  await button('Start game').click()
+  await says('Your move')
+  await clicks(['e2'], 20)
+  const waited = await page.evaluate(async () => {
+    const [d2, e4, e5] = ['d2', 'e4', 'e5'].map((name) =>
+      document.querySelector<HTMLElement>(`[data-square="${name}"]`)!
+    )
+    const reply = new Promise<number>((resolve) => {
+      new MutationObserver(() => resolve(performance.now())).observe(e5, {
+        attributeFilter: ['aria-label']
+      })
+      setTimeout(resolve, 3000, NaN)
+    })
+    const start = performance.now()
+    e4.click()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    // Too early to select a piece. And a minute later, one of the two would have lost on time.
+    d2.click()
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 61_000
+    return (await reply) - start
+  })
+  assert.ok(waited >= 200, `The reply came after ${waited} ms. A piece slides for 200 ms.`)
+  await says('Your move')
+  const computer = page.locator('.ph-clock').filter({ hasText: 'Stockfish' })
+  assert.equal(await computer.locator('.ph-time').innerText(), '1:00')
+  assert.equal(await page.locator('[data-square][aria-pressed="true"]').count(), 0)
+
+  // Taken back before the reply.
+  await clicks(['d2', 'd4', 'Take back'], 40)
+  await page.waitForTimeout(400)
+  await says('Your move')
+  assert.deepEqual([await pieceOn('d4'), await pieceOn('a6')], ['d4 empty', 'a6 empty'])
+  await clicks(['d2', 'd4'], 40)
+  await page.locator('[data-square="a6"][aria-label="a6 black pawn"]').waitFor()
+
+  // At its level the engine sees an even game, but only its full strength counts here.
+  await score(-300)
+  await button('Offer draw').click()
+  await page.getByText('declined the draw').waitFor()
+  await clicks(['h2', 'h3', 'Resign', 'Confirm resign'], 40)
+  await says('You lost')
+  await page.waitForTimeout(400)
+  assert.equal(await pieceOn('b6'), 'b6 empty')
+
+  await button('Rematch').click()
+  await page.locator('[data-square="e4"][aria-label="e4 white pawn"]').waitFor()
+  await clicks(['e7', 'e5'], 40)
+  await page.locator('[data-square="f3"][aria-label="f3 white knight"]').waitFor()
+  await score(30)
+  await button('Offer draw').click()
+  await says('Draw')
 }
 
 /** Each game offers its own engines, and an engine match says who thinks in few words. */
@@ -742,6 +1053,7 @@ async function keepTime(page: Page, app: ElectronApplication): Promise<void> {
   await says('0:01')
   await answer({ bestMove: 'e7e5', elapsedMs: 3500 })
   await says('0:57')
+  await says('Your move')
   await skipMinute()
   await page.getByText(/^Black wins on time/).waitFor()
 
@@ -1351,6 +1663,38 @@ async function removePieces(page: Page): Promise<void> {
   await button('Done').click()
 }
 
+/** Home lists a copied library as it was known last. What has become different follows by itself. */
+async function openCopiedLibrary(folder: string): Promise<void> {
+  const games = join(folder, 'library', 'games')
+  await mkdir(games, { recursive: true })
+  const studies = Array.from({ length: 150 }, (_, i) => ({
+    ...importPgn(GAME),
+    title: `Study ${i}`,
+    updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 150 - i)).toISOString()
+  }))
+  const write = async (time?: Date): Promise<void> => {
+    for (const study of studies) {
+      const file = join(games, `${study.id}.json`)
+      await writeFile(file, JSON.stringify(study))
+      if (time) await utimes(file, time, time)
+    }
+  }
+  await write()
+  await new Storage(join(folder, 'library')).initialize()
+  studies[0].title = 'Other 0'
+  await write(new Date(Date.UTC(2027, 0, 1)))
+  // The file that a start reads last holds the study that Home shows first.
+  await utimes(join(games, `${studies[0].id}.json`), 1, 1)
+  await withApp(folder, async (page) => {
+    const recent = page.locator('.ph-recents li')
+    await recent.filter({ hasText: 'Other 0' }).waitFor()
+    assert.match(await recent.first().innerText(), /^Other 0/)
+    await page.getByRole('button', { name: '150 chess studies' }).click()
+    await page.getByPlaceholder('Search 150 studies').fill('Other')
+    await page.getByRole('button', { name: 'Open Other 0' }).waitFor()
+  })
+}
+
 /** Plyhouse in a folder whose name looks different in an address. */
 async function moveTo(parent: string): Promise<string> {
   const folder = join(parent, 'a~b [1] 100%')
@@ -1366,21 +1710,28 @@ async function main(): Promise<void> {
   const sounds = await mkdtemp(join(tmpdir(), 'plyhouse-sounds-'))
   const foreign = await mkdtemp(join(tmpdir(), 'plyhouse-foreign-'))
   const elsewhere = await mkdtemp(join(tmpdir(), 'plyhouse-elsewhere-'))
+  const copied = await mkdtemp(join(tmpdir(), 'plyhouse-copied-'))
   try {
+    await openCopiedLibrary(copied)
     await withApp(pictures, readScreenshots)
     await withApp(pictures, drawOnBoards)
+    await withApp(pictures, leavePageAlone)
     await withApp(pictures, (page, app) => bringPieces(page, app, elsewhere))
     await withApp(pictures, removePieces)
     await withApp(pictures, confinePage, await moveTo(elsewhere))
+    await keepLastSetting(elsewhere)
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
     await withApp(sounds, addCheckersEngine)
     await askAboutEngine(foreign)
+    await withApp(sounds, answerAtOnce)
     await withApp(sounds, keepTime)
     await withApp(sounds, setUpMatch)
     await withApp(sounds, checkVersion)
     await withApp(sounds, keepWayOut)
+    await withApp(sounds, passMove)
     await withApp(sounds, markMoves)
+    await withApp(sounds, reviewAgain)
     await withApp(sounds, keepMates)
     await withApp(sounds, gradeCheckers)
     await withApp(sounds, namePlayers)
@@ -1413,7 +1764,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
+      'Copied library, preview, screenshots, closed-in page, last setting, sounds, drawings, open dialogs and lists, own chess pieces, passed moves, move grades, reviews from memory, players, version check, engine names, own checkers engines, engines that need a yes, replies at a level, draw offers, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
@@ -1421,6 +1772,7 @@ async function main(): Promise<void> {
     await rm(sounds, { recursive: true, force: true, maxRetries: 5 })
     await rm(foreign, { recursive: true, force: true, maxRetries: 5 })
     await rm(elsewhere, { recursive: true, force: true, maxRetries: 5 })
+    await rm(copied, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 void main().catch((error) => {

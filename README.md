@@ -172,7 +172,7 @@ Stockfish 19 is the official program of the [Stockfish developers](https://stock
 
 A native Stockfish 19 or newer can also review games if it passes inspection. Plyhouse checks the engine identity and its support for hash size, threads, at least three candidate lines (MultiPV) and win/draw/loss scores. For other custom engines, Plyhouse switches to the included Stockfish 19 for review. The review panel names the engine it will use.
 
-As an opponent, **Full strength** removes the playing handicap. For Stockfish this disables the Elo limit and restores the maximum skill level. Regicide approximates lower strengths by limiting depth and nodes. Its strength labels are estimates.
+As an opponent, **Full strength** removes the playing handicap. For Stockfish this disables the Elo limit and restores the maximum skill level. Its lowest Elo is 1320, and the levels from there on are its own. At a lower level it looks only one move ahead and overlooks some moves, more of them the lower the level is. Regicide approximates lower strengths by limiting depth and nodes. Its strength labels are estimates.
 
 Regicide is a native checkers engine. To use an optional endgame database, select its folder in **Engine settings**, which you open from a checkers board. Regicide's `egdb_gen` builds these databases. KingsRow and GuiNN take their own databases the same way.
 
@@ -210,7 +210,7 @@ Paste this game on Home and select Black's **9. 16x23**. In American checkers, B
 
 </details>
 
-The engines evaluate positions. **Plyhouse assigns move labels and estimates each player's accuracy.** Forced moves don't count toward overall accuracy. Reports stay with the study until you change the main line. Choose **Review again** to refresh an older report.
+The engines evaluate positions. **Plyhouse assigns move labels and estimates each player's accuracy.** Forced moves don't count toward overall accuracy. Reports stay with the study until you change the main line. Choose **Review again** to refresh an older report. While it runs, Plyhouse remembers the moves of the last chess games it graded, some 50 games in at most 12 MB. So after a move is added, or when a game is reviewed again with the same settings, it only searches what is new.
 
 <details>
 <summary><strong>How chess moves are graded</strong></summary>
