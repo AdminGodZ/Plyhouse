@@ -16,7 +16,14 @@ import type {
   Side
 } from '../../../shared/types'
 import { DEFAULT_POSITION } from 'chess.js'
-import { createGame, mainline, pathTo, promoteVariation, removeNode } from '../../../shared/game'
+import {
+  createGame,
+  historyOf,
+  isNullMove,
+  mainline,
+  promoteVariation,
+  removeNode
+} from '../../../shared/game'
 import type {
   PlyhouseController,
   MatchSettings,
@@ -118,10 +125,6 @@ function getApi(): PlyhouseAPI | undefined {
 function turnOf(game: GameDocument): Side {
   const node = game.nodes[game.currentId]
   return node ? rulesFor(game).turn(node.fen) : 'w'
-}
-
-function historyOf(game: GameDocument): { initialFen: string; moves: string[] } {
-  return { initialFen: game.nodes[game.rootId].fen, moves: pathTo(game).map((node) => node.uci) }
 }
 
 /** The move to cut for a take-back: back to the player's last move (and the reply after it). */
@@ -500,12 +503,13 @@ export function usePlyhouse(): PlyhouseController {
   const analyzing =
     mode === 'analyze' && liveEnabled && analysisAvailable && !(away && preferences.depth === 0)
   const liveActive = page === 'workspace' && (analyzing || matchEvaluating)
-  // A primitive key keeps comment edits independent of searches. Clocks and live lines do
+  // Primitive keys keep comment edits independent of searches. Clocks and live lines do
   // not need to walk the tree on each render.
-  const historyMoves = useMemo(
-    () => (liveActive ? historyOf(game).moves.join(' ') : ''),
-    [game, liveActive]
-  )
+  const [initialFen, historyMoves] = useMemo(() => {
+    if (!liveActive) return ['', '']
+    const { initialFen, moves } = historyOf(game)
+    return [initialFen, moves.join(' ')]
+  }, [game, liveActive])
   const reviewed = useMemo(
     () => game.review?.moves.find((move) => move.nodeId === game.currentId)?.after,
     [game.review, game.currentId]
@@ -528,7 +532,7 @@ export function usePlyhouse(): PlyhouseController {
     game: gameKind(game),
     engineId: analysisEngineId,
     revision: engineRevision,
-    initialFen: game.nodes[game.rootId].fen,
+    initialFen,
     moves: historyMoves,
     fen,
     turn: turnOf(game),
@@ -1192,6 +1196,13 @@ export function usePlyhouse(): PlyhouseController {
       setProblem({
         title: 'This game can’t be reviewed',
         text: api ? 'Choose an engine first.' : 'Reviews need the desktop app.'
+      })
+      return
+    }
+    if (mainline(gameRef.current).some(({ uci }) => isNullMove(uci))) {
+      setProblem({
+        title: 'This game can’t be reviewed',
+        text: 'A side passes in its main line (“--”), and engines can’t do that.'
       })
       return
     }
