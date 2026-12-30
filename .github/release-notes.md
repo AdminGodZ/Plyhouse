@@ -8,7 +8,7 @@ Checkers gets its own choice of pieces, players get ratings and flags, and many 
 - **Much less waiting.**
   - Below full strength, the computer answers a quarter of a second after your chess move instead of most of a second.
   - A pasted screenshot opens three to five times as fast.
-  - Reviewing a chess game again takes a moment, and after adding a move, only the new part is searched.
+  - While Plyhouse stays open, reviewing the same chess game again takes about a second at most, and a review after adding a move reuses what it already knows.
   - Home appears at once after the library was copied to another computer, and dialogs no longer freeze a study with thousands of moves.
   - Your own chess engines keep running while you step through a game in live analysis.
 - **Chess levels in the right order.** Levels 600 to 1200 played better than level 1500. They are now clearly easier, and every level is stronger than the one below.
