@@ -18,6 +18,14 @@ import type {
 import { LineBoard, setupPosition } from './game'
 import { checkComment, isAnnotation } from './game-file'
 import { applyMove, parseFen, toFen } from './games/checkers'
+import { COUNTRIES } from './countries'
+import {
+  MAX_KNOWN_COUNTRIES,
+  MAX_REVIEW_RATING,
+  MIN_REVIEW_RATING,
+  knownName,
+  type KnownCountries
+} from './players'
 import {
   DEFAULT_BOARD_STYLE,
   DEFAULT_APP_COLOR,
@@ -435,6 +443,16 @@ function validMatch(value?: MatchSetup): MatchSetup | undefined {
     : undefined
 }
 
+/** Names with a real country, the newest ones. */
+function validCountries(value?: KnownCountries): KnownCountries | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([name, country]) => knownName(name) === name && COUNTRIES.includes(country))
+      .slice(-MAX_KNOWN_COUNTRIES)
+  )
+}
+
 export function validatePreferences(value: Preferences): Preferences {
   if (
     !value ||
@@ -452,8 +470,8 @@ export function validatePreferences(value: Preferences): Preferences {
     value.multiPV < 1 ||
     value.multiPV > 5 ||
     !Number.isFinite(value.rating) ||
-    value.rating < 400 ||
-    value.rating > 2800
+    value.rating < MIN_REVIEW_RATING ||
+    value.rating > MAX_REVIEW_RATING
   )
     throw new Error('Invalid analysis settings.')
   safeId(value.engineId)
@@ -481,6 +499,7 @@ export function validatePreferences(value: Preferences): Preferences {
         ? value.thinkSeconds
         : defaultPreferences.thinkSeconds,
     newGame: validNewGame(value.newGame),
+    countries: validCountries(value.countries),
     matches: {
       chess: validMatch(value.matches?.chess),
       checkers: validMatch(value.matches?.checkers)

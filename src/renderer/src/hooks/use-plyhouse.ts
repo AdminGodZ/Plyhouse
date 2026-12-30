@@ -33,6 +33,12 @@ import { registerOwnPieces } from '@/components/chess/piece-theme'
 import { importProblem, problemOf, type Problem } from '@/lib/problems'
 import { DEFAULT_PIECE_STYLE, isOwnPiecesId, type OwnPiecesId } from '../../../shared/appearance'
 import { importGame } from '../../../shared/import-game'
+import {
+  rememberCountry as remembered,
+  withCountry,
+  withKnownCountries,
+  withRating
+} from '../../../shared/players'
 import type { OwnPieces } from '../../../shared/own-pieces'
 import { defaultPreferences, playMoveTime, playSearchDepth } from '../../../shared/validation'
 import {
@@ -1029,23 +1035,50 @@ export function usePlyhouse(): PlyhouseController {
     [commit]
   )
 
+  const setPlayerRating = useCallback(
+    (side: Side, rating: number | undefined) => commit(withRating(gameRef.current, side, rating)),
+    [commit]
+  )
+
+  const rememberCountry = useCallback(
+    (name: string | undefined, country: string | undefined) =>
+      setPreferences({ countries: remembered(prefsRef.current.countries, name, country) }),
+    [setPreferences]
+  )
+
+  const setPlayerCountry = useCallback(
+    (side: Side, country: string | undefined) => {
+      const g = gameRef.current
+      commit(withCountry(g, side, country))
+      rememberCountry(g.headers[side === 'w' ? 'White' : 'Black'], country)
+    },
+    [commit, rememberCountry]
+  )
+
+  const openImported = useCallback(
+    async (game: GameDocument) => {
+      await transition(async () => {
+        replaceGame(game, true)
+        setPage('workspace')
+      })
+      return gameRef.current.id === game.id
+    },
+    [transition, replaceGame]
+  )
+
   const importText = useCallback(
     async (text: string, onProblem: (problem: Problem) => void = setProblem) => {
       // Parse once, before leaving the current game. Keep the dialog open on failure.
       let imported: GameDocument
       try {
-        imported = importGame(text)
+        imported = withKnownCountries(importGame(text), prefsRef.current.countries)
       } catch (e) {
         onProblem(importProblem(e))
         return false
       }
-      await transition(async () => {
-        replaceGame(imported, true)
-        setPage('workspace')
-      })
-      return gameRef.current.id === imported.id
+      return openImported(imported)
     },
-    [transition, replaceGame]
+    [openImported]
   )
 
   const chooseFile = useCallback(async () => {
@@ -1233,17 +1266,22 @@ export function usePlyhouse(): PlyhouseController {
         lastPlayLineRef.current = undefined
         try {
           const base = rulesFor(kind).createGame(startFen, `${white} vs ${black}`)
-          commit({
-            ...base,
-            headers: {
-              ...base.headers,
-              Event: 'Plyhouse game',
-              Date: date,
-              White: white,
-              Black: black,
-              Result: '*'
-            }
-          })
+          commit(
+            withKnownCountries(
+              {
+                ...base,
+                headers: {
+                  ...base.headers,
+                  Event: 'Plyhouse game',
+                  Date: date,
+                  White: white,
+                  Black: black,
+                  Result: '*'
+                }
+              },
+              prefsRef.current.countries
+            )
+          )
           void persist().catch(noop)
         } catch (e) {
           setProblem(problemOf('The game can’t start', e))
@@ -1554,6 +1592,10 @@ export function usePlyhouse(): PlyhouseController {
     deleteStudy,
     renameStudy,
     importText,
+    openImported,
+    setPlayerRating,
+    setPlayerCountry,
+    rememberCountry,
     chooseFile,
     exportFile,
     updateComment,

@@ -68,6 +68,8 @@ import type {
   Side
 } from '../../../../shared/types'
 import { MAX_COMMENT_LENGTH } from '../../../../shared/game-file'
+import { MAX_REVIEW_RATING, MIN_REVIEW_RATING } from '../../../../shared/players'
+import { PlayerLabel } from './PlayerDetails'
 import type { DialogKey } from './Dialogs'
 import { QualityMark } from './MoveQuality'
 import { PlyhouseMark } from './PlyhouseMark'
@@ -383,11 +385,7 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
   return (
     <div className={`ph-clock ${running && turn === side ? 'ph-clock-active' : ''}`}>
       <span className="flex min-w-0 items-center gap-2">
-        <span className="ph-disc" data-side={side} aria-label={side === 'w' ? 'White' : 'Black'} />
-        <span className="truncate">
-          {c.game.headers[side === 'w' ? 'White' : 'Black'] ||
-            capitalize(side === 'w' ? 'white' : 'black')}
-        </span>
+        <PlayerLabel c={c} side={side} />
         {taken.pieces.length ? (
           <span
             className="ph-captured"
@@ -412,7 +410,7 @@ export function ClockStrip({ c, side }: { c: PlyhouseController; side: Side }): 
           <span className="text-xs tabular-nums text-muted-foreground">+{taken.lead}</span>
         ) : null}
         {checkers ? (
-          <span className="text-xs tabular-nums text-muted-foreground">
+          <span className="flex-none text-xs tabular-nums text-muted-foreground">
             {checkers.pieces} {checkers.pieces === 1 ? 'piece' : 'pieces'}
             {checkers.kings ? `, ${checkers.kings} ${checkers.kings === 1 ? 'king' : 'kings'}` : ''}
             {checkers.lead > 0 ? ` (+${checkers.lead})` : ''}
@@ -623,21 +621,26 @@ function AnalysisSettings({
         </SettingRow>
         {/* Checkers grading does not depend on a rating (see shared/checkers-review.ts). */}
         {kind === 'chess' ? (
-          <div className="flex items-center justify-between gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
             <Label htmlFor="review-rating" className="text-xs font-normal text-muted-foreground">
-              Rating for review, when the game has none
+              Player rating, if the game doesn’t include one
             </Label>
             <Input
               id="review-rating"
+              aria-describedby="review-rating-note"
               className="h-7 w-20"
               type="number"
-              min={400}
-              max={2800}
+              min={MIN_REVIEW_RATING}
+              max={MAX_REVIEW_RATING}
               defaultValue={c.preferences.rating}
               onBlur={(event) => {
                 const input = event.currentTarget
                 const rating = input.valueAsNumber
-                if (!Number.isInteger(rating) || rating < 400 || rating > 2800)
+                if (
+                  !Number.isInteger(rating) ||
+                  rating < MIN_REVIEW_RATING ||
+                  rating > MAX_REVIEW_RATING
+                )
                   input.value = String(c.preferences.rating)
                 else if (rating !== c.preferences.rating) c.setPreferences({ rating })
               }}
@@ -645,6 +648,9 @@ function AnalysisSettings({
                 if (event.key === 'Enter') event.currentTarget.blur()
               }}
             />
+            <p id="review-rating-note" className="col-span-2 text-xs text-muted-foreground">
+              Stronger players are graded more strictly.
+            </p>
           </div>
         ) : null}
       </PopoverContent>

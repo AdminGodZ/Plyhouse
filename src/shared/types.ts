@@ -226,6 +226,8 @@ export interface Preferences {
   boardStyle: BoardStyleId
   /** How many seconds the computer thinks about each move against you at full strength. */
   thinkSeconds: number
+  /** The countries picked for players, for their next games (see players.ts). */
+  countries?: import('./players').KnownCountries
   /** What the last game was started with, for the next one. Absent before the first game. */
   newGame?: NewGame
   /** How engine matches of each game were last set up. */

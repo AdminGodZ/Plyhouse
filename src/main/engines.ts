@@ -34,6 +34,7 @@ import {
 import { mainline } from '../shared/game'
 import { CHECKERS_REVIEW_MODEL_VERSION, checkersAverageAccuracy } from '../shared/checkers-review'
 import { ANALYSIS_MODEL_VERSION, averageAccuracy } from '../shared/analysis'
+import { MAX_REVIEW_RATING, MIN_REVIEW_RATING, reviewRating } from '../shared/players'
 import { assertEnginePlays, validateGame, validateSearch, safeId } from '../shared/validation'
 import type { Storage } from './storage'
 import type {
@@ -403,8 +404,8 @@ export class EngineManager {
       value.depth < 1 ||
       value.depth > 30 ||
       !Number.isFinite(value.rating) ||
-      value.rating < 400 ||
-      value.rating > 2800
+      value.rating < MIN_REVIEW_RATING ||
+      value.rating > MAX_REVIEW_RATING
     )
       throw new Error('Invalid review settings.')
     const nodes = mainline(game)
@@ -466,14 +467,8 @@ export class EngineManager {
           )
         : Promise.resolve(undefined)
     const report: ReviewReport = {
-      whiteRating:
-        Number(game.headers.WhiteElo) >= 400
-          ? Math.min(2800, Number(game.headers.WhiteElo))
-          : value.rating,
-      blackRating:
-        Number(game.headers.BlackElo) >= 400
-          ? Math.min(2800, Number(game.headers.BlackElo))
-          : value.rating,
+      whiteRating: reviewRating(game, 'w', value.rating),
+      blackRating: reviewRating(game, 'b', value.rating),
       version: ANALYSIS_MODEL_VERSION,
       engineId: profile.id,
       engineName: profile.name,
