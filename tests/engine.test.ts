@@ -131,7 +131,11 @@ test(
       // A weaker player must not know what a stronger search found.
       assert.notEqual(await search(1500), first)
       const commands = await readFile(join(f.directory, 'commands.txt'), 'utf8')
-      assert.match(commands, /^go wtime 60000 btime 5000 winc 0 binc 1000$/m)
+      // Nobody knows how it weakens itself, so it also gets its whole time at a level.
+      assert.deepEqual(
+        commands.match(/^go .*$/gm),
+        Array(3).fill('go wtime 60000 btime 5000 winc 0 binc 1000')
+      )
     } finally {
       await f.dispose()
     }

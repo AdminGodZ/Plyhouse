@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Chess } from 'chess.js'
-import { UciEngine, clockLimit } from '../src/main/uci'
+import { UciEngine, clockLimit, levelDepth } from '../src/main/uci'
 import { validateSearch } from '../src/shared/validation'
 import type { SearchRequest } from '../src/shared/types'
 
@@ -185,6 +185,36 @@ test('a chess engine is told both clocks and plans its own time', () => {
       () => validateSearch({ ...request, clock: { ...clock, w } as SearchRequest['clock'] }),
       /Invalid clock/
     )
+})
+
+test('at a level, the bundled Stockfish stops at the depth where it picks its move', async () => {
+  // Every level that a game or an engine match offers.
+  assert.deepEqual(
+    [600, 800, 1000, 1200, 1500, 1800, 2000, 2200, 2600, 3000].map(levelDepth),
+    [3, 5, 7, 9, 2, 4, 5, 6, 8, 14]
+  )
+  // The ends of both scales, and what the engine makes of a level above its highest.
+  assert.deepEqual([400, 1319, 1320, 3190, 3500].map(levelDepth), [1, 10, 1, 19, 19])
+  const f = await fixture(`
+    const told = (name) => Number(line.split(name + ' ')[1]?.split(' ')[0] ?? 0);
+    console.log('info depth 1 score cp ' + (told('movetime') || told('wtime')) + ' nodes ' + told('depth') + ' pv e2e4');
+    console.log('bestmove e2e4');
+  `)
+  try {
+    const clock = { w: { left: 60_000, increment: 0 }, b: { left: 60_000, increment: 0 } }
+    const told = async (limits: Partial<SearchRequest>): Promise<number[]> => {
+      const played = { ...request, channel: 'play' as const, multiPV: 1, ...limits }
+      const { cp, nodes } = (await f.engine.search(played, f.profile, () => {})).lines[0]
+      return [cp, nodes]
+    }
+    // The time still ends a search that is slower than expected.
+    assert.deepEqual(await told({ moveTime: 800, elo: 1500 }), [800, 2])
+    assert.deepEqual(await told({ clock, elo: 2200 }), [60_000, 6])
+    assert.deepEqual(await told({ moveTime: 800 }), [800, 0], 'Full strength uses all its time.')
+    assert.deepEqual(await told({ clock }), [60_000, 0])
+  } finally {
+    await f.dispose()
+  }
 })
 
 test('related review positions preserve hash and send full repetition history', async () => {

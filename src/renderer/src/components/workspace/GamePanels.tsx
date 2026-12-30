@@ -87,6 +87,7 @@ export function PlayPanel({
   const [confirmResign, setConfirmResign] = useState(false)
   const [drawOffered, setDrawOffered] = useState(false)
   const [drawNote, setDrawNote] = useState('')
+  const offeringRef = useRef(false)
   useEffect(() => {
     if (!confirmResign) return
     const timer = setTimeout(() => setConfirmResign(false), CONFIRM_MS)
@@ -202,8 +203,14 @@ export function PlayPanel({
           size="sm"
           onClick={() => {
             setConfirmResign(false)
-            if (!vsEngine) setDrawOffered(true)
-            else if (!c.offerDraw()) setDrawNote(`${opponentName} declined the draw.`)
+            if (!vsEngine) return setDrawOffered(true)
+            // The computer thinks about it for a moment. A second click asks nothing new.
+            if (offeringRef.current) return
+            offeringRef.current = true
+            void c.offerDraw().then((agreed) => {
+              offeringRef.current = false
+              if (!agreed) setDrawNote(`${opponentName} declined the draw.`)
+            })
           }}
         >
           <Handshake aria-hidden="true" /> Offer draw
@@ -230,7 +237,7 @@ export function PlayPanel({
               size="sm"
               onClick={() => {
                 setDrawOffered(false)
-                c.offerDraw()
+                void c.offerDraw()
               }}
             >
               Accept draw

@@ -87,6 +87,11 @@ const SAVE_DELAY = 700
 const NO_REVIEWS: MoveReview[] = []
 /** An engine accepts a draw offer only if its own score is at most this many centipawns. */
 const DRAW_ACCEPT_CP = 30
+/**
+ * At a level, Stockfish stops as soon as it has its move, too early to judge a position. For a draw
+ * offer it takes another look at full strength, to this depth. That takes about a tenth of a second.
+ */
+const DRAW_DEPTH = 12
 /** Floor per match move so the slide animation stays readable at short move times. */
 const MATCH_MOVE_MIN_MS = 350
 const MATCH_NEXT_GAME_MS = 2500
@@ -100,8 +105,13 @@ const ENGINE_START_MS = 2000
  * pause between match moves.
  */
 const MATCH_EVAL_DEPTH = 14
-/** How long the computer thinks about a move at the levels below full strength. */
+/** The longest the computer thinks about a move at the levels below full strength. */
 const LEVEL_MOVE_MS = 800
+/**
+ * How long your own chess move takes: the piece slides for 200 ms, and its sound is over by then.
+ * At a level, the computer mostly knows its reply sooner, but moves only after that.
+ */
+const OWN_MOVE_MS = 240
 const noop = (): void => undefined
 
 /** What is wrong with an answer that gives no move, or one against the rules. */
@@ -185,6 +195,8 @@ export function usePlyhouse(): PlyhouseController {
    * clock shows the time but doesn't end the game.
    */
   const silentRef = useRef(false)
+  /** The computer's reply waits for your piece to arrive. Nobody's clock runs meanwhile. */
+  const waitingRef = useRef(false)
   const saveFailureRef = useRef<unknown>(null)
   const pendingSavesRef = useRef(0)
 
@@ -412,7 +424,7 @@ export function usePlyhouse(): PlyhouseController {
 
   const tick = useCallback((): void => {
     const now = Date.now()
-    const delta = Math.max(0, now - lastTickRef.current)
+    const delta = waitingRef.current ? 0 : Math.max(0, now - lastTickRef.current)
     lastTickRef.current = now
     const current = playRef.current
     const turn = turnOf(gameRef.current)
@@ -574,6 +586,8 @@ export function usePlyhouse(): PlyhouseController {
     const engineSide = humanSide === 'w' ? 'b' : 'w'
     const timed = clocks[engineSide].minutes > 0
     const before = playRef.current[engineSide === 'w' ? 'whiteMs' : 'blackMs']
+    const arrives = performance.now() + (kind === 'chess' && elo !== null ? OWN_MOVE_MS : 0)
+    let timer: ReturnType<typeof setTimeout> | undefined
     /** The engine is there. Only the time that it really thought counts. */
     const heard = (thoughtMs: number): void => {
       if (!silentRef.current) return
@@ -612,11 +626,23 @@ export function usePlyhouse(): PlyhouseController {
           if (gameRef.current.currentId !== currentId || playRef.current.status !== 'running')
             return
           heard(result.elapsedMs ?? 0)
-          lastPlayLineRef.current = result.lines[0]
-          // Its time can also be up.
-          if (playMove(result.bestMove) || playRef.current.status !== 'running') return
-          setProblem({ title: 'The game was stopped', text: badMove(result) })
-          resetPlay()
+          const reply = (): void => {
+            if (gameRef.current.currentId !== currentId || playRef.current.status !== 'running')
+              return
+            lastPlayLineRef.current = result.lines[0]
+            // Its time can also be up.
+            const played = playMove(result.bestMove)
+            waitingRef.current = false
+            if (played || playRef.current.status !== 'running') return
+            setProblem({ title: 'The game was stopped', text: badMove(result) })
+            resetPlay()
+          }
+          const wait = arrives - performance.now()
+          if (wait <= 0) return reply()
+          // What it thought since it was heard still counts.
+          tick()
+          waitingRef.current = true
+          timer = setTimeout(reply, wait)
         },
         (e: unknown) => {
           if (playIdRef.current !== id) return
@@ -631,7 +657,9 @@ export function usePlyhouse(): PlyhouseController {
       )
     return () => {
       off()
+      clearTimeout(timer)
       silentRef.current = false
+      waitingRef.current = false
       if (playIdRef.current === id) cancelPlaySearch()
     }
   }, [
@@ -644,6 +672,7 @@ export function usePlyhouse(): PlyhouseController {
     fen,
     currentId,
     playMove,
+    tick,
     setPlayClock,
     cancelPlaySearch,
     resetPlay,
@@ -1415,18 +1444,39 @@ export function usePlyhouse(): PlyhouseController {
     )
   }, [finishPlay])
 
-  const offerDraw = useCallback((): boolean => {
+  const offerDraw = useCallback(async (): Promise<boolean> => {
     const p = playRef.current
     if (p.status !== 'running' && p.status !== 'paused') return false
     if (p.settings.opponent === 'engine') {
-      const line = lastPlayLineRef.current
+      let line = lastPlayLineRef.current
+      const g = gameRef.current
+      const kind = gameKind(g)
+      const engineId = engineIdFor(kind, prefsRef.current)
+      const bundled = engines.some((engine) => engine.id === engineId && engine.bundled)
+      if (api && line && kind === 'chess' && p.settings.elo !== null && bundled) {
+        // Live analysis rests during a game, and the computer may be thinking about its move.
+        const answer = await api
+          .search({
+            id: uid(),
+            engineId,
+            channel: 'live',
+            game: kind,
+            fen: g.nodes[g.currentId].fen,
+            depth: DRAW_DEPTH,
+            multiPV: 1,
+            history: historyOf(g)
+          })
+          .catch(() => undefined)
+        if (gameRef.current.id !== g.id) return false
+        line = answer?.lines[0]
+      }
       if (!line) return false
       const engineScore = p.settings.humanSide === 'w' ? -line.cp : line.cp
       if (engineScore > DRAW_ACCEPT_CP) return false
     }
     finishPlay(rulesFor(gameRef.current).result(null), 'Draw by agreement')
     return true
-  }, [finishPlay])
+  }, [api, engines, finishPlay])
 
   const takeBack = useCallback(() => {
     const g = gameRef.current
