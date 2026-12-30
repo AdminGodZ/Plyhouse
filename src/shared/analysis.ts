@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js'
 import type { Classification, EngineLine, GameDocument, GameNode, MoveReview, Side } from './types'
 import { pathTo } from './game'
-import { openingPositions } from './opening-book'
+import { isOpeningPosition } from './opening-book'
 import {
   SACRIFICE,
   lineMaterialDeficit,
@@ -70,9 +70,7 @@ function positionKey(fen: string): string {
 }
 export function isBookMove(game: GameDocument, node: GameNode): boolean {
   const path = pathTo(game, node.id)
-  return (
-    path.length <= 40 && path.every((position) => openingPositions.has(positionKey(position.fen)))
-  )
+  return path.length <= 40 && path.every((position) => isOpeningPosition(positionKey(position.fen)))
 }
 /** Whether a move takes back on the square where the opponent has just captured. */
 function takesBack(previous: GameNode, node: GameNode): boolean {
