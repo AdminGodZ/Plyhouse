@@ -57,15 +57,47 @@ async function readArea(
   return toCheckersPosition(seen) ?? (isCheckers < CLEARLY_CHECKERS ? chess : null)
 }
 
+/** The largest picture is a square of this side. A 5K screen fits, and more only takes longer. */
+const LARGEST_SIDE = 5200
+/** No usual screen is this many times as long as wide. A picture that is shows a whole web page. */
+const LONG = 2.5
+/** On a longer canvas, nothing appears, and without an error. */
+const LONGEST_SIDE = 65535
+
+export interface Look {
+  width: number
+  height: number
+  closely: boolean
+}
+/**
+ * The sizes to look at a picture in, one after the other until its position is found. By the first
+ * one, hardly anything is left of a long picture. Then it gets as many pixels as the largest square.
+ */
+export function looksAt(width: number, height: number): Look[] {
+  const longest = Math.max(width, height)
+  const look = (scale: number, closely: boolean): Look => ({
+    width: Math.max(1, Math.round(width * Math.min(1, scale))),
+    height: Math.max(1, Math.round(height * Math.min(1, scale))),
+    closely
+  })
+  const first = look(LARGEST_SIDE / longest, false)
+  if (longest <= LONG * Math.min(width, height)) return [first]
+  const scale = Math.min(LARGEST_SIDE / Math.sqrt(width * height), LONGEST_SIDE / longest)
+  return [first, look(scale, true)]
+}
+
 /**
  * Finds the board in a screenshot and reads its position, chess or checkers, on this computer. Null
  * when the picture shows no board, or none that can be read. Throws an `UnsupportedBoard` for other
  * kinds of draughts.
  */
-export async function readScreenshot(picture: Picture): Promise<ScreenshotPosition | null> {
+export async function readScreenshot(
+  picture: Picture,
+  closely = false
+): Promise<ScreenshotPosition | null> {
   let incomplete: ScreenshotPosition | null = null
   let unsupported: UnsupportedBoard | null = null
-  for (const area of findBoards(picture, simd)) {
+  for (const area of findBoards(picture, simd, closely)) {
     const found = await readArea(picture, area)
     if (!found) continue
     if (found instanceof UnsupportedBoard) unsupported ??= found

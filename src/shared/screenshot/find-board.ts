@@ -10,6 +10,8 @@ const SCALES_PER_LEVEL = 24
  */
 const MIN_SCORE = 0.3
 const CANDIDATES = 4
+/** How many places of a picture, or of each piece of a long one, get a closer look. */
+const PLACES = 16
 /** How much better a board with a dark square at the top left has to fit than the usual one. */
 const CLEARLY_DARK = 1.06
 /** How many squares a grid moves at once while it settles, and how often. */
@@ -189,8 +191,8 @@ function searchLevel(level: Level, loops: PictureLoops): Found[] {
     if (!place) return []
     const square = squares[index] * scale
     return {
-      x: (place.at % width) * scale,
-      y: Math.floor(place.at / width) * scale,
+      x: level.left + (place.at % width) * scale,
+      y: level.top + Math.floor(place.at / width) * scale,
       squareX: square,
       squareY: square,
       score: place.score / 49
@@ -351,23 +353,46 @@ function overlap(one: Found, other: Found): boolean {
   return both > 0.3 * Math.min(a.width * a.height, b.width * b.height)
 }
 
-/** Straight-on chessboards in the picture, the most convincing first. */
-export function findBoards(picture: Picture, loops = PLAIN): BoardArea[] {
+/**
+ * Cuts a long picture into pieces that make levels of the largest size. They overlap by the widest
+ * board a level is searched for, so that each board lies whole in one of them.
+ */
+function cutPieces({ width, height }: Picture, scale: number): BoardArea[] {
+  const size = LARGEST_SIDE * scale
+  const overlap = 8 * 2 * SQUARE * scale
+  const pieces: BoardArea[] = []
+  for (let from = 0; from + overlap < Math.max(width, height); from += size - overlap)
+    pieces.push(
+      width > height
+        ? { left: from, top: 0, width: Math.min(size, width - from), height }
+        : { left: 0, top: from, width, height: Math.min(size, height - from) }
+    )
+  return pieces
+}
+
+/**
+ * Straight-on chessboards in the picture, the most convincing first. A long picture shrinks so much
+ * that only large boards are left. `closely` searches it as finely as a square one of its width.
+ */
+export function findBoards(picture: Picture, loops = PLAIN, closely = false): BoardArea[] {
   const longest = Math.max(picture.width, picture.height)
   const shortest = Math.min(picture.width, picture.height)
   if (shortest < 60) return []
   const whole = { left: 0, top: 0, width: picture.width, height: picture.height }
   const coarse: Found[] = []
+  const finest = Math.max(1, (closely ? shortest : longest) / LARGEST_SIDE)
   // Seven corners span six squares, and at least those have to be in the picture.
-  for (let scale = Math.max(1, longest / LARGEST_SIDE); shortest / scale > 6 * SQUARE; scale *= 2)
-    coarse.push(...searchLevel(makeLevel(picture, whole, scale, loops), loops))
+  for (let scale = finest; shortest / scale > 6 * SQUARE; scale *= 2)
+    for (const piece of closely ? cutPieces(picture, scale) : [whole])
+      coarse.push(...searchLevel(makeLevel(picture, piece, scale, loops), loops))
   coarse.sort((a, b) => b.score - a.score)
+  const places = closely ? PLACES * cutPieces(picture, finest).length : PLACES
   const boards: Found[] = []
   const isNear = (one: Found, other: Found): boolean =>
     Math.abs(one.x - other.x) < other.squareX * 0.6 &&
     Math.abs(one.y - other.y) < other.squareX * 0.6
   const tried: Found[] = []
-  for (const candidate of coarse.slice(0, 16)) {
+  for (const candidate of coarse.slice(0, places)) {
     if (candidate.score < MIN_SCORE) break
     if (tried.some((other) => isNear(other, candidate))) continue
     tried.push(candidate)
