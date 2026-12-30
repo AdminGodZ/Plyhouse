@@ -1,12 +1,20 @@
 ## What's new in 1.8
 
-Checkers gets its own choice of pieces, players get ratings and flags, and a broken connection no longer ends an update.
+Checkers gets its own choice of pieces, players get ratings and flags, and many things you wait for take a fraction of the time.
 
 - **Eight sets of checkers pieces.** **Customize → Pieces** has a switch for chess and checkers, and each game keeps its own set. Club, Boxwood, Stencil, Folded and Pixel match the chess sets of the same name. Tournament is red and ivory, and Regent is steel and marble for the two stone boards. Plain stays the default.
 - **Ratings and flags.** An imported game shows each player's rating and flag beside the board if the file has them. You can set both while importing, or later by clicking the player. The review grades each player by that rating. Plyhouse remembers the country for the next game with the same name.
 - **More queen sacrifices are brilliant.** A sacrifice now also counts when a second one would win too, or when the player wins everything back with checks. Sindarov's 33...Qe2+ against Gukesh in the 2026 World Championship is one of them.
+- **Much less waiting.**
+  - Below full strength, the computer answers a quarter of a second after your chess move instead of most of a second.
+  - A pasted screenshot opens three to five times as fast.
+  - Reviewing a chess game again takes a moment, and after adding a move, only the new part is searched.
+  - Home appears at once after the library was copied to another computer, and dialogs no longer freeze a study with thousands of moves.
+  - Your own chess engines keep running while you step through a game in live analysis.
+- **Chess levels in the right order.** Levels 600 to 1200 played better than level 1500. They are now clearly easier, and every level is stronger than the one below.
 - **Updates go on by themselves.** When the connection breaks, Plyhouse stays in the app and tries again every minute, or at once with **Try again**. It normally loads only what changed. This works for updates that start from this version, on Windows and with the AppImage.
 - **Clearer credits.** The credit for the Cburnett chess pieces only shows where you choose pieces, and no longer beside every board.
+- **Fixed.** Games in which a side passes no longer empty the window. Boards are found in very tall and very wide screenshots. The last setting before quitting is always saved. An update no longer waits forever for a server that stopped answering.
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 
