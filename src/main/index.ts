@@ -129,6 +129,7 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
     })
   }
   handle('bootstrap', () => storage.bootstrap())
+  handle('check-library', () => storage.checkLibrary())
   handle('save-game', (game: GameDocument) => storage.saveGame(game))
   handle('load-game', (id: string) => storage.loadGame(id))
   handle('delete-game', (id: string) => storage.deleteGame(id))

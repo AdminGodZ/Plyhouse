@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Chess, DEFAULT_POSITION } from 'chess.js'
+import { Chess, DEFAULT_POSITION, validateFen } from 'chess.js'
 import {
   addMove,
   chessAt,
@@ -15,7 +15,12 @@ import {
   setupPosition
 } from '../src/shared/game'
 import { DRAWING_COLORS } from '../src/shared/drawings'
-import { playSearchDepth, validateGame, validateSearch } from '../src/shared/validation'
+import {
+  isOrdinaryFen,
+  playSearchDepth,
+  validateGame,
+  validateSearch
+} from '../src/shared/validation'
 import type { SearchRequest } from '../src/shared/types'
 
 test('legal movement rejects illegal moves and preserves the original document', () => {
@@ -127,6 +132,56 @@ test('invalid move trees and unbounded engine requests are rejected', () => {
       multiPV: 3
     })
   )
+})
+test('the quick check knows the positions of games and accepts none that chess.js refuses', () => {
+  let seed = 1
+  /** The same choices every time. */
+  const any = (count: number): number => (seed = (seed * 48271) % 2147483647) % count
+  const positions: string[] = []
+  for (let game = 0; game < 12; game++) {
+    const board = new Chess()
+    for (let ply = 0; ply < 150 && !board.isGameOver(); ply++) {
+      const moves = board.moves()
+      board.move(moves[any(moves.length)])
+      positions.push(board.fen())
+    }
+  }
+  assert.deepEqual(
+    positions.filter((fen) => !isOrdinaryFen(fen)),
+    []
+  )
+  const position = (): string => positions[any(positions.length)]
+  const signs = [...'0123456789KQRBNPkqrbnp/ -wbacehx36\n\t\u00a0\u0663\u212a', '']
+  const damage = [
+    (fen: string, at: number) => fen.slice(0, at) + signs[any(signs.length)] + fen.slice(at + 1),
+    (fen: string, at: number) => fen.slice(0, at) + signs[any(signs.length)] + fen.slice(at),
+    (fen: string, at: number) => fen.slice(0, at) + position().slice(any(40)),
+    // Whole parts in the wrong place: rows, the side to move, castling, en passant, counters.
+    (fen: string) => {
+      const [parts, others] = [fen.split(/([ /])/), position().split(/([ /])/)]
+      parts[2 * any(13)] = others[2 * any(13)]
+      return parts.join('')
+    }
+  ]
+  const wrong = [
+    'KKKKKKKK/KKKKKKKK/K7/8/8/8/8/8 w - - 0 1',
+    'k6K/8/8/8/8/8/8/8 w - - 0 1\n',
+    'k6K/8/8/8/8/8/8/8 w - - 0 0',
+    'k6K/8/8/8/8/8/8/8 w - e3 0 1',
+    'k6K/44/8/8/8/8/8/8 w - - 0 1',
+    'k6K/8/8/8/8/8/8/7P w - - 0 1'
+  ]
+  for (const fen of wrong) assert.equal(isOrdinaryFen(fen), false, fen)
+  let accepted = 0
+  for (let i = 0; i < 60_000; i++) {
+    const fen = position()
+    const damaged = damage[i % damage.length](fen, any(fen.length))
+    if (!isOrdinaryFen(damaged)) continue
+    accepted++
+    assert.ok(validateFen(damaged).ok, damaged)
+  }
+  // Without any, the damage would prove nothing.
+  assert.ok(accepted > 1000)
 })
 test('a search has to follow from its history, however the last one went', () => {
   const start = new Chess().fen()

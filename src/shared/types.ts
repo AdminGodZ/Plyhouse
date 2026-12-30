@@ -295,6 +295,11 @@ export interface PlyhouseAPI {
   checkpointGame?(game: GameDocument): void
   onCloseRequested?(callback: () => Promise<void>): () => void
   bootstrap(): Promise<BootstrapData>
+  /**
+   * After an update or a copy of the library, studies are listed as they were known last. This reads
+   * them, and gives the whole library if any of them is different.
+   */
+  checkLibrary?(): Promise<LibraryEntry[] | null>
   saveGame(game: GameDocument): Promise<LibraryEntry>
   loadGame(id: string): Promise<GameDocument>
   deleteGame(id: string): Promise<void>

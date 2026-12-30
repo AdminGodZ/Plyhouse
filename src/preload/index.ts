@@ -34,6 +34,7 @@ const api: PlyhouseAPI = {
     }
   },
   bootstrap: () => library,
+  checkLibrary: () => ipcRenderer.invoke('plyhouse:check-library'),
   saveGame: (game) => ipcRenderer.invoke('plyhouse:save-game', game),
   loadGame: (id) => ipcRenderer.invoke('plyhouse:load-game', id),
   deleteGame: (id) => ipcRenderer.invoke('plyhouse:delete-game', id),

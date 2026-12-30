@@ -37,19 +37,27 @@ const validateGame = (value: unknown): GameDocument =>
 /** A study has at most 10 million characters, and none takes more than three bytes. */
 const MAX_FILE_SIZE = 30_000_000
 
+/** The index grows with the library, by about 350 bytes for a study. */
+const MAX_INDEX_SIZE = 300_000_000
+
+/** So many studies that the index is unsure about are read before Home appears. */
+const AT_ONCE = 100
+
 /** After this time without a deleted study, the index forgets it too. */
 const FORGET_MS = 500
 
 /** Refuses what would never end or fill the memory: pipes, devices and huge files. */
-async function fileInfo(file: string): Promise<{ mtimeMs: number; size: number }> {
+async function fileInfo(
+  file: string,
+  maxSize = MAX_FILE_SIZE
+): Promise<{ mtimeMs: number; size: number }> {
   const info = await stat(file)
-  if (!info.isFile() || info.size > MAX_FILE_SIZE)
-    throw new Error('This is not a file of Plyhouse.')
+  if (!info.isFile() || info.size > maxSize) throw new Error('This is not a file of Plyhouse.')
   return info
 }
 
-async function readText(file: string): Promise<string> {
-  await fileInfo(file)
+async function readText(file: string, maxSize?: number): Promise<string> {
+  await fileInfo(file, maxSize)
   return readFile(file, 'utf8')
 }
 
@@ -81,10 +89,13 @@ interface State {
   /** Absent in settings saved before Regicide was bundled. */
   regicideOptions?: EngineProfile['options']
 }
-/** What a game file held when it was last read. A file changed since is read again. */
-interface IndexedGame {
+interface GameFile {
+  file: string
   modified: number
   size: number
+}
+/** What a game file held when it was last read. A file changed since is read again. */
+interface IndexedGame extends Omit<GameFile, 'file'> {
   entry: LibraryEntry
 }
 function isIndexed(value: unknown): value is IndexedGame {
@@ -102,8 +113,18 @@ function isIndexed(value: unknown): value is IndexedGame {
     (entry.kind === undefined || entry.kind === 'chess' || entry.kind === 'checkers')
   )
 }
-/** Raise the version when LibraryEntry changes, so every game is read again. */
+/**
+ * Raise the version when LibraryEntry changes, so every game is read again. Until that is done, the
+ * window shows the old entries that `isIndexed` accepts.
+ */
 const INDEX_VERSION = 2
+
+const newestFirst = (a: LibraryEntry, b: LibraryEntry): number =>
+  b.updatedAt.localeCompare(a.updatedAt)
+
+/** Whether a study is listed as it is. Its file was read just now. */
+const isRight = (listed: LibraryEntry, read: LibraryEntry): boolean =>
+  (Object.keys(read) as (keyof LibraryEntry)[]).every((key) => listed[key] === read[key])
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -174,6 +195,9 @@ export class Storage {
     bundledLiteOptions: { Hash: bundledEngines[1].hash }
   }
   private entries: LibraryEntry[] = []
+  /** Studies that are listed as the index knows them, and what the new index holds so far. */
+  private unchecked?: { files: (GameFile & IndexedGame)[]; games: Map<string, IndexedGame> }
+  private check?: Promise<boolean>
   private queue: Promise<unknown> = Promise.resolve()
   private recovery: Promise<void> | null = null
   /** The files of deleted studies that the index still knows. */
@@ -233,37 +257,35 @@ export class Storage {
     await rename(file, file + '.damaged').catch(() => undefined)
     return {}
   }
-  /** Lists the games without opening them all: only files the index does not know are read. */
+  /**
+   * Lists the games without opening them all: only files the index does not know are read. Those it
+   * is only unsure about are listed as it knows them when they are many, and `checkLibrary` reads
+   * them. That happens after an update or when the library was copied.
+   */
   private async readLibrary(): Promise<LibraryEntry[]> {
     const directory = join(this.directory, 'games')
     const files = (await readdir(directory)).filter((name) => name.endsWith('.json'))
-    const known = await this.readIndex()
+    const { version, games: known } = await this.readIndex()
     const games = new Map<string, IndexedGame>()
-    const changed: { file: string; modified: number; size: number }[] = []
-    const copies: { file: string; game: GameDocument }[] = []
+    const changed: GameFile[] = []
+    const unsure: (GameFile & IndexedGame)[] = []
     await Promise.all(
       files.map(async (file) => {
         const info = await fileInfo(join(directory, file)).catch(() => null)
         if (!info) return
         const { mtimeMs: modified, size } = info
         const game = known.get(file)
-        if (game?.modified === modified && game.size === size && file === `${game.entry.id}.json`)
-          games.set(file, game)
-        else changed.push({ file, modified, size })
+        if (game?.size !== size || file !== `${game.entry.id}.json`)
+          changed.push({ file, modified, size })
+        else if (game.modified !== modified || version !== INDEX_VERSION)
+          unsure.push({ file, modified, size, entry: game.entry })
+        else games.set(file, game)
       })
     )
-    // Overlap reads, bounding the number of open files and study documents in memory.
-    const batchSize = 4
-    for (let i = 0; i < changed.length; i += batchSize)
-      // Leave malformed files on disk for recovery.
-      await Promise.allSettled(
-        changed.slice(i, i + batchSize).map(async ({ file, modified, size }) => {
-          const game = parseGame(await readFile(join(directory, file), 'utf8'))
-          if (file === `${game.id}.json`)
-            games.set(file, { modified, size, entry: toLibraryEntry(game) })
-          else copies.push({ file, game })
-        })
-      )
+    // The last ones that were saved are the likeliest to be different.
+    unsure.sort((a, b) => b.modified - a.modified)
+    changed.push(...unsure.splice(0, AT_ONCE))
+    const copies = await this.readGames(changed, games)
     // Someone copied or renamed the file of a study. Without a name of its own, deleting one of them
     // would delete the other.
     for (const { file, game } of copies)
@@ -278,34 +300,98 @@ export class Storage {
       } catch {
         /* It is not listed, and the next start tries again. */
       }
-    if (known.size !== games.size || copies.length || changed.some(({ file }) => games.has(file)))
+    if (unsure.length) this.unchecked = { files: unsure, games }
+    else if (
+      known.size !== games.size ||
+      copies.length ||
+      changed.some(({ file }) => games.has(file))
+    )
       // Without an index, the next start only takes longer.
       await this.writeIndex(games).catch(() => undefined)
+    const listed = new Map(unsure.map(({ file, entry }) => [file, entry]))
     // Preserve directory order for ties.
-    return files.flatMap((file) => games.get(file)?.entry ?? [])
+    return files.flatMap((file) => games.get(file)?.entry ?? listed.get(file) ?? [])
+  }
+  /** Adds the studies in `files` to `games`. Gives those that have the name of another study. */
+  private async readGames(
+    files: GameFile[],
+    games: Map<string, IndexedGame>
+  ): Promise<{ file: string; game: GameDocument }[]> {
+    const copies: { file: string; game: GameDocument }[] = []
+    // Overlap reads, bounding the number of open files and study documents in memory.
+    const batchSize = 4
+    for (let i = 0; i < files.length; i += batchSize)
+      // Leave malformed files on disk for recovery.
+      await Promise.allSettled(
+        files.slice(i, i + batchSize).map(async ({ file, modified, size }) => {
+          const game = parseGame(await readFile(join(this.directory, 'games', file), 'utf8'))
+          if (file === `${game.id}.json`)
+            games.set(file, { modified, size, entry: toLibraryEntry(game) })
+          else copies.push({ file, game })
+        })
+      )
+    return copies
+  }
+  /**
+   * Reads the studies that are only listed as the index knows them. Gives the whole library if any
+   * of them is different, or nothing.
+   */
+  async checkLibrary(): Promise<LibraryEntry[] | null> {
+    const different = await (this.check ??= this.readUnchecked())
+    return different ? [...this.entries] : null
+  }
+  private async readUnchecked(): Promise<boolean> {
+    if (!this.unchecked) return false
+    const { files, games } = this.unchecked
+    this.unchecked = undefined
+    // A study with the name of another one is not listed. The next start gives it an own name.
+    await this.readGames(files, games)
+    return this.locked(async () => {
+      // What was saved in the meantime has a new entry, and that one is right.
+      const unchecked = new Set(files.map(({ entry }) => entry))
+      let different = false
+      let moved = false
+      this.entries = this.entries.flatMap((entry) => {
+        const read = unchecked.has(entry) ? games.get(`${entry.id}.json`)?.entry : entry
+        if (read && isRight(entry, read)) return entry
+        different = true
+        if (!read) return []
+        moved ||= read.updatedAt !== entry.updatedAt
+        return read
+      })
+      // Otherwise every study keeps its place in the window.
+      if (moved) this.entries.sort(newestFirst)
+      // Some may have been deleted after they were read.
+      const listed = new Set(this.entries.map(({ id }) => `${id}.json`))
+      for (const file of games.keys()) if (!listed.has(file)) games.delete(file)
+      await this.writeIndex(games).catch(() => undefined)
+      return different
+    })
   }
   private get indexPath(): string {
     return join(this.directory, 'index.json')
   }
-  private async readIndex(): Promise<Map<string, IndexedGame>> {
+  private async readIndex(): Promise<{ version: unknown; games: Map<string, IndexedGame> }> {
     try {
-      const index = JSON.parse(await readText(this.indexPath))
-      if (index.version === INDEX_VERSION)
-        return new Map(
+      const index = JSON.parse(await readText(this.indexPath, MAX_INDEX_SIZE))
+      return {
+        version: index.version,
+        games: new Map(
           Object.entries(index.games).filter((game): game is [string, IndexedGame] =>
             isIndexed(game[1])
           )
         )
+      }
     } catch {
       /* First launch or damaged index: read every game. */
     }
-    return new Map()
+    return { version: INDEX_VERSION, games: new Map() }
   }
-  private writeIndex(games: Map<string, IndexedGame>): Promise<void> {
-    return this.atomic(this.indexPath, {
-      version: INDEX_VERSION,
-      games: Object.fromEntries(games)
-    })
+  private writeIndex(
+    games: Map<string, IndexedGame>,
+    version: unknown = INDEX_VERSION
+  ): Promise<void> {
+    return this.atomic(this.indexPath, { version, games: Object.fromEntries(games) })
   }
   private saveState(): Promise<void> {
     return this.atomic(join(this.directory, 'state.json'), this.state)
@@ -328,7 +414,8 @@ export class Storage {
     const file = join(this.directory, 'checkpoint.json')
     try {
       const game = parseGame(await readText(file))
-      const saved = this.entries.find(({ id }) => id === game.id)
+      // From its file: the index may not know its last change yet.
+      const saved = await this.loadGame(game.id).catch(() => null)
       // An old one is left over from a start that could not save it.
       if (!saved || saved.updatedAt <= game.updatedAt) await this.saveGame(game)
       await unlink(file)
@@ -376,8 +463,10 @@ export class Storage {
       } catch {
         /* Open library instead. */
       }
+    // The window keeps this order, and what it gets from `checkLibrary` has to follow it.
+    this.entries.sort(newestFirst)
     return {
-      games: [...this.entries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+      games: [...this.entries],
       current,
       engines: this.engines(),
       preferences: { ...this.state.preferences },
@@ -414,9 +503,10 @@ export class Storage {
   }
   private forget(): Promise<void> {
     return this.locked(async () => {
-      const index = await this.readIndex()
-      const known = this.forgotten.splice(0).filter((file) => index.delete(file))
-      if (known.length) await this.writeIndex(index).catch(() => unlink(this.indexPath))
+      const { version, games } = await this.readIndex()
+      const known = this.forgotten.splice(0).filter((file) => games.delete(file))
+      // An old index stays an old one until every study is read.
+      if (known.length) await this.writeIndex(games, version).catch(() => unlink(this.indexPath))
     }).catch(() => undefined)
   }
   savePreferences(value: Preferences): Promise<void> {
