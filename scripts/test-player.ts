@@ -375,6 +375,36 @@ async function markMoves(page: Page): Promise<void> {
   }
 }
 
+/** Plyhouse still knows a game it has just reviewed, so its report never leaves the panel. */
+async function reviewAgain(page: Page): Promise<void> {
+  await pasteText(page, GAME)
+  await page.getByRole('button', { name: 'Review game' }).click()
+  await page.locator('.ph-counts').waitFor()
+  const seen = await page.evaluate(async () => {
+    const { api } = window as unknown as { api: PlyhouseAPI }
+    const panel = document.querySelector('.ph-review')!
+    let gone = false
+    const observer = new MutationObserver(() => {
+      gone ||= !panel.querySelector('.ph-counts')
+    })
+    observer.observe(panel, { childList: true, subtree: true })
+    const known = new Promise<number | undefined>((resolve) => {
+      const stop = api.onReviewProgress((progress) => {
+        stop()
+        resolve(progress.known?.length)
+      })
+    })
+    const buttons = [...panel.querySelectorAll('button')]
+    buttons.find((button) => button.textContent?.includes('Review again'))!.click()
+    const moves = await known
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    observer.disconnect()
+    return { moves, gone }
+  })
+  assert.deepEqual(seen, { moves: 6, gone: false })
+  await page.getByRole('button', { name: 'Plyhouse home' }).click()
+}
+
 /** On the way to a mate the bar stays full and counts down, whatever the new search says first. */
 async function keepMates(page: Page): Promise<void> {
   await pasteText(
@@ -1381,6 +1411,7 @@ async function main(): Promise<void> {
     await withApp(sounds, checkVersion)
     await withApp(sounds, keepWayOut)
     await withApp(sounds, markMoves)
+    await withApp(sounds, reviewAgain)
     await withApp(sounds, keepMates)
     await withApp(sounds, gradeCheckers)
     await withApp(sounds, namePlayers)
@@ -1413,7 +1444,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, reviews from memory, players, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

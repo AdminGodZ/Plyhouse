@@ -122,6 +122,8 @@ export interface SearchResult {
   recentIterations?: RootSearchIteration[]
   searchedNodes?: number
   elapsedMs?: number
+  /** It was stopped before it was done, so the same search can find something else another time. */
+  cutOff?: boolean
 }
 export interface RootSearchIteration {
   depth: number
@@ -184,6 +186,8 @@ export interface ReviewProgress {
   completed: number
   total: number
   move?: MoveReview
+  /** With the first progress: all moves that are still known from earlier reviews. */
+  known?: MoveReview[]
 }
 export interface ReviewRequest {
   id: string

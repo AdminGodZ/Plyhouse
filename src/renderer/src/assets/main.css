@@ -1596,6 +1596,9 @@ button.ph-player[data-state='open'] {
 .ph-review-note > button {
   margin-right: -10px;
 }
+.ph-review-note svg {
+  transition: rotate 0.4s;
+}
 .ph-reviewed-move {
   display: grid;
   gap: 14px;
@@ -1611,6 +1614,10 @@ button.ph-player[data-state='open'] {
 }
 .ph-reviewed-move p {
   color: var(--muted-foreground);
+}
+/* A game that Plyhouse still knows is reviewed before anyone could read this. */
+.ph-review-progress {
+  animation: ph-appear 0.15s 0.2s backwards;
 }
 /* Two lines, so the buttons keep their place from move to move. */
 .ph-reviewed-move h3 + p {
