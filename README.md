@@ -210,7 +210,7 @@ Paste this game on Home and select Black's **9. 16x23**. In American checkers, B
 
 </details>
 
-The engines evaluate positions. **Plyhouse assigns move labels and estimates each player's accuracy.** Forced moves don't count toward overall accuracy. Reports stay with the study until you change the main line. Choose **Review again** to refresh an older report.
+The engines evaluate positions. **Plyhouse assigns move labels and estimates each player's accuracy.** Forced moves don't count toward overall accuracy. Reports stay with the study until you change the main line. Choose **Review again** to refresh an older report. While it runs, Plyhouse remembers the moves of the last chess games it graded, some 50 games in at most 12 MB. So after a move is added, or when a game is reviewed again with the same settings, it only searches what is new.
 
 <details>
 <summary><strong>How chess moves are graded</strong></summary>

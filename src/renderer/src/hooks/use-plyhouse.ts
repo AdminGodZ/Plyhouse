@@ -84,6 +84,8 @@ const DEFAULT_MATCH: MatchState = {
 }
 
 const SAVE_DELAY = 700
+/** How long the last review stays while an engine has not said yet what there is to do. */
+const REVIEW_START_MS = 250
 const NO_REVIEWS: MoveReview[] = []
 /** An engine accepts a draw offer only if its own score is at most this many centipawns. */
 const DRAW_ACCEPT_CP = 30
@@ -186,6 +188,7 @@ export function usePlyhouse(): PlyhouseController {
   const matchIdRef = useRef<string | null>(null)
   const reviewIdRef = useRef<string | null>(null)
   const reviewStartingRef = useRef(false)
+  const reviewSilentRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const dirtyRef = useRef(false)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveChainRef = useRef<Promise<void>>(Promise.resolve())
@@ -366,8 +369,13 @@ export function usePlyhouse(): PlyhouseController {
       if (progress.id !== reviewIdRef.current) return
       setReviewCompleted(progress.completed)
       setReviewTotal(progress.total)
-      const move = progress.move
+      const { known, move } = progress
+      if (known) {
+        clearTimeout(reviewSilentRef.current)
+        setPartialMoves(known)
+      }
       if (move) setPartialMoves((m) => mergeMove(m, move))
+      if (progress.completed < progress.total) setReviewRunning(true)
     })
   }, [api])
 
@@ -1248,7 +1256,13 @@ export function usePlyhouse(): PlyhouseController {
     }
     const id = uid()
     reviewIdRef.current = id
-    setReviewRunning(true)
+    // The last review stays until there are moves to grade. When Plyhouse still knows all of them,
+    // the next one is there in a moment, and showing its progress would only flicker.
+    if (!g.review) setReviewRunning(true)
+    else
+      reviewSilentRef.current = setTimeout(() => {
+        if (reviewIdRef.current === id) setReviewRunning(true)
+      }, REVIEW_START_MS)
     setReviewCompleted(0)
     setReviewTotal(total)
     setPartialMoves([])

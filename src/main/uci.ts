@@ -168,6 +168,7 @@ export class UciEngine {
     reject: (error: Error) => void
     timer: ReturnType<typeof setTimeout>
     stopping?: boolean
+    timedOut?: boolean
     update: (line: EngineLine) => void
   } | null = null
   private closed = false
@@ -365,7 +366,8 @@ export class UciEngine {
           depth,
           lines: Array.from({ length: active.expectedLines }, (_, i) => iteration.get(i + 1)!)
         })),
-        engineName: this.name
+        engineName: this.name,
+        ...((active.timedOut || active.stopping) && { cutOff: true })
       })
       this.events.emit('idle')
     }
@@ -447,6 +449,7 @@ export class UciEngine {
         const timer = setTimeout(
           () => {
             if (this.active?.request !== request || request.channel === 'live') return
+            this.active.timedOut = true
             this.send('stop')
             this.active.timer = setTimeout(() => {
               this.fail(new Error('Engine search timed out. Choose a lower depth.'))

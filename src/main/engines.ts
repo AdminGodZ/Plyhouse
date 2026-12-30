@@ -13,10 +13,16 @@ import {
 } from './regicide'
 import { annotateFinalBookMoves } from './annotate-final-book'
 import { reviewCheckersMoves } from './checkers-review'
-import { reviewEngineCount, reviewMoves, reviewStretches } from './chess-review'
+import {
+  reviewEngineCount,
+  reviewMoves,
+  reviewStretches,
+  type MoveReviewContext
+} from './chess-review'
 import { MateEvidenceController, confirmationSupported } from './mate-evidence-controller'
 import { snapshotBackend, profileHash, type EvidenceSnapshot } from './mate-evidence-assets'
 import { createMateEvidence } from './review-mate-evidence'
+import { GameMemory, ReviewMemory } from './review-memory'
 import { engineLimit } from './engine-limits'
 import {
   REGICIDE_BUILD_COMMAND,
@@ -96,6 +102,7 @@ export class EngineManager {
   private ownedConfirmations = new Set<MateEvidenceController>()
   /** What each engine said about itself, and the file it had then. */
   private inspected = new Map<string, { file?: string; profile: EngineProfile }>()
+  private reviewMemory = new ReviewMemory()
   /** Stockfish does not start on this computer. Until Plyhouse starts again, Lite stands in. */
   private stockfishFails = false
   constructor(
@@ -440,13 +447,50 @@ export class EngineManager {
     const reviewAbort = new AbortController()
     this.reviewAbort = reviewAbort
     this.reviewId = value.id
+    const report: ReviewReport = {
+      whiteRating: reviewRating(game, 'w', value.rating),
+      blackRating: reviewRating(game, 'b', value.rating),
+      version: ANALYSIS_MODEL_VERSION,
+      engineId: profile.id,
+      engineName: profile.name,
+      depth: value.depth,
+      rating: value.rating,
+      completedAt: '',
+      moves: [],
+      whiteAccuracy: null,
+      blackAccuracy: null
+    }
+    const context: MoveReviewContext = {
+      game,
+      nodes,
+      engineId: profile.id,
+      depth: value.depth,
+      ratings: { w: report.whiteRating!, b: report.blackRating! }
+    }
     const enginePath = bundledEnginePath(this.bundledPath, profile)
+    // An engine with several threads finds something else every time.
+    const file = Number(profile.options.Threads) === 1 ? fileVersion(profile) : undefined
     const engine = new UciEngine(profile, enginePath)
-    const startHelpers = (): UciEngine[] =>
-      Array.from(
-        { length: Math.min(this.reviewEngines(profile), stretches.length) - 1 },
+    let memory: GameMemory | undefined
+    /** Looks up what is known already, and starts as many other engines as the rest can use. */
+    const startHelpers = (): UciEngine[] => {
+      if (file)
+        memory = new GameMemory(
+          this.reviewMemory,
+          [profile.id, file, engine.name, profile.options],
+          context,
+          stretches
+        )
+      const left = stretches.length - (memory?.known.size ?? 0)
+      return Array.from(
+        { length: Math.max(0, Math.min(this.reviewEngines(profile), left) - 1) },
         () => new UciEngine(profile, enginePath)
       )
+    }
+    const tellKnown = (): void => {
+      const known = [...(memory?.known.values() ?? [])].flat().map(({ move }) => move)
+      emit({ id: value.id, completed: known.length, total: nodes.length, known })
+    }
     // Starting takes a moment, so all start together. Someone's own engine first has to tell
     // whether it can review at all.
     let helpers = bundled ? startHelpers() : []
@@ -466,24 +510,12 @@ export class EngineManager {
             () => undefined
           )
         : Promise.resolve(undefined)
-    const report: ReviewReport = {
-      whiteRating: reviewRating(game, 'w', value.rating),
-      blackRating: reviewRating(game, 'b', value.rating),
-      version: ANALYSIS_MODEL_VERSION,
-      engineId: profile.id,
-      engineName: profile.name,
-      depth: value.depth,
-      rating: value.rating,
-      completedAt: '',
-      moves: [],
-      whiteAccuracy: null,
-      blackAccuracy: null
-    }
     const check = (): void => {
       if (this.reviewToken !== token || this.reviewId !== value.id)
         throw new Error('Review cancelled')
     }
     try {
+      if (bundled) tellKnown()
       const identity = await engine.inspect().catch((error) => {
         check()
         throw error
@@ -496,21 +528,18 @@ export class EngineManager {
       report.engineName = engineDisplayName(profile, identity.name)
       const snapshot = await snapshotting
       check()
-      if (!bundled) channel.helpers = helpers = startHelpers()
-      emit({ id: value.id, completed: 0, total: nodes.length })
+      if (!bundled) {
+        channel.helpers = helpers = startHelpers()
+        tellKnown()
+      }
       report.moves = await reviewMoves(
-        {
-          game,
-          nodes,
-          engineId: profile.id,
-          depth: value.depth,
-          ratings: { w: report.whiteRating!, b: report.blackRating! }
-        },
+        context,
         profile,
         [engine, ...helpers],
         stretches,
         check,
-        (move, completed) => emit({ id: value.id, completed, total: nodes.length, move })
+        (move, completed) => emit({ id: value.id, completed, total: nodes.length, move }),
+        memory
       )
       report.whiteAccuracy = averageAccuracy(report.moves, game, 'w')
       report.blackAccuracy = averageAccuracy(report.moves, game, 'b')
