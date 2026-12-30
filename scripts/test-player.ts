@@ -60,6 +60,21 @@ async function pastePicture(page: Page, picture: Buffer): Promise<void> {
   }, picture.toString('base64'))
 }
 
+/** A screenshot of a web page that is 20,000 pixels long, with `picture` near its end. */
+async function drawLongPage(page: Page, picture: Buffer): Promise<Buffer> {
+  const drawn = await page.evaluate(async (base64) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${base64}`
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = 1440
+    canvas.height = 20000
+    canvas.getContext('2d')!.drawImage(image, 200, 17000)
+    return canvas.toDataURL('image/png').split(',')[1]
+  }, picture.toString('base64'))
+  return Buffer.from(drawn, 'base64')
+}
+
 /** Pastes a game, also without the computer's clipboard. */
 async function pasteText(page: Page, text: string): Promise<void> {
   await page.evaluate((value) => {
@@ -148,6 +163,11 @@ async function readScreenshots(page: Page): Promise<void> {
   assert.equal(await pieceOn('26'), 'Square 26')
   await button('Plyhouse home').click()
   await page.getByText('1 checkers study').waitFor()
+  // A whole web page with the stream far down. Shrunk like other pictures, it has no board left.
+  await pastePicture(page, await drawLongPage(page, stream))
+  await card.waitFor()
+  assert.match((await pieceOn('c3')) ?? '', /white knight/i)
+  assert.match((await pieceOn('e7')) ?? '', /black queen/i)
 }
 
 /** The right mouse button marks squares and draws arrows, on both boards and also without a turn. */

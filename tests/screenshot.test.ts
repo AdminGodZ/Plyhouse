@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { inflateSync } from 'node:zlib'
-import { UnsupportedBoard, readScreenshot, type Picture } from '../src/shared/screenshot'
+import { UnsupportedBoard, looksAt, readScreenshot, type Picture } from '../src/shared/screenshot'
 import { boardSize, findBoards } from '../src/shared/screenshot/find-board'
 import { scaleArea } from '../src/shared/screenshot/image'
 
@@ -54,6 +54,81 @@ test('reads the position from a whole stream frame', async () => {
     bottom: 'w',
     unsure: []
   })
+})
+
+/** Lays pictures on an empty page. */
+function lay(
+  width: number,
+  height: number,
+  ...pictures: [picture: Picture, left: number, top: number][]
+): Picture {
+  const data = new Uint8ClampedArray(width * height * 4).fill(240)
+  for (const [picture, left, top] of pictures)
+    for (let y = 0; y < picture.height; y++) {
+      const from = y * picture.width * 4
+      const row = picture.data.subarray(from, from + picture.width * 4)
+      data.set(row, ((top + y) * width + left) * 4)
+    }
+  return { width, height, data }
+}
+
+test('reads a board anywhere on a long page, also where the search cuts it', async () => {
+  // Their boards are 380 and 460 pixels wide. The usual look at these pages finds them from 500 on.
+  const [stream, own] = [openPng('stream.png'), openPng('own-board.png')]
+  for (const [picture, width, height, left, top] of [
+    [stream, 1500, 5000, 300, 5000 - stream.height],
+    [stream, 5000, 1500, 5000 - stream.width, 0],
+    // For squares of this size, a piece ends at 3000, in the middle of the board. Without the overlap
+    // of the pieces it is lost.
+    [own, 1500, 5000, 40, 2736]
+  ] as const) {
+    const { fen } = (await readScreenshot(picture))!
+    const position = await readScreenshot(lay(width, height, [picture, left, top]), true)
+    assert.equal(position?.fen, fen, `at ${left}, ${top}`)
+  }
+})
+
+test('chooses the same of two boards on a long page as in a usual picture', async () => {
+  const [one, other] = [openPng('stream.png'), openPng('own-board.png')]
+  const near = await readScreenshot(lay(1000, 1200, [one, 0, 0], [other, 50, 580]))
+  for (const [first, second] of [
+    [100, 3900],
+    [3900, 100]
+  ]) {
+    const far = await readScreenshot(lay(1000, 4600, [one, 0, first], [other, 50, second]), true)
+    assert.equal(far?.fen, near!.fen)
+  }
+})
+
+test('looks closer only at long pictures, and never at more pixels than before', () => {
+  const usual = [
+    [960, 540, 960, 540],
+    [5120, 2880, 5120, 2880],
+    [7680, 4320, 5200, 2925],
+    [1290, 2796, 1290, 2796],
+    [3440, 1440, 3440, 1440]
+  ]
+  for (const [width, height, ...first] of usual)
+    assert.deepEqual(looksAt(width, height), [
+      { width: first[0], height: first[1], closely: false }
+    ])
+  for (const [width, height] of [
+    [1440, 20000],
+    [20000, 1440],
+    [2880, 40000],
+    [5120, 1440],
+    [300, 100000],
+    [1, 1000000]
+  ]) {
+    const [first, closer] = looksAt(width, height)
+    assert.equal(Math.max(first.width, first.height), Math.min(5200, Math.max(width, height)))
+    assert.ok(closer.closely)
+    assert.ok(closer.width * closer.height < 5201 ** 2)
+    assert.ok(Math.max(closer.width, closer.height) <= 65535)
+    assert.ok(Math.min(closer.width, closer.height) >= 1)
+  }
+  // A page of a usual width keeps nearly all its pixels, so that its boards stay readable.
+  assert.ok(looksAt(1440, 20000)[1].width > 1390)
 })
 
 test('reads a board seen from Black’s side, right after castling', async () => {

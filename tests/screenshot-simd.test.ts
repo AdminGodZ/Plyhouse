@@ -100,6 +100,16 @@ test('finds exactly the same boards, whatever their size and place', () => {
       assert.deepEqual(boardSize(picture, board, simd), boardSize(picture, board))
   }
   assert.ok(found >= 4, `${found} boards`)
+  for (const [width, height] of [
+    [300, 2100],
+    [2100, 300]
+  ]) {
+    // Too small for the usual look at such a long picture.
+    const long = draw(width, height, place(width / 2.3, height / 2.3, 120))
+    const boards = findBoards(long, PLAIN, true)
+    assert.equal(boards.length, 1)
+    assert.deepEqual(findBoards(long, simd, true), boards)
+  }
 })
 
 test('sums up and searches levels of every size to the same numbers', () => {
