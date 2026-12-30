@@ -220,6 +220,10 @@ export class Storage {
     this.queue = task.catch(() => {})
     return task
   }
+  /** Until everything that was asked for so far is on disk, or has failed. */
+  async settled(): Promise<void> {
+    await this.queue
+  }
   async initialize(): Promise<void> {
     await mkdir(join(this.directory, 'games'), { recursive: true })
     const state = await this.readState()

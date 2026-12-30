@@ -112,9 +112,14 @@ function installIPC(initialized: Promise<void>, regicidePath: string): void {
   })
   ipcMain.on('plyhouse:close-ready', (event) => {
     if (!isTrustedSender(event)) return
-    closeAuthorized = true
-    if (quitRequested) app.quit()
-    else mainWindow!.close()
+    const window = mainWindow!
+    // The page has waited for the study. Its settings may still be on their way to the disk.
+    void storage.settled().then(() => {
+      if (mainWindow !== window) return
+      closeAuthorized = true
+      if (quitRequested) app.quit()
+      else window.close()
+    })
   })
   // The renderer kept the window open (a failed save the user chose not to discard),
   // so a quit that asked it to close is over; a later window close must not quit.
