@@ -23,6 +23,10 @@ export class EngineStartError extends Error {
 
 /** A custom engine that stays silent is probably not an engine, so it gets less time. */
 const CUSTOM_ENGINE_START_MS = 15000
+/** How much later than a new engine one that runs on may give the first line of a search. */
+const NEXT_LINE_MS = 250
+/** The clocks of engines are about this exact. */
+const CLOCK_MS = 20
 /** No engine has more options than this. */
 const MAX_OPTIONS = 1000
 
@@ -169,11 +173,19 @@ export class UciEngine {
     timer: ReturnType<typeof setTimeout>
     stopping?: boolean
     timedOut?: boolean
+    /** Ends an engine that runs on, but gives no line. */
+    late?: ReturnType<typeof setTimeout>
+    /** An answer of an older search ends the engine. */
+    strict: boolean
     update: (line: EngineLine) => void
   } | null = null
   private closed = false
   /** Whether it was ever ready for a search. */
   private started = false
+  /** Whether it has begun a search. */
+  private searched = false
+  /** How long it took from its start to its first line. */
+  private firstLineTook: number | undefined
   /** Whether it has given its name and options. */
   private introduced = false
   private queue: Promise<unknown> = Promise.resolve()
@@ -322,6 +334,12 @@ export class UciEngine {
     if (searchedNodes)
       this.active.searchedNodes = Math.max(this.active.searchedNodes, Number(searchedNodes[1]))
     const info = parseInfo(line, this.active.request.fen)
+    if (this.active.strict && !this.active.stopping && this.isOld(line, info))
+      return this.fail(new Error('Engine answered an older search.'))
+    if (info) {
+      clearTimeout(this.active.late)
+      this.firstLineTook ??= performance.now() - this.transportStart
+    }
     if (
       info &&
       info.multipv <= this.active.request.multiPV &&
@@ -372,6 +390,18 @@ export class UciEngine {
       this.events.emit('idle')
     }
   }
+  /**
+   * Whether an answer can be from an older search: its move is impossible here, it took longer than
+   * this search runs, or it doesn't say how long.
+   */
+  private isOld(line: string, info: EngineLine | null): boolean {
+    const { legalMoves, lines, startedAt } = this.active!
+    if (line.startsWith('bestmove '))
+      return legalMoves.size > 0 && !(lines.size && legalMoves.has(line.split(' ')[1]))
+    if (!info) return false
+    const time = Number(line.match(/\btime (\d+)/)?.[1] ?? Infinity)
+    return !legalMoves.has(info.pv[0]) || time > performance.now() - startedAt + CLOCK_MS
+  }
   async inspect(): Promise<{ name: string; options: EngineOption[] }> {
     await this.ready
     return { name: this.name, options: this.options }
@@ -393,12 +423,27 @@ export class UciEngine {
     this.send(`setoption name ${name} value ${String(value)}`)
     this.configuredOptions.set(name, String(value))
   }
+  /**
+   * `replaceable` is for an engine that the caller can start anew. When it runs on, it must answer
+   * about as soon as a new one, and never an older search. Otherwise it ends.
+   */
   search(
     request: SearchRequest,
     profile: EngineProfile,
     update: (line: EngineLine) => void,
-    { current, newGame }: { current?: () => boolean; newGame?: boolean } = {}
+    {
+      current,
+      newGame,
+      replaceable = false
+    }: { current?: () => boolean; newGame?: boolean; replaceable?: boolean } = {}
   ): Promise<SearchResult> {
+    const late =
+      replaceable && this.firstLineTook !== undefined
+        ? setTimeout(
+            () => this.fail(new Error('Engine did not respond in time.')),
+            this.firstLineTook + NEXT_LINE_MS
+          )
+        : undefined
     const task = this.queue.then(async () => {
       await this.ready
       if (current && !current()) throw new Error('Search cancelled')
@@ -472,8 +517,11 @@ export class UciEngine {
           resolve,
           reject,
           timer,
+          late,
+          strict: replaceable && this.searched,
           update
         }
+        this.searched = true
         this.send(
           request.history
             ? `position fen ${request.history.initialFen}${request.history.moves.length ? ' moves ' + request.history.moves.join(' ') : ''}`
@@ -499,7 +547,7 @@ export class UciEngine {
         )
       })
     })
-    this.queue = task.catch(() => {})
+    this.queue = task.catch(() => {}).finally(() => clearTimeout(late))
     return task
   }
   async stop(): Promise<void> {

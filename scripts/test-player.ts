@@ -1686,7 +1686,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, open dialogs and lists, own chess pieces, move grades, reviews from memory, players, version check, engine names, own checkers engines, engines that need a yes, replies at a level, draw offers, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences, Copied library, preview passed.'
+      'Copied library, preview, screenshots, closed-in page, sounds, drawings, open dialogs and lists, own chess pieces, move grades, reviews from memory, players, version check, engine names, own checkers engines, engines that need a yes, replies at a level, draw offers, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

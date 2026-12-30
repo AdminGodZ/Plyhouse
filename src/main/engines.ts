@@ -103,6 +103,8 @@ export class EngineManager {
   /** What each engine said about itself, and the file it had then. */
   private inspected = new Map<string, { file?: string; profile: EngineProfile }>()
   private reviewMemory = new ReviewMemory()
+  /** The user's own engines that failed at a second search, and start anew for each one instead. */
+  private startsAnew = new Set<string>()
   /** Stockfish does not start on this computer. Until Plyhouse starts again, Lite stands in. */
   private stockfishFails = false
   constructor(
@@ -286,6 +288,15 @@ export class EngineManager {
       engine.dispose()
     }
   }
+  /**
+   * What someone's own chess engine must still be to go on with live analysis: the same file with
+   * the same settings. Undefined when it has to start anew.
+   */
+  private sameOwnEngine(profile: EngineProfile): string | undefined {
+    const file = fileVersion(profile)
+    const id = file && JSON.stringify([profile.id, file, profile.options])
+    return id && !this.startsAnew.has(id) ? id : undefined
+  }
   /** The running engine that can take the next search of a channel. Any other one of it ends. */
   private session(
     channel: SearchRequest['channel'],
@@ -344,18 +355,18 @@ export class EngineManager {
     this.asking.delete(request.channel)
     const approval = this.approval(profile)
     if (approval) await this.approved(request.channel, request.id, approval)
-    // Starting the bundled Stockfish for each move costs more than many searches.
-    // Keep at most one worker per interactive channel. Your own chess engines get a new process for
-    // each search, except as a player at full strength, who plans a whole game. Reviews continue to
-    // own a separate process.
+    // Starting an engine for each move costs more than many searches.
+    // Keep at most one worker per interactive channel. Reviews continue to own a separate process.
     // Live analysis follows one game, so its engine also keeps its hash table from move to move
     // and carries on where it was instead of starting over. So does a player at full strength.
-    // A weaker one must not know what a stronger search found. Your own checkers engine has no
-    // levels, and may need a while to load its database.
+    // A weaker one must not know what a stronger search found, so your own chess engine gets a new
+    // process for each of its moves. Your own checkers engine has no levels, and may need a while
+    // to load its database.
     const keepsHash = request.channel === 'live' || request.elo === undefined
-    const reusableId =
-      (profile.bundled && isBundledChessEngineId(profile.id)) ||
-      (keepsHash && (game === 'checkers' || request.channel === 'play'))
+    const ownLive = !profile.bundled && game === 'chess' && request.channel === 'live'
+    const reusableId = ownLive
+      ? this.sameOwnEngine(profile)
+      : keepsHash || (profile.bundled && isBundledChessEngineId(profile.id))
         ? profile.id
         : undefined
     const previous = this.session(request.channel, reusableId)
@@ -380,7 +391,11 @@ export class EngineManager {
       })
       const result = await (
         engine instanceof UciEngine
-          ? engine.search(request, profile, updates.next, { current, newGame: !keepsHash })
+          ? engine.search(request, profile, updates.next, {
+              current,
+              newGame: !keepsHash,
+              replaceable: ownLive
+            })
           : engine.search(request, profile, updates.next)
       ).finally(updates.end)
       if (!current()) throw new Error('Search cancelled')
@@ -393,7 +408,13 @@ export class EngineManager {
       return { ...result, engineName: engineDisplayName(profile, result.engineName) }
     } catch (error) {
       if (!current()) throw new Error('Search cancelled', { cause: error })
+      const failed = engine.isClosed()
       this.cancel(request.channel)
+      // Not every engine manages a second search. Then a new process does it, and each later one.
+      if (ownLive && previous && failed) {
+        this.startsAnew.add(reusableId!)
+        return this.searchOnce(value, emit)
+      }
       throw error
     }
   }
