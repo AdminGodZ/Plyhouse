@@ -6,10 +6,10 @@ import {
   classifyMove,
   expectedPoints,
   isBookMove,
+  neededSacrifice,
   sideScore,
   type PreviousMove
 } from '../shared/analysis'
-import { sacrificeEvidence } from '../shared/tactics'
 import { reviewVerificationReasons, unresolvedSearchReasons } from '../shared/review-search'
 import { REGICIDE_ID } from './bundled-engines'
 import type { UciEngine } from './uci'
@@ -194,19 +194,16 @@ async function reviewMove(
     const after = projectPlayedAfter(played, side, positionAfter)
     const preliminary = classifyMove(game, node, before, after, candidate.lines, rating, previous)
     const actual = expectedPoints(sideScore(after, side), rating)
-    const second = candidate.lines.find((line) => line.pv[0] !== node.uci)
-    const secondPoints = expectedPoints(sideScore(second ?? before, side), rating)
     const soundBoundary = rating < 1200 ? 0.4 : 0.45
     if (
       preliminary.classification === 'book' ||
       preliminary.expectedPointsLoss >= 0.02 ||
       actual < soundBoundary ||
-      secondPoints >= 0.9 ||
       positionAfter.isGameOver() ||
       new Chess(parent.fen).moves().length === 1
     )
       return preliminary
-    const offer = sacrificeEvidence(parent.fen, node.fen, node.uci)
+    const offer = neededSacrifice(parent.fen, node, before, candidate.lines, rating)
     if (!offer) return preliminary
     const captures = positionAfter
       .moves({ verbose: true })

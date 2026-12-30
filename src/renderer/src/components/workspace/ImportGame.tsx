@@ -11,10 +11,12 @@ import { GAMES, gameKind, type GameKind } from '../../../../shared/games'
 import { mainline } from '../../../../shared/game'
 import { MAX_GAME_TEXT } from '../../../../shared/game-file'
 import { importGame } from '../../../../shared/import-game'
+import { playerName, withCountry, withKnownCountries, withRating } from '../../../../shared/players'
 import type { GameDocument } from '../../../../shared/types'
 import { messageOf } from '@/lib/requests'
 import { BoardThumbnail } from './BoardThumbnail'
 import { ProblemNote } from './Message'
+import { PlayerTable } from './PlayerDetails'
 
 const TOO_LONG = 'Choose a game or position file smaller than 2 MB.'
 const PASTE_KEYS = window.api?.platform === 'darwin' ? ['⌘', 'V'] : ['Ctrl', 'V']
@@ -92,7 +94,7 @@ export function ImportGame({
     if (!value.trim()) return
     setText(value)
     try {
-      setFound(importGame(value))
+      setFound(withKnownCountries(importGame(value), c.preferences.countries))
       setTyping(false)
     } catch (error) {
       setFound(null)
@@ -101,7 +103,7 @@ export function ImportGame({
     }
   }
   const open = (): void => {
-    void c.importText(text, setWrong).then((opened) => {
+    void (found ? c.openImported(found) : c.importText(text, setWrong)).then((opened) => {
       if (opened) close()
     })
   }
@@ -119,7 +121,8 @@ export function ImportGame({
   // Pictures are read anywhere in the window (see use-screenshot.ts), text only here.
   useEffect(() => {
     const onPaste = (event: ClipboardEvent): void => {
-      if (event.target instanceof HTMLTextAreaElement) return
+      if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement)
+        return
       const pasted = event.clipboardData?.getData('text/plain')
       if (!pasted?.trim()) return
       event.preventDefault()
@@ -133,18 +136,35 @@ export function ImportGame({
   return (
     <div className="flex flex-col gap-5">
       {found ? (
-        <div className="ph-found">
+        <form
+          className="ph-found"
+          onSubmit={(event) => {
+            event.preventDefault()
+            open()
+          }}
+        >
           <Found game={found} />
+          {/* A position alone has no players. */}
+          {mainline(found).length > 0 && (
+            <PlayerTable
+              game={found}
+              onRating={(side, rating) => setFound(withRating(found, side, rating))}
+              onCountry={(side, country) => {
+                setFound(withCountry(found, side, country))
+                c.rememberCountry(playerName(found, side), country)
+              }}
+            />
+          )}
           <div className="flex gap-2">
-            <Button autoFocus disabled={c.transitioning} onClick={open}>
+            <Button autoFocus type="submit" disabled={c.transitioning}>
               Analyze
             </Button>
-            <Button variant="ghost" onClick={() => setFound(null)}>
+            <Button type="button" variant="ghost" onClick={() => setFound(null)}>
               Paste another
             </Button>
           </div>
           {note}
-        </div>
+        </form>
       ) : typing ? (
         <form
           className="flex flex-col gap-3"

@@ -432,6 +432,59 @@ async function gradeCheckers(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Plyhouse home' }).click()
 }
 
+/** Ratings and countries come from the file or are set by hand, and a country is remembered. */
+async function namePlayers(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Analyze a game' })
+  const button = (name: string | RegExp): Locator => page.getByRole('button', { name })
+  await button(/^Analyze a game/).click()
+  await pasteText(
+    page,
+    `[White "Ann"]\n[Black "Ben"]\n[WhiteElo "2600"]\n[WhiteCountry "NOR"]\n\n${GAME} *`
+  )
+  const rating = dialog.getByRole('textbox', { name: 'Rating of Ben' })
+  assert.equal(await dialog.getByRole('textbox', { name: 'Rating of Ann' }).inputValue(), '2600')
+  assert.equal(await rating.inputValue(), '')
+  await dialog.getByRole('button', { name: 'Country of Ann: Norway' }).waitFor()
+  await dialog.getByRole('button', { name: 'Country of Ben: none' }).click()
+  const list = page.getByRole('listbox', { name: 'Country of Ben' })
+  await list.hover()
+  await page.mouse.wheel(0, 400)
+  await waitUntil(() => list.evaluate((element) => element.scrollTop > 0))
+  await page.keyboard.type('korea')
+  assert.deepEqual(await list.getByRole('option').allInnerTexts(), ['North Korea', 'South Korea'])
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('button', { name: 'Country of Ben: South Korea' }).waitFor()
+  // Pasted into the field, a number isn't a game.
+  await rating.fill('about 800')
+  assert.equal(await rating.inputValue(), '800')
+  await rating.press('Enter')
+  const players = page.locator('.ph-player')
+  assert.deepEqual(await players.allInnerTexts(), ['Ben\n800', 'Ann\n2600'])
+  await players.nth(0).getByRole('img', { name: 'South Korea' }).waitFor()
+  await players.nth(1).getByRole('img', { name: 'Norway' }).waitFor()
+  await button('Review game').click()
+  await button('Review again').waitFor()
+  await players.nth(0).click()
+  const hint = page.getByText('Choose “Review again” to grade the moves with this rating.')
+  assert.equal(await hint.count(), 0)
+  await page.getByRole('textbox', { name: 'Rating of Ben' }).fill('1900')
+  await hint.waitFor()
+  await page.keyboard.press('Escape')
+  await button('Review again').click()
+  await players.nth(0).click()
+  assert.equal(await page.getByRole('textbox', { name: 'Rating of Ben' }).inputValue(), '1900')
+  await hint.waitFor({ state: 'detached' })
+  await page.keyboard.press('Escape')
+  await button('Plyhouse home').click()
+  // The next game of the same player.
+  await pasteText(page, `[White "BEN"]\n[Black "Ann"]\n\n${GAME} *`)
+  await players.nth(1).getByRole('img', { name: 'South Korea' }).waitFor()
+  assert.deepEqual(await players.allInnerTexts(), ['Ann', 'BEN'])
+  assert.equal(await players.nth(0).getByRole('img', { name: 'Norway' }).count(), 0)
+  await button('Plyhouse home').click()
+}
+
 /** Each game offers its own engines, and an engine match says who thinks in few words. */
 async function checkEngines(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
@@ -1330,6 +1383,7 @@ async function main(): Promise<void> {
     await withApp(sounds, markMoves)
     await withApp(sounds, keepMates)
     await withApp(sounds, gradeCheckers)
+    await withApp(sounds, namePlayers)
     await withApp(library, play)
     await withApp(library, async (page) => {
       await page.getByRole('button', { name: 'Enable game sounds' }).click()
@@ -1359,7 +1413,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })

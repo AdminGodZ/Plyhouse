@@ -215,13 +215,14 @@ The engines evaluate positions. **Plyhouse assigns move labels and estimates eac
 <details>
 <summary><strong>How chess moves are graded</strong></summary>
 
-Stockfish searches at full strength and compares up to three candidate lines from the same position. If the played move is missing, Plyhouse searches that move separately at the depth the candidates reached. Scores are shown from White's perspective. The review uses player ratings from PGN when available and falls back to the rating in analysis settings.
+Stockfish searches at full strength and compares up to three candidate lines from the same position. If the played move is missing, Plyhouse searches that move separately at the depth the candidates reached. Scores are shown from White's perspective. The review uses each player's rating from the PGN or as you set it, and otherwise the one in the analysis settings. Stronger players are graded more strictly.
 
 Up to six copies of the engine share the game, depending on your computer's processor and memory. The result is the same with one.
 
 - A single verification pass can revisit an unstable result, a close grading decision or a tactical sequence. Plyhouse checks material recoveries and whether a sacrifice can be accepted. An exchange it cannot finish evaluating within budget stays unresolved.
 - A provisional notice marks uncertain evidence. A separate check can run one more search for a reported mate. Its findings appear alongside the original grade without changing the score.
 - In a lost game, winning chances hardly change anymore. So a move by the side that isn't ahead is at least a **Mistake** when it costs a pawn or lets the opponent mate by force. Chess.com's reviews usually do the same.
+- **Brilliant** gives material away and is right. It still counts when the player wins everything back with checks, but not when they take the piece back one move later or when a move without a sacrifice wins as well.
 - **Great** is the only good move. Taking back a piece doesn't count, as nobody has to find that.
 - A forced move gets **Best** and full move accuracy. Opening recognition uses [Lichess opening and game data](THIRD_PARTY_NOTICES.md) to restore eligible **Book** labels after grading, leaving the search and accuracy unchanged.
 
@@ -390,5 +391,7 @@ Add `--depth N` to change the depth, `--native-engine /absolute/stockfish` to us
 Plyhouse and its [Knight logo](resources/icon.svg) are distributed under the [MIT License](LICENSE). In the app, open **Help → Plyhouse license (MIT)** to read the full text.
 
 The bundled engines, Cburnett chess pieces, fonts and opening data retain their own licenses. See **Help → Third-party notices** or the [notices in this repository](THIRD_PARTY_NOTICES.md) for credits and source information.
+
+The flags are in the public domain. They come from [Wikimedia Commons](https://commons.wikimedia.org) by way of [country-flags](https://github.com/hampusborgos/country-flags), and [draw-flags.ts](scripts/draw-flags.ts) puts them together.
 
 The other chess pieces, the checkers pieces and the boards are Plyhouse's own, drawn in code: [draw-pieces.ts](scripts/draw-pieces.ts) and [draw-boards.ts](scripts/draw-boards.ts). The Doomsday and God Emperor boards and the Regent checkers pieces are pictures, made for Plyhouse with an image generator.

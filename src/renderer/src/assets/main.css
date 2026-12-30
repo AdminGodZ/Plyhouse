@@ -860,6 +860,125 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+/* scripts/draw-flags.ts puts all flags on one picture, in boxes of this shape. */
+.ph-flag {
+  display: inline-block;
+  flex: none;
+  width: 21px;
+  height: 15px;
+  background: url('./flags.avif') 0 0 / 1600% 1600% no-repeat;
+}
+/* A player at the board. */
+.ph-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+button.ph-player {
+  height: 28px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border-radius: var(--r-lg);
+  transition: background-color 0.15s ease;
+}
+button.ph-player:hover,
+button.ph-player[data-state='open'] {
+  background: var(--accent);
+}
+.ph-rating {
+  flex: none;
+  color: var(--muted-foreground);
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.ph-player-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 14px;
+}
+.ph-player-fields > span {
+  color: var(--muted-foreground);
+}
+/* The players of a game that was found: name, rating and country. */
+.ph-players {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px minmax(0, 156px);
+  align-items: center;
+  gap: 8px 10px;
+}
+.ph-players > span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.ph-players b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 500;
+}
+.ph-country {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--input);
+  border-radius: var(--r-lg);
+  font-size: 14px;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+.dark .ph-country {
+  background: oklch(from var(--input) l c h / 0.3);
+}
+.ph-country:hover,
+.dark .ph-country:hover {
+  background: var(--accent);
+}
+.ph-country > span:not(.ph-flag) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-country > [data-none='true'] {
+  color: var(--muted-foreground);
+}
+.ph-country > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted-foreground);
+}
+.ph-countries {
+  max-height: 232px;
+  margin-top: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ph-countries > li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--r-lg);
+  cursor: default;
+}
+.ph-countries > li[data-active='true'] {
+  background: var(--accent);
+}
+.ph-countries > li > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+}
 /* The pieces a side has taken, each type fanned out. The ones that are as dark as the page get a
    thin light edge. */
 .ph-captured {
@@ -2465,6 +2584,22 @@ body:has(.ph-setup-drag) {
   line-height: 1.3;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
+}
+/* The players take the width below, so the board gets smaller. */
+.ph-found:has(.ph-players) {
+  grid-template-columns: 112px minmax(0, 1fr);
+}
+.ph-found:has(.ph-players) > .ph-thumbnail {
+  grid-row: auto;
+}
+.ph-found:has(.ph-players) > :nth-child(2) {
+  align-self: center;
+}
+.ph-found:has(.ph-players) > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+.ph-found > .ph-players {
+  margin: 4px 0;
 }
 .ph-found p {
   margin-top: 4px;
