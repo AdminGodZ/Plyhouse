@@ -327,6 +327,38 @@ async function hearAnalysis(page: Page): Promise<void> {
   assert.deepEqual(await heard(), [])
 }
 
+/** What was changed last is on disk before Plyhouse goes, however slow the disk is. */
+async function keepLastSetting(folder: string): Promise<void> {
+  const quit = (app: ElectronApplication): Promise<void> => app.close()
+  const closeWindow = (app: ElectronApplication): Promise<void> =>
+    app.evaluate(({ app, BrowserWindow }) => {
+      // Everywhere but on macOS, the app goes with its last window by itself.
+      app.on('window-all-closed', () => app.quit())
+      BrowserWindow.getAllWindows()[0].close()
+    })
+  for (const [leave, name, sounds] of [
+    [quit, 'Mute game sounds', false],
+    [closeWindow, 'Enable game sounds', true]
+  ] as const) {
+    await withApp(folder, async (page, app) => {
+      await app.evaluate(() => {
+        const files = process.getBuiltinModule('node:fs/promises')
+        const { rename } = files
+        files.rename = async (...names) => {
+          await new Promise((resolve) => setTimeout(resolve, 500))
+          return rename(...names)
+        }
+      })
+      const gone = new Promise((resolve) => app.process().once('exit', resolve))
+      await page.getByRole('button', { name }).click()
+      await leave(app)
+      await gone
+    })
+    const state = await readFile(join(folder, 'library', 'state.json'), 'utf8')
+    assert.equal(JSON.parse(state).preferences.gameSounds, sounds, name)
+  }
+}
+
 /** A reviewed move wears its grade on the board, whichever game it is and however the board is turned. */
 async function markMoves(page: Page): Promise<void> {
   const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
@@ -1372,6 +1404,7 @@ async function main(): Promise<void> {
     await withApp(pictures, (page, app) => bringPieces(page, app, elsewhere))
     await withApp(pictures, removePieces)
     await withApp(pictures, confinePage, await moveTo(elsewhere))
+    await keepLastSetting(elsewhere)
     await withApp(sounds, hearAnalysis)
     await withApp(sounds, checkEngines)
     await withApp(sounds, addCheckersEngine)
@@ -1413,7 +1446,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
+      'Preview, screenshots, closed-in page, last setting, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
