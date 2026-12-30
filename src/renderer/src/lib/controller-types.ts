@@ -85,6 +85,14 @@ export interface PlyhouseController {
   renameStudy(title: string): void
   /** Whether the game in `text` opened. If not, `onProblem` (default: `report`) hears why. */
   importText(text: string, onProblem?: (problem: Problem) => void): Promise<boolean>
+  /** Opens a game that was read from text before. Returns whether it is the open one now. */
+  openImported(game: GameDocument): Promise<boolean>
+  /** Changes a player's rating in the open study. */
+  setPlayerRating(side: Side, rating: number | undefined): void
+  /** Changes a player's country in the open study, and remembers it for that name. */
+  setPlayerCountry(side: Side, country: string | undefined): void
+  /** Remembers a country for the next games of the player with this name. */
+  rememberCountry(name: string | undefined, country: string | undefined): void
   /** The text of a chosen file, or the picture for `useScreenshot` to read. Null when cancelled. */
   chooseFile(): Promise<string | Blob | null>
   exportFile(): Promise<void>
