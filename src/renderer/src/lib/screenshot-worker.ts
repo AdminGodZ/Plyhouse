@@ -1,21 +1,42 @@
-import { UnsupportedBoard, readScreenshot, type Picture } from '../../../shared/screenshot'
+import {
+  UnsupportedBoard,
+  looksAt,
+  readScreenshot,
+  type Look,
+  type ScreenshotPosition
+} from '../../../shared/screenshot'
 import type { ScreenshotReply, ScreenshotRequest } from './screenshot-reader'
 
-/** Bigger pictures shrink first. A 5K screen fits, and reading more only takes longer. */
-const LARGEST_SIDE = 5200
+function getPixels(bitmap: ImageBitmap, { width, height }: Look): ImageData {
+  const canvas = new OffscreenCanvas(width, height)
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('No canvas for the picture.')
+  context.drawImage(bitmap, 0, 0, width, height)
+  const picture = context.getImageData(0, 0, width, height)
+  // Gives its memory back, as below.
+  canvas.width = 0
+  return picture
+}
 
-async function decodePicture(file: Blob): Promise<Picture> {
+async function readPicture(file: Blob): Promise<ScreenshotPosition | null> {
   const bitmap = await createImageBitmap(file)
+  let found: ScreenshotPosition | null = null
   try {
-    const scale = Math.min(1, LARGEST_SIDE / Math.max(bitmap.width, bitmap.height))
-    const width = Math.max(1, Math.round(bitmap.width * scale))
-    const height = Math.max(1, Math.round(bitmap.height * scale))
-    const context = new OffscreenCanvas(width, height).getContext('2d', {
-      willReadFrequently: true
-    })
-    if (!context) throw new Error('No canvas for the picture.')
-    context.drawImage(bitmap, 0, 0, width, height)
-    return context.getImageData(0, 0, width, height)
+    const looks = looksAt(bitmap.width, bitmap.height)
+    for (const look of looks) {
+      const picture = getPixels(bitmap, look)
+      if (look === looks.at(-1)) bitmap.close()
+      try {
+        const position = await readScreenshot(picture, look.closely)
+        if (position && !position.problem) return position
+        found = position ?? found
+      } finally {
+        // Up to 100 MB, which would otherwise stay until something else needs the memory: the reader
+        // itself makes hardly any garbage.
+        picture.data.buffer.transfer(0)
+      }
+    }
+    return found
   } finally {
     bitmap.close()
   }
@@ -23,7 +44,7 @@ async function decodePicture(file: Blob): Promise<Picture> {
 
 async function read({ id, picture }: ScreenshotRequest): Promise<ScreenshotReply> {
   try {
-    return { id, position: await readScreenshot(await decodePicture(picture)) }
+    return { id, position: await readPicture(picture) }
   } catch (error) {
     return { id, problem: error instanceof UnsupportedBoard ? error.message : null }
   }

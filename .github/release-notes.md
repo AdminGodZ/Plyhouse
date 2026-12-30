@@ -1,16 +1,20 @@
-## What's new in 1.7
+## What's new in 1.8
 
-Boards and chess sets made for Plyhouse, your own pieces from a folder, and reviews in about half the time.
+Checkers gets its own choice of pieces, players get ratings and flags, and many things you wait for take a fraction of the time.
 
-- **Nine new boards**, from plywood and smoked oak to linen, midnight and polished stone. **Match app** stays the default. If you used one of the old boards, you get the new one that comes closest.
-- **Five new chess sets**: Club, Boxwood, Stencil, Folded and Pixel. They replace the sets by other people. Cburnett stays the default.
-- **Your own pieces.** **Customize → Pieces → Add your own** takes a folder with twelve pictures, named like `wk.png` or `white-king.svg`. They stay on your computer.
-- **Reviews about twice as fast.** Plyhouse now runs the desktop version of Stockfish 19. It finds the same moves and gives the same grades, and needs less memory.
-- **Three engine arrows.** The first three lines have an arrow each. The thicker the arrow, the better the move.
-- **Fairer grades.** Taking a piece back is no longer called Great just because nothing else was good. In checkers, Book is only for opening moves that hold up. Choose **Review again** for games you have already reviewed.
-- **Calmer drawing.** Marks and arrows appear when you let go of the mouse button and fade when you take them away.
-
-This update downloads about 80 MB, because the engine is new. Later ones are small again.
+- **Eight sets of checkers pieces.** **Customize → Pieces** has a switch for chess and checkers, and each game keeps its own set. Club, Boxwood, Stencil, Folded and Pixel match the chess sets of the same name. Tournament is red and ivory, and Regent is steel and marble for the two stone boards. Plain stays the default.
+- **Ratings and flags.** An imported game shows each player's rating and flag beside the board if the file has them. You can set both while importing, or later by clicking the player. The review grades each player by that rating. Plyhouse remembers the country for the next game with the same name.
+- **More queen sacrifices are brilliant.** A sacrifice now also counts when a second one would win too, or when the player wins everything back with checks. Sindarov's 33...Qe2+ against Gukesh in the 2026 World Championship is one of them.
+- **Much less waiting.**
+  - Below full strength, the computer answers a quarter of a second after your chess move instead of most of a second.
+  - A pasted screenshot opens three to five times as fast.
+  - While Plyhouse stays open, reviewing the same chess game again takes about a second at most, and a review after adding a move reuses what it already knows.
+  - Home appears at once after the library was copied to another computer, and dialogs no longer freeze a study with thousands of moves.
+  - Your own chess engines keep running while you step through a game in live analysis.
+- **Chess levels in the right order.** Levels 600 to 1200 played better than level 1500. They are now clearly easier, and every level is stronger than the one below.
+- **Updates go on by themselves.** When the connection breaks, Plyhouse stays in the app and tries again every minute, or at once with **Try again**. It normally loads only what changed. This works for updates that start from this version, on Windows and with the AppImage.
+- **Clearer credits.** The credit for the Cburnett chess pieces only shows where you choose pieces, and no longer beside every board.
+- **Fixed.** Games in which a side passes no longer empty the window. Boards are found in very tall and very wide screenshots. The last setting before quitting is always saved. An update no longer waits forever for a server that stopped answering.
 
 Version 1.0 can't update itself, so please download this version once by hand. Your games and settings stay.
 

@@ -293,6 +293,8 @@ function ReviewedMove({
 
 function Review({ c }: { c: PlyhouseController }): React.JSX.Element {
   const { game, reviewMoves, reviewRunning } = c
+  /** How often Review again was pressed. Its arrow turns, also when nothing else changes. */
+  const [turns, setTurns] = useState(0)
   const report = reviewRunning ? undefined : game.review
   const rules = rulesFor(game)
   // The side that moves first comes first: White in chess, Black in checkers.
@@ -340,15 +342,18 @@ function Review({ c }: { c: PlyhouseController }): React.JSX.Element {
               variant="ghost"
               size="sm"
               disabled={!c.desktop}
-              onClick={() => void c.runReview()}
+              onClick={() => {
+                setTurns(turns + 1)
+                void c.runReview()
+              }}
             >
-              <RotateCw /> Review again
+              <RotateCw style={{ rotate: `${turns}turn` }} /> Review again
             </Button>
           </div>
           <ReviewedMove c={c} moves={report.moves} index={index} />
         </>
       ) : (
-        <div className="ph-reviewed-move">
+        <div className="ph-reviewed-move ph-review-progress">
           <p className="ph-shimmer">
             {c.reviewCompleted
               ? `Reviewing move ${Math.ceil(c.reviewCompleted / 2)} of ${Math.ceil(c.reviewTotal / 2)}`

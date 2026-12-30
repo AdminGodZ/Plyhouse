@@ -1,12 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Chess, DEFAULT_POSITION } from 'chess.js'
+import { Chess, DEFAULT_POSITION, validateFen } from 'chess.js'
 import {
   addMove,
   chessAt,
   createGame,
   exportPgn,
+  historyOf,
   importPgn,
+  isNullMove,
   mainline,
   pathTo,
   promoteVariation,
@@ -15,7 +17,13 @@ import {
   setupPosition
 } from '../src/shared/game'
 import { DRAWING_COLORS } from '../src/shared/drawings'
-import { playSearchDepth, validateGame, validateSearch } from '../src/shared/validation'
+import { rulesFor } from '../src/shared/games'
+import {
+  isOrdinaryFen,
+  playSearchDepth,
+  validateGame,
+  validateSearch
+} from '../src/shared/validation'
 import type { SearchRequest } from '../src/shared/types'
 
 test('legal movement rejects illegal moves and preserves the original document', () => {
@@ -127,6 +135,56 @@ test('invalid move trees and unbounded engine requests are rejected', () => {
       multiPV: 3
     })
   )
+})
+test('the quick check knows the positions of games and accepts none that chess.js refuses', () => {
+  let seed = 1
+  /** The same choices every time. */
+  const any = (count: number): number => (seed = (seed * 48271) % 2147483647) % count
+  const positions: string[] = []
+  for (let game = 0; game < 12; game++) {
+    const board = new Chess()
+    for (let ply = 0; ply < 150 && !board.isGameOver(); ply++) {
+      const moves = board.moves()
+      board.move(moves[any(moves.length)])
+      positions.push(board.fen())
+    }
+  }
+  assert.deepEqual(
+    positions.filter((fen) => !isOrdinaryFen(fen)),
+    []
+  )
+  const position = (): string => positions[any(positions.length)]
+  const signs = [...'0123456789KQRBNPkqrbnp/ -wbacehx36\n\t\u00a0\u0663\u212a', '']
+  const damage = [
+    (fen: string, at: number) => fen.slice(0, at) + signs[any(signs.length)] + fen.slice(at + 1),
+    (fen: string, at: number) => fen.slice(0, at) + signs[any(signs.length)] + fen.slice(at),
+    (fen: string, at: number) => fen.slice(0, at) + position().slice(any(40)),
+    // Whole parts in the wrong place: rows, the side to move, castling, en passant, counters.
+    (fen: string) => {
+      const [parts, others] = [fen.split(/([ /])/), position().split(/([ /])/)]
+      parts[2 * any(13)] = others[2 * any(13)]
+      return parts.join('')
+    }
+  ]
+  const wrong = [
+    'KKKKKKKK/KKKKKKKK/K7/8/8/8/8/8 w - - 0 1',
+    'k6K/8/8/8/8/8/8/8 w - - 0 1\n',
+    'k6K/8/8/8/8/8/8/8 w - - 0 0',
+    'k6K/8/8/8/8/8/8/8 w - e3 0 1',
+    'k6K/44/8/8/8/8/8/8 w - - 0 1',
+    'k6K/8/8/8/8/8/8/7P w - - 0 1'
+  ]
+  for (const fen of wrong) assert.equal(isOrdinaryFen(fen), false, fen)
+  let accepted = 0
+  for (let i = 0; i < 60_000; i++) {
+    const fen = position()
+    const damaged = damage[i % damage.length](fen, any(fen.length))
+    if (!isOrdinaryFen(damaged)) continue
+    accepted++
+    assert.ok(validateFen(damaged).ok, damaged)
+  }
+  // Without any, the damage would prove nothing.
+  assert.ok(accepted > 1000)
 })
 test('a search has to follow from its history, however the last one went', () => {
   const start = new Chess().fen()
@@ -308,4 +366,37 @@ test('marked squares are saved next to the arrows, and older colors still count'
   assert.match(exportPgn(game), /\{Center \[%csl Gd5,Re5\]\[%cal Ye4d5\]\}/)
   e4.arrows = [{ from: 'a1', to: 'a1', color: '#2563eb' }]
   assert.match(exportPgn(game), /\{Center \[%csl Ba1\]\}/)
+})
+
+test('a side may pass in a line, and engines get the line from there', () => {
+  const pgn = '1. e4 e5 (1... -- 2. d4 d5) 2. -- Nc6 3. Nf3 Nf6 *'
+  const game = importPgn(pgn)
+  assert.ok(exportPgn(game).endsWith('1. e4 e5 (1... -- 2. d4 d5) 2. -- Nc6 3. Nf3 Nf6 *'))
+  const line = mainline(game)
+  // Back and forth over it, as someone steps through the game.
+  for (const { id } of [...line, ...line.toReversed(), ...line])
+    assert.equal(rulesFor(game).outcome(game, id), null)
+  const variation = game.nodes[line[0].children[1]]
+  assert.deepEqual([variation.san, isNullMove(variation.uci)], ['--', true])
+  assert.deepEqual(
+    line.map((node) => historyOf({ ...game, currentId: node.id }).moves),
+    [['e2e4'], ['e2e4', 'e7e5'], [], ['b8c6'], ['b8c6', 'g1f3'], ['b8c6', 'g1f3', 'g8f6']]
+  )
+  for (const { id, fen } of [...line, variation]) {
+    const history = historyOf({ ...game, currentId: id })
+    const request: SearchRequest = {
+      id: 'request',
+      engineId: 'stockfish',
+      channel: 'live',
+      fen,
+      depth: 12,
+      multiPV: 1,
+      history
+    }
+    assert.deepEqual(validateSearch(request).history, history)
+  }
+  // A move to the square it came from exists in no other line.
+  assert.equal(isNullMove('e2e4'), false)
+  // Passing out of a check is no move.
+  assert.throws(() => importPgn('1. e4 f6 2. Qh5+ -- *'), /--/)
 })

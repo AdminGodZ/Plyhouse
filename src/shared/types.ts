@@ -122,6 +122,8 @@ export interface SearchResult {
   recentIterations?: RootSearchIteration[]
   searchedNodes?: number
   elapsedMs?: number
+  /** It was stopped before it was done, so the same search can find something else another time. */
+  cutOff?: boolean
 }
 export interface RootSearchIteration {
   depth: number
@@ -184,6 +186,8 @@ export interface ReviewProgress {
   completed: number
   total: number
   move?: MoveReview
+  /** With the first progress: all moves that are still known from earlier reviews. */
+  known?: MoveReview[]
 }
 export interface ReviewRequest {
   id: string
@@ -295,6 +299,11 @@ export interface PlyhouseAPI {
   checkpointGame?(game: GameDocument): void
   onCloseRequested?(callback: () => Promise<void>): () => void
   bootstrap(): Promise<BootstrapData>
+  /**
+   * After an update or a copy of the library, studies are listed as they were known last. This reads
+   * them, and gives the whole library if any of them is different.
+   */
+  checkLibrary?(): Promise<LibraryEntry[] | null>
   saveGame(game: GameDocument): Promise<LibraryEntry>
   loadGame(id: string): Promise<GameDocument>
   deleteGame(id: string): Promise<void>

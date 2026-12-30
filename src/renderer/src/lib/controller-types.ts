@@ -122,7 +122,7 @@ export interface PlyhouseController {
   togglePause(): void
   resign(): void
   /** Ends the game drawn if the opponent agrees; an engine accepts only when it is not better. */
-  offerDraw(): boolean
+  offerDraw(): Promise<boolean>
   stopPlay(): void
   /** Replays the last game's settings from the same start position, with colours swapped. */
   rematch(): Promise<void>

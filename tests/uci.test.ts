@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Chess } from 'chess.js'
-import { UciEngine, clockLimit } from '../src/main/uci'
+import { UciEngine, clockLimit, levelDepth, noticedMoves } from '../src/main/uci'
 import { validateSearch } from '../src/shared/validation'
 import type { SearchRequest } from '../src/shared/types'
 
@@ -186,6 +186,178 @@ test('a chess engine is told both clocks and plans its own time', () => {
       /Invalid clock/
     )
 })
+
+test('at a level, the bundled Stockfish stops at the depth where it picks its move', async () => {
+  // Every level from its lowest Elo on that a game or an engine match offers.
+  assert.deepEqual([1500, 1800, 2000, 2200, 2600, 3000].map(levelDepth), [2, 4, 5, 6, 8, 14])
+  // The ends of its scale, and what the engine makes of a level above its highest.
+  assert.deepEqual([1320, 3190, 3500].map(levelDepth), [1, 19, 19])
+  const f = await fixture(`
+    const told = (name) => Number(line.split(name + ' ')[1]?.split(' ')[0] ?? 0);
+    console.log('info depth 1 score cp ' + (told('movetime') || told('wtime')) + ' nodes ' + told('depth') + ' pv e2e4');
+    console.log('bestmove e2e4');
+  `)
+  try {
+    const clock = { w: { left: 60_000, increment: 0 }, b: { left: 60_000, increment: 0 } }
+    const told = async (limits: Partial<SearchRequest>): Promise<number[]> => {
+      const played = { ...request, channel: 'play' as const, multiPV: 1, ...limits }
+      const { cp, nodes } = (await f.engine.search(played, f.profile, () => {})).lines[0]
+      return [cp, nodes]
+    }
+    // The time still ends a search that is slower than expected.
+    assert.deepEqual(await told({ moveTime: 800, elo: 1500 }), [800, 2])
+    assert.deepEqual(await told({ clock, elo: 2200 }), [60_000, 6])
+    assert.deepEqual(await told({ moveTime: 800 }), [800, 0], 'Full strength uses all its time.')
+    assert.deepEqual(await told({ clock }), [60_000, 0])
+  } finally {
+    await f.dispose()
+  }
+})
+
+/** The same draws in every run. */
+function draws(seed = 1): () => number {
+  return () => (seed = (seed * 48271) % 2147483647) / 2147483647
+}
+
+test('the higher the level, the more captures and quiet moves it notices', () => {
+  const position = 'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1'
+  const moves = new Chess(position).moves({ verbose: true })
+  const share = (elo: number, captures: boolean): number => {
+    const kind = moves.filter((move) => !!move.captured === captures)
+    const random = draws()
+    const turns = Array.from({ length: 1000 }, () => noticedMoves(kind, elo, random).length)
+    return turns.reduce((sum, count) => sum + count) / turns.length / kind.length
+  }
+  const captures = [600, 800, 1000, 1200].map((elo) => share(elo, true))
+  const quiet = [600, 800, 1000, 1200].map((elo) => share(elo, false))
+  for (const shares of [captures, quiet])
+    assert.deepEqual(
+      shares,
+      shares.toSorted((a, b) => a - b)
+    )
+  const near = (shares: number[], expected: number[]): void =>
+    shares.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 0.02, shares.join()))
+  near(captures, [0.7, 0.8, 0.9, 1])
+  near(quiet, [0.06, 0.13, 0.19, 0.25])
+})
+
+test('a level always has a move, and never overlooks a promotion', () => {
+  const never = (): number => 0.999999
+  const start = new Chess().moves({ verbose: true })
+  assert.deepEqual(noticedMoves(start, 600, never), [start.at(-1)!.from + start.at(-1)!.to])
+  assert.deepEqual(noticedMoves([], 600, never), [])
+  const promotes = new Chess('8/P6k/8/8/8/8/8/K7 w - - 0 1').moves({ verbose: true })
+  assert.deepEqual(noticedMoves(promotes, 600, never), ['a7a8n', 'a7a8b', 'a7a8r', 'a7a8q'])
+})
+
+const LIMITS = 'option name UCI_LimitStrength type check default false'
+const SKILL = 'option name Skill Level type spin default 20 min 0 max 20'
+const elos = (min: number): string =>
+  `option name UCI_Elo type spin default ${min} min ${min} max 3190`
+const FULL = { limited: 'false', skill: '20' }
+
+for (const [name, bundled, options, expected] of [
+  [
+    'the bundled Stockfish',
+    true,
+    [LIMITS, SKILL, elos(1320)],
+    {
+      600: { ...FULL, go: 'go movetime 800 depth 1 searchmoves' },
+      800: { ...FULL, go: 'go movetime 800 depth 1 searchmoves' },
+      1000: { ...FULL, go: 'go movetime 800 depth 1 searchmoves' },
+      1200: { ...FULL, go: 'go movetime 800 depth 1 searchmoves' },
+      1500: { limited: 'true', elo: '1500', go: 'go movetime 800 depth 2' },
+      1800: { limited: 'true', elo: '1800', go: 'go movetime 800 depth 4' },
+      2000: { limited: 'true', elo: '2000', go: 'go movetime 800 depth 5' },
+      2200: { limited: 'true', elo: '2200', go: 'go movetime 800 depth 6' },
+      2600: { limited: 'true', elo: '2600', go: 'go movetime 800 depth 8' },
+      3000: { limited: 'true', elo: '3000', go: 'go movetime 800 depth 14' },
+      full: { ...FULL, go: 'go movetime 800' }
+    }
+  ],
+  [
+    'an own engine like Stockfish',
+    false,
+    [LIMITS, SKILL, elos(1320)],
+    {
+      600: { ...FULL, go: 'go movetime 800 depth 1 searchmoves' },
+      1200: { ...FULL, go: 'go movetime 800 depth 1 searchmoves' },
+      1500: { limited: 'true', elo: '1500', go: 'go movetime 800' },
+      full: { ...FULL, go: 'go movetime 800' }
+    }
+  ],
+  [
+    // Without a skill level, the levels below its lowest Elo used to play at full strength.
+    'an own engine with nothing but an Elo',
+    false,
+    [LIMITS, elos(1000)],
+    {
+      800: { limited: 'false', go: 'go movetime 800 depth 1 searchmoves' },
+      1000: { limited: 'true', elo: '1000', go: 'go movetime 800' },
+      1200: { limited: 'true', elo: '1200', go: 'go movetime 800' },
+      full: { limited: 'false', go: 'go movetime 800' }
+    }
+  ],
+  [
+    'an own engine with nothing but a skill level',
+    false,
+    [SKILL],
+    {
+      600: { skill: '2', go: 'go movetime 800' },
+      1200: { skill: '8', go: 'go movetime 800' },
+      1500: { skill: '11', go: 'go movetime 800' },
+      full: { skill: '20', go: 'go movetime 800' }
+    }
+  ]
+] as const)
+  test(
+    `what ${name} is told at each level`,
+    { skip: !bundled && process.platform === 'win32' },
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'plyhouse-levels-'))
+      const path = join(directory, 'engine.js')
+      await writeFile(
+        path,
+        `#!${process.execPath}
+        require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+          if (line === 'uci') console.log(${JSON.stringify([...options, 'uciok'].join('\n'))})
+          else if (line === 'isready') console.log('readyok')
+          else if (line.startsWith('go ')) console.log('bestmove e2e4')
+        })`,
+        { mode: 0o755 }
+      )
+      const told = new Map<string, string>()
+      const profile = { id: 'levels', name, bundled, path, options: {} }
+      const engine = new UciEngine(profile, path, undefined, ({ direction, text }) => {
+        const [, option, value] = text.match(/^setoption name (.+) value (.+)$/) ?? []
+        if (direction !== 'in') return
+        if (option) told.set(option, value)
+        if (text.startsWith('go ')) told.set('go', text)
+      })
+      try {
+        // From weak to strong and back, because an engine keeps what it was told.
+        const levels = Object.entries(expected)
+        for (const [level, { go, ...strength }] of [...levels, ...levels.toReversed()]) {
+          const elo = level === 'full' ? undefined : Number(level)
+          const played = { ...request, channel: 'play' as const, multiPV: 1, moveTime: 800, elo }
+          await engine.search(played, profile, () => {})
+          const limited = told.get('UCI_LimitStrength')
+          const actual = {
+            ...(limited && { limited }),
+            ...(limited === 'true' ? { elo: told.get('UCI_Elo') } : {}),
+            ...('skill' in strength && { skill: told.get('Skill Level') })
+          }
+          assert.deepEqual(actual, strength, level)
+          const [command, list] = told.get('go')!.split(/(?<= searchmoves) /)
+          assert.equal(command, go, level)
+          assert.equal(!!list, go.endsWith('searchmoves'), level)
+        }
+      } finally {
+        engine.dispose()
+        await rm(directory, { recursive: true, force: true })
+      }
+    }
+  )
 
 test('related review positions preserve hash and send full repetition history', async () => {
   const f = await fixture(`

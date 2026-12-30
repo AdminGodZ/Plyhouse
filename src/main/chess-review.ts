@@ -12,6 +12,7 @@ import {
 } from '../shared/analysis'
 import { reviewVerificationReasons, unresolvedSearchReasons } from '../shared/review-search'
 import { REGICIDE_ID } from './bundled-engines'
+import type { GameMemory } from './review-memory'
 import type { UciEngine } from './uci'
 import type {
   EngineLine,
@@ -117,7 +118,7 @@ class ReviewCursor {
   }
 }
 
-interface MoveReviewContext {
+export interface MoveReviewContext {
   game: GameDocument
   nodes: GameNode[]
   engineId: string
@@ -275,7 +276,7 @@ async function reviewMove(
 /**
  * Grades the whole main line, handing its stretches to the engines as they become free. An engine
  * that stops (another program may have taken its memory) leaves its stretch to the others.
- * `check` throws once the review is cancelled.
+ * `check` throws once the review is cancelled. What `memory` knows already needs no engine.
  */
 export async function reviewMoves(
   context: MoveReviewContext,
@@ -283,14 +284,22 @@ export async function reviewMoves(
   engines: UciEngine[],
   stretches: Stretch[],
   check: () => void,
-  graded: (move: MoveReview, completed: number) => void
+  graded: (move: MoveReview, completed: number) => void,
+  memory?: GameMemory
 ): Promise<MoveReview[]> {
   const { game, nodes } = context
   const moves: MoveReview[] = []
-  const waiting = [...stretches]
+  const waiting = stretches.filter((stretch) => !memory?.known.has(stretch))
   /** The searches of each stretch's first move, which may have to be graded once more. */
   const firstSearches = new Map<number, Map<string, SearchResult>>()
+  /** Moves with a search that ran out of time. The next one can get further, so none is kept. */
+  const cutOff = new Set<number>()
   let completed = 0
+  for (const [{ start }, known] of memory?.known ?? []) {
+    firstSearches.set(start, known[0].searches!)
+    for (const [i, { move }] of known.entries()) moves[start + i] = move
+    completed += known.length
+  }
   let failure: unknown
   const searchWith = (
     engine: UciEngine,
@@ -306,9 +315,19 @@ export async function reviewMoves(
         newGame = false
         known?.set(key, result)
       }
+      if (result.cutOff) cutOff.add(index)
       check()
       return result
     }
+  }
+  /** Only whole stretches: the engine's own memory carries over from each move to the next. */
+  const remember = ({ start, end }: Stretch): void => {
+    for (let index = start; index < end; index++) if (cutOff.has(index)) return
+    for (let index = start; index < end; index++)
+      memory?.keep(start, index, {
+        move: moves[index],
+        searches: index === start ? firstSearches.get(start) : undefined
+      })
   }
   const reviewWith = async (engine: UciEngine): Promise<void> => {
     const cursor = new ReviewCursor(game, nodes)
@@ -325,6 +344,7 @@ export async function reviewMoves(
           previous = moves[index] = move
           graded(move, completed)
         }
+        remember(stretch)
       } catch (error) {
         check()
         if (!engine.isClosed()) throw error
@@ -347,12 +367,19 @@ export async function reviewMoves(
   for (const { start, end } of stretches.slice(1)) {
     let assumed = ordinaryMove
     for (let index = start; index < end; index++) {
-      if (previousMoveContext(assumed) === previousMoveContext(moves[index - 1])) break
+      const previous = previousMoveContext(moves[index - 1])
+      if (previousMoveContext(assumed) === previous) break
       assumed = moves[index]
+      const known = memory?.recall(start, index, previous)
+      if (known) {
+        moves[index] = known.move
+        continue
+      }
       const engine = running()
       if (!engine) throw failure ?? new Error('The engine stopped during the review.')
       const search = searchWith(engine, index, true)
       moves[index] = await reviewMove(context, index, cursor, moves[index - 1], search)
+      if (!cutOff.has(index)) memory?.keep(start, index, { move: moves[index] }, previous)
     }
   }
   return moves

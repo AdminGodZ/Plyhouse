@@ -1,5 +1,6 @@
 import type * as React from 'react'
 import { useState } from 'react'
+import { useDropCursor } from '@/hooks/use-drop-cursor'
 
 /** A number to type in or to change with the arrow keys. */
 export function NumberField({
@@ -22,6 +23,7 @@ export function NumberField({
   zero?: string
   onChange: (value: number) => void
 } & Pick<React.ComponentProps<'input'>, 'autoFocus' | 'ref' | 'title'>): React.JSX.Element {
+  useDropCursor()
   // What is being typed. It may be empty or out of range until the field is left.
   const [draft, setDraft] = useState<string | null>(null)
   const decimals = step < 1

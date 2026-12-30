@@ -14,7 +14,7 @@ import {
   reviewContextSignature,
   type ReviewMateEvidence
 } from '../src/shared/mate-evidence'
-import { selectFirstEligible, summarizeConfirmation } from '../src/main/mate-evidence-core'
+import { Replay, selectFirstEligible, summarizeConfirmation } from '../src/main/mate-evidence-core'
 import { MateEvidenceController } from '../src/main/mate-evidence-controller'
 import { profileHash } from '../src/main/mate-evidence-assets'
 import {
@@ -629,4 +629,118 @@ test('supported load validation rejects a defensive third repetition by intended
   b.move('Kc8')
   assert.equal(b.isThreefoldRepetition(), true)
   assert.equal(validateMateEvidence(value, game, report), null)
+})
+
+/** The rules as they were before positions were counted: from the whole game, for each question. */
+function rebuiltRules(board: Chess): ReturnType<Replay['rules']> {
+  const position = (fen: string): string => fen.split(' ').slice(0, 4).join(' '),
+    history = board.history({ verbose: true }),
+    repeated = [history[0]?.before ?? board.fen(), ...history.map((move) => move.after)].filter(
+      (fen) => position(fen) === position(board.fen())
+    ).length,
+    halfmove = Number(board.fen().split(' ')[4])
+  const automatic = board.isCheckmate()
+    ? 'checkmate'
+    : board.isStalemate()
+      ? 'stalemate'
+      : board.isInsufficientMaterial()
+        ? 'insufficient-material'
+        : repeated >= 5
+          ? 'fivefold'
+          : halfmove >= 150
+            ? 'seventy-five-move'
+            : null
+  return { automatic, claimable: automatic !== 'checkmate' && (repeated >= 3 || halfmove >= 100) }
+}
+/** Plays the game both ways and returns what the rules said at each position. */
+function replayed(start: string, moves: string[]): string[] {
+  const board = new Chess(start),
+    replay = new Replay(start, [])
+  const said = [replay.rules()]
+  assert.deepEqual(said[0], rebuiltRules(board), start)
+  for (const move of moves) {
+    board.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] })
+    replay.play(move)
+    said.push(replay.rules())
+    assert.equal(replay.board.fen(), board.fen())
+    assert.deepEqual(said.at(-1), rebuiltRules(board), `${start} ${moves.join(' ')}`)
+  }
+  assert.deepEqual(new Replay(start, moves).rules(), said.at(-1))
+  return said.map(({ automatic, claimable }) => automatic ?? (claimable ? 'claimable' : 'none'))
+}
+test('counted positions give the same endings and claims as rebuilding the game', () => {
+  const round = ['e1e2', 'e8e7', 'e2e1', 'e7e8'],
+    rounds = (n: number): string[] => Array.from({ length: n }, () => round).flat()
+  // The start counts as the first time, and the move counters do not matter.
+  const kings = replayed('4k3/8/8/8/8/8/8/R3K3 w - - 7 40', rounds(4))
+  assert.deepEqual(
+    [kings[7], kings[8], kings[15], kings[16]],
+    ['none', 'claimable', 'claimable', 'fivefold']
+  )
+  // The first position could still castle, or take en passant, so it does not count.
+  const castling = replayed('4k3/8/8/8/8/8/8/R3K3 w Q - 0 1', rounds(3))
+  assert.deepEqual([castling[8], castling[9], castling[12]], ['none', 'claimable', 'claimable'])
+  const enPassant = replayed('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2', rounds(3))
+  assert.deepEqual([enPassant[8], enPassant[9], enPassant[12]], ['none', 'claimable', 'claimable'])
+  // The counter of the start position goes on, and a pawn move sets it back.
+  assert.deepEqual(replayed('4k3/8/8/8/8/8/P7/R3K3 w - - 98 90', ['a1b1', 'e8e7', 'a2a3']), [
+    'none',
+    'none',
+    'claimable',
+    'none'
+  ])
+  assert.deepEqual(replayed('4k3/8/8/8/8/8/8/R3K3 w - - 148 120', ['a1b1', 'e8e7']), [
+    'claimable',
+    'claimable',
+    'seventy-five-move'
+  ])
+  assert.equal(
+    replayed('7k/8/5K2/8/8/8/8/6Q1 w - - 0 1', ['f6f7', 'h8h7', 'g1h1']).at(-1),
+    'checkmate'
+  )
+  // Mate counts, whatever the counter says.
+  assert.equal(replayed('6k1/8/6K1/8/8/8/8/R7 w - - 149 90', ['a1a8']).at(-1), 'checkmate')
+  assert.equal(replayed('7k/8/6K1/8/8/8/8/5Q2 w - - 0 1', ['f1f7']).at(-1), 'stalemate')
+  assert.equal(
+    replayed('4k3/8/8/8/8/8/4p3/4K3 w - - 0 1', ['e1e2']).at(-1),
+    'insufficient-material'
+  )
+})
+test('counted positions agree with rebuilding the game in random games', () => {
+  let seed = 7
+  const random = (n: number): number =>
+    ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) >> 8) % n
+  const seen = new Set<string>()
+  for (const start of [
+    new Chess().fen(),
+    'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1',
+    '4k3/8/8/8/8/8/8/R3K2R w KQ - 120 60',
+    '3k4/8/1K5R/8/8/8/8/8 w - - 80 95'
+  ]) {
+    const board = new Chess(start),
+      moves: string[] = []
+    while (moves.length < 40 && !board.isCheckmate() && !board.isStalemate()) {
+      const all = board.moves({ verbose: true }),
+        last = board.history({ verbose: true }).at(-2)
+      // Mostly back to where the piece came from, which repeats positions.
+      const back = all.find((move) => move.from === last?.to && move.to === last.from)
+      const move = back && random(8) ? back : all[random(all.length)]
+      board.move(move.san)
+      moves.push(move.from + move.to + (move.promotion ?? ''))
+    }
+    for (const what of replayed(start, moves)) seen.add(what)
+  }
+  assert(seen.has('none') && seen.has('claimable') && seen.has('fivefold'), [...seen].join())
+})
+test('checking stored evidence plays the game and its line once', (t) => {
+  const start = '2k5/8/1K2R3/4N3/8/8/8/8 w - - 0 95',
+    moves = ['Rh6', 'Kd8', 'Re6'],
+    line = ['h6e6', 'd8c8', 'e6e8']
+  const { game, report, value } = intendedClaimCandidate(start, moves, line)
+  const played = t.mock.method(Chess.prototype, 'move'),
+    rebuilt = t.mock.method(Chess.prototype, 'history')
+  assert.deepEqual(validateMateEvidence(value, game, report), value)
+  // The first move of the line is the last one of the game.
+  assert.equal(played.mock.callCount(), moves.length + line.length - 1)
+  assert.equal(rebuilt.mock.callCount(), 0)
 })

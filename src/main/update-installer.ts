@@ -1,6 +1,7 @@
-import { app } from 'electron'
+import { app, type ClientRequest } from 'electron'
 import { accessSync, constants, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import type { Readable } from 'node:stream'
 import type { AppImageUpdater, AppUpdater, NsisUpdater } from 'electron-updater'
 import { network } from './confine-page'
 import { UnsignedRelease, keepSigned, readRelease, type Release } from './signed-release'
@@ -68,6 +69,48 @@ export function keepToParts(updater: AppUpdater): void {
   }
 }
 
+/** A minute of silence counts in so many steps. */
+const SILENT_STEPS = 10
+
+/**
+ * The library wants to give up on a server that says nothing for a minute. But it sets that limit on
+ * the request's socket, and Electron's requests never show one. So the update waited until the app
+ * started again. This stands in for the socket.
+ */
+export function noticeSilence(updater: AppUpdater): void {
+  const { httpExecutor } = updater as unknown as {
+    httpExecutor: {
+      createRequest: (options: unknown, onResponse: (response: Readable) => void) => ClientRequest
+    }
+  }
+  const createRequest = httpExecutor.createRequest.bind(httpExecutor)
+  httpExecutor.createRequest = (options, onResponse) => {
+    let silent = 0
+    let clock: NodeJS.Timeout | undefined
+    const stop = (): void => clearInterval(clock)
+    const request = createRequest(options, (response) => {
+      silent = 0
+      response.on('close', stop)
+      onResponse(response)
+      // Listening to an answer that the library leaves unread would load it.
+      if (response.readableFlowing !== null) response.on('data', () => (silent = 0))
+    })
+    request.on('error', stop)
+    request.on('abort', stop)
+    const socket = {
+      // A computer that slept is only one step later, and the connection may still work.
+      setTimeout: (limit: number, giveUp: () => void) => {
+        clock = setInterval(() => {
+          if (++silent === SILENT_STEPS) giveUp()
+        }, limit / SILENT_STEPS)
+      }
+    }
+    // The library starts to listen as soon as it has the request.
+    process.nextTick(() => request.emit('socket', socket))
+    return request
+  }
+}
+
 /**
  * Windows and the AppImage can replace themselves. macOS only lets apps with a paid certificate do
  * that, and a Debian package needs the administrator's password.
@@ -97,6 +140,7 @@ export function updateInstaller(
         updater.requestHeaders = { 'x-user-staging-id': '' }
         updater.on('download-progress', ({ percent }) => onProgress(percent))
         keepToParts(updater)
+        noticeSilence(updater)
         // It asks this before it downloads anything. Later, it compares the file with the SHA-512.
         const { isUpdateSupported } = updater
         updater.isUpdateSupported = (info) => {

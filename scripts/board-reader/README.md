@@ -45,4 +45,20 @@ npm test --prefix ../..
 
 The shipped weights took 85 minutes for chess and 120 for checkers with about these options, each in several runs that went on from the last with `--start`, on an Nvidia card with 16 GB and a processor with 24 threads. Drawing the boards is the slow part, so use as many workers as you have cores to spare. On a Mac, leave out all but `--minutes` and expect it to take several times as long. `python train.py --help` lists them all. With `--test <folder>` it also measures itself on piece sets that it never trains on: a folder for each set, with pictures such as `wk.png` for chess, and `bm`, `bk`, `wm` and `wk` (black man, black king and so on) for checkers. Keep some aside for that: nearly every network reads the sets it has seen.
 
-`network.py` and `src/shared/screenshot/network.ts` describe the same networks, so change them together. The `PLACES` in `position.ts` and `checkers-position.ts`, which tell which side is at the bottom, come from `positions.py` and `checkers_places.py`.
+## The fast loops
+
+Nearly all the time goes into a few loops: scaling the picture, searching it for a board and running the networks. `kernels.rs` has them for WebAssembly with SIMD, and `src/shared/screenshot/simd.ts` calls them. On a computer without either, the reader uses the same loops in JavaScript, which take several times as long.
+
+The compiled module is in the repository, as text in `src/shared/screenshot/kernels.ts`, so nobody needs Rust to build Plyhouse. After a change to `kernels.rs`, install [Rust](https://rustup.rs) and compile it again:
+
+```sh
+rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
+node --import tsx build-kernels.ts
+npm test --prefix ../..
+```
+
+The tests fail when the module comes from another version of `kernels.rs`, and when its loops don't come to the same results as those in JavaScript. `node --import tsx build-kernels.ts --check` compiles it once more and compares every byte.
+
+## Change it
+
+`network.py` and `src/shared/screenshot/network.ts` describe the same networks, so change them together. `kernels.rs` works for any number of channels that is a multiple of four. The `PLACES` in `position.ts` and `checkers-position.ts`, which tell which side is at the bottom, come from `positions.py` and `checkers_places.py`.
