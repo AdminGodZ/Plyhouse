@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { Chess } from 'chess.js'
+import { Chess, type Move } from 'chess.js'
 import { BUNDLED_ENGINE_START_MS } from './bundled-engines'
 import { MAX_LINE_MOVES, engineLimit, keepDepth } from './engine-limits'
 import { EngineProcess } from './engine-process'
@@ -127,10 +127,9 @@ export function clockLimit({ w, b }: NonNullable<SearchRequest['clock']>): strin
   const ms = (time: number): number => Math.max(1, Math.round(time))
   return `wtime ${ms(w.left)} btime ${ms(b.left)} winc ${Math.round(w.increment)} binc ${Math.round(b.increment)}`
 }
-/** The lowest and highest `UCI_Elo` of Stockfish. Below that, a level is a `Skill Level`. */
+/** The lowest and highest `UCI_Elo` of Stockfish. The lowest is its `Skill Level` 0. */
 const LOWEST_ELO = 1320
 const HIGHEST_ELO = 3190
-const skillLevel = (elo: number): number => Math.round((elo - 400) / 100)
 /**
  * The depth at which the bundled Stockfish picks its move at a level. What it searches after that
  * no longer changes the move, so its search can end there. This is `Skill` in src/search.h of
@@ -138,9 +137,31 @@ const skillLevel = (elo: number): number => Math.round((elo - 400) / 100)
  */
 export function levelDepth(elo: number): number {
   const e = (Math.min(elo, HIGHEST_ELO) - LOWEST_ELO) / (HIGHEST_ELO - LOWEST_ELO)
-  const level =
-    elo < LOWEST_ELO ? skillLevel(elo) : ((37.2473 * e - 40.8525) * e + 22.2943) * e - 0.311438
+  const level = ((37.2473 * e - 40.8525) * e + 22.2943) * e - 0.311438
   return 1 + Math.floor(Math.min(19, Math.max(0, level)))
+}
+
+type PlayedMove = Pick<Move, 'from' | 'to' | 'captured' | 'promotion'>
+const moveText = ({ from, to, promotion }: PlayedMove): string => from + to + (promotion ?? '')
+/**
+ * The moves that a player below the engine's lowest Elo notices. It plays the best of them at a
+ * glance. Like a person, it notices most captures but few quiet moves, and fewer of both the lower
+ * its level is. The shares come from matches between the levels, which are about as far apart as
+ * their names say.
+ */
+export function noticedMoves(
+  moves: PlayedMove[],
+  elo: number,
+  random: () => number = Math.random
+): string[] {
+  const captures = 0.4 + elo / 2000
+  const quiet = (elo - 400) / 3150
+  const noticed = moves.filter(
+    ({ captured, promotion }) => promotion || random() < (captured ? captures : quiet)
+  )
+  // It has to move, even if it notices nothing.
+  if (!noticed.length && moves.length) noticed.push(moves[Math.floor(random() * moves.length)])
+  return noticed.map(moveText)
 }
 
 export class UciEngine {
@@ -455,19 +476,21 @@ export class UciEngine {
       if (hash !== undefined) this.setOption('Hash', hash)
       this.setOption('MultiPV', request.multiPV)
       this.setOption('UCI_ShowWDL', true)
-      const eloOption = this.options.find((option) => option.name === 'UCI_Elo')
-      this.setOption(
-        'UCI_LimitStrength',
-        request.elo !== undefined && request.elo >= (eloOption?.min ?? LOWEST_ELO)
-      )
+      const { elo } = request
+      const { bundled } = this.profile
+      const scale = this.options.find((option) => option.name === 'UCI_Elo')
+      const limited = elo !== undefined && elo >= (scale?.min ?? LOWEST_ELO)
+      // Its `Skill Level` starts at the lowest Elo, so it is no way to play weaker than that. An
+      // own engine without an Elo has nothing else, and there it is in order.
+      const below = elo !== undefined && !limited && (bundled || !!scale)
+      this.setOption('UCI_LimitStrength', limited)
       this.setOption(
         'Skill Level',
-        request.elo !== undefined
-          ? skillLevel(request.elo)
-          : (this.options.find((option) => option.name === 'Skill Level')?.max ?? 20)
+        elo === undefined || below
+          ? (this.options.find((option) => option.name === 'Skill Level')?.max ?? 20)
+          : Math.round((elo - 400) / 100)
       )
-      if (request.elo !== undefined && request.elo >= (eloOption?.min ?? LOWEST_ELO))
-        this.setOption('UCI_Elo', request.elo)
+      if (limited) this.setOption('UCI_Elo', elo)
       // A review owns one engine and one game. Preserve its transposition table
       // between related positions, but reset independent searches as before.
       if (newGame || !request.history || this.gameRoot !== request.history.initialFen)
@@ -478,11 +501,11 @@ export class UciEngine {
       // The position may have changed while queued or waiting for this handshake. In
       // particular, never start a superseded unlimited search that nobody can stop.
       if (current && !current()) throw new Error('Search cancelled')
-      const legal = new Chess(request.fen)
-        .moves({ verbose: true })
-        .map((move) => move.from + move.to + (move.promotion || ''))
+      const moves = new Chess(request.fen).moves({ verbose: true })
+      const legal = moves.map(moveText)
+      const searchMoves = below ? noticedMoves(moves, elo) : request.searchMoves
       const legalMoves = new Set(
-        request.searchMoves ? legal.filter((move) => request.searchMoves!.includes(move)) : legal
+        searchMoves ? legal.filter((move) => searchMoves.includes(move)) : legal
       )
       return new Promise<SearchResult>((resolve, reject) => {
         // A depth or node limit is not a time limit: a transposition table left
@@ -528,9 +551,10 @@ export class UciEngine {
             : `position fen ${request.fen}`
         )
         // Nobody knows how someone's own engine weakens itself, so that one keeps its time.
-        const picked =
-          this.profile.bundled && request.elo !== undefined
-            ? ` depth ${levelDepth(request.elo)}`
+        const picked = below
+          ? ' depth 1'
+          : bundled && elo !== undefined
+            ? ` depth ${levelDepth(elo)}`
             : ''
         const limit =
           request.nodes !== undefined
@@ -543,7 +567,7 @@ export class UciEngine {
                   ? 'infinite'
                   : `depth ${request.depth}`
         this.send(
-          `go ${limit}${request.searchMoves?.length ? ' searchmoves ' + request.searchMoves.join(' ') : ''}`
+          `go ${limit}${searchMoves?.length ? ' searchmoves ' + searchMoves.join(' ') : ''}`
         )
       })
     })
