@@ -311,6 +311,21 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  pointer-events: auto;
+}
+/* While a dialog or a list is open, Radix sets two inherited values on the body. In a large study it
+   costs a lot to pass them on to every move, so they end here, and a shield keeps the pointer away
+   from the page instead. */
+@property --removed-body-scroll-bar-size {
+  syntax: '*';
+  inherits: false;
+}
+body[data-scroll-locked]::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: auto;
 }
 .ph-app {
   display: grid;

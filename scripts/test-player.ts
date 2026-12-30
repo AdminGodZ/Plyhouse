@@ -232,6 +232,94 @@ async function fadesOut(popup: Locator, close: () => Promise<void>): Promise<voi
   await popup.waitFor({ state: 'hidden' })
 }
 
+/** While a dialog or a list is open, nothing reaches the page behind it or changes its style. */
+async function leavePageAlone(page: Page): Promise<void> {
+  const button = (name: string): Locator => page.getByRole('button', { name, exact: true })
+  const square = (name: string): Locator => page.locator(`[data-square="${name}"]`)
+  const moves = page.locator('.ph-moves')
+  const current = moves.locator('[aria-current="true"]')
+  const list = page.getByRole('listbox')
+  const dialog = page.getByRole('dialog')
+  const cdp = await page.context().newCDPSession(page)
+  /** Opening or closing a layer never gives a large part of the page behind it its style again. */
+  const isLight = async (layer: Locator, act: () => Promise<void>): Promise<void> => {
+    let most = 0
+    const own = await layer.locator('*').count()
+    const onData = ({ value }: { value: unknown[] }): void => {
+      for (const { name, args } of value as { name: string; args: { elementCount?: number } }[])
+        if (name === 'UpdateLayoutTree') most = Math.max(most, args.elementCount ?? 0)
+    }
+    cdp.on('Tracing.dataCollected', onData)
+    await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['devtools.timeline'] } })
+    await act()
+    await page.waitForTimeout(300)
+    const complete = new Promise((done) => cdp.once('Tracing.tracingComplete', done))
+    await cdp.send('Tracing.end')
+    await complete
+    cdp.off('Tracing.dataCollected', onData)
+    const all = await page.locator('.ph-window *').count()
+    const behind = most - Math.max(own, await layer.locator('*').count())
+    assert.ok(most > 0 && behind < all / 3, `${behind} of ${all} elements got their style again`)
+  }
+  const middle = async (target: Locator): Promise<[number, number]> => {
+    const box = (await target.boundingBox())!
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  const rounds = Array.from({ length: 40 }, (_, i) => 2 * i + 1)
+  await pasteText(page, rounds.map((n) => `${n}. Nf3 Nf6 ${n + 1}. Ng1 Ng8`).join(' '))
+  await moves.waitFor()
+  await page.getByRole('switch', { name: 'Live analysis' }).setChecked(false)
+  await page.keyboard.press('Home')
+  const place = await middle(moves.getByRole('button').nth(3))
+  // Both lists open from a popover, which stays.
+  for (const [popover, trigger, layer] of [
+    [button('Settings'), page.locator('[aria-label="Appearance"]'), list],
+    [page.locator('.ph-player').first(), page.locator('.ph-country'), list],
+    [null, page.getByRole('button', { name: /^Rename study/ }), dialog]
+  ] as const) {
+    await popover?.click()
+    const top = await moves.evaluate((el) => el.scrollTop)
+    await isLight(layer, async () => {
+      await trigger.click()
+      await layer.waitFor()
+    })
+    // Not hovered, not scrolled, not drawn on.
+    await page.mouse.move(...place)
+    await page.mouse.wheel(0, 200)
+    await page.waitForTimeout(100)
+    assert.equal(await page.locator('.ph-app:hover').count(), 0)
+    assert.equal(await moves.evaluate((el) => el.scrollTop), top)
+    await page.mouse.move(...(await middle(square('e2'))))
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.move(...(await middle(square('e4'))), { steps: 3 })
+    await page.mouse.up({ button: 'right' })
+    // This closes some lists as well.
+    if (layer === list && (await trigger.getAttribute('aria-expanded')) === 'false') {
+      await list.waitFor({ state: 'detached' })
+      await trigger.click()
+    }
+    // A click beside it closes it and does nothing else.
+    await isLight(layer, async () => {
+      await page.mouse.click(...place)
+      await layer.waitFor({ state: 'detached' })
+    })
+    assert.equal(await page.locator('.ph-board-overlay > g').count(), 0)
+    assert.equal(await current.count(), 0)
+    if (popover) await page.keyboard.press('Escape')
+  }
+  await page.mouse.click(...place)
+  await waitUntil(async () => (await current.innerText()) === 'Ng8')
+  // Text marked in a note stays marked when the fields of a popover go.
+  await page.getByRole('textbox', { name: 'Note on this move' }).fill('Back home')
+  await page.keyboard.press('Shift+Home')
+  await button('Analysis settings').click()
+  await page.getByRole('spinbutton', { name: /^Player rating/ }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('[data-slot="popover-content"]').waitFor({ state: 'detached' })
+  assert.equal(await page.evaluate(() => getSelection()?.toString()), 'Back home')
+  await button('Plyhouse home').click()
+}
+
 /** What comes out of the speakers: how many milliseconds ahead each sound was started. */
 async function listen(page: Page): Promise<() => Promise<number[]>> {
   await page.evaluate(() => {
@@ -1475,6 +1563,7 @@ async function main(): Promise<void> {
   try {
     await withApp(pictures, readScreenshots)
     await withApp(pictures, drawOnBoards)
+    await withApp(pictures, leavePageAlone)
     await withApp(pictures, (page, app) => bringPieces(page, app, elsewhere))
     await withApp(pictures, removePieces)
     await withApp(pictures, confinePage, await moveTo(elsewhere))
@@ -1520,7 +1609,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Done' }).click()
     })
     console.log(
-      'Preview, screenshots, closed-in page, sounds, drawings, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, replies at a level, draw offers, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
+      'Preview, screenshots, closed-in page, sounds, drawings, open dialogs and lists, own chess pieces, move grades, players, version check, engine names, own checkers engines, engines that need a yes, replies at a level, draw offers, clocks, engine matches, unsaved studies, import, game controls, local chess and checkers, saved study, color, audio and piece preferences passed.'
     )
   } finally {
     await rm(library, { recursive: true, force: true, maxRetries: 5 })
