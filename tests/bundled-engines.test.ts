@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -181,8 +181,101 @@ for (const id of ['stockfish', 'stockfish-lite'])
         engine.dispose()
       }
     }
-    await Promise.all([600, 800, 1000, 1200, 1500, 1800, 2000, 2200, 2600, 3000].map(pickAt))
+    await Promise.all([1500, 1800, 2000, 2200, 2600, 3000].map(pickAt))
   })
+
+/** The same luck in every run. */
+function sameLuck(t: TestContext, seed = 1): void {
+  t.mock.method(Math, 'random', () => (seed = (seed * 48271) % 2147483647) / 2147483647)
+}
+
+for (const id of ['stockfish', 'stockfish-lite'])
+  test(`${id} below its lowest level plays the best move that it notices`, async (t) => {
+    sameLuck(t)
+    const player: EngineProfile = { id, name: id, bundled: true, options: {} }
+    let noticed: string[] = []
+    const engine = new UciEngine(
+      player,
+      bundledEnginePath(enginePath, player),
+      undefined,
+      ({ direction, text }) => {
+        if (direction === 'in' && text.startsWith('go '))
+          noticed = text.split(' searchmoves ')[1].split(' ')
+      }
+    )
+    // The queen hangs, and there is a mate in one.
+    const hanging = 'rnb1kbnr/pppp1ppp/8/4p1q1/4P3/3P4/PPP2PPP/RNBQKBNR w KQkq - 1 3'
+    const mate = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4'
+    try {
+      for (const [fen, best] of [
+        [hanging, 'c1g5'],
+        [mate, 'h5f7']
+      ]) {
+        const counts: number[] = []
+        for (const elo of [1200, 1000, 800, 600]) {
+          let count = 0
+          for (let turn = 0; turn < 30; turn++) {
+            const { bestMove } = await engine.search(
+              { id, engineId: id, channel: 'play', fen, depth: 30, multiPV: 1, moveTime: 800, elo },
+              player,
+              () => {}
+            )
+            assert.ok(noticed.includes(bestMove), `${bestMove} of ${noticed}`)
+            assert.equal(bestMove === best, noticed.includes(best), `${elo}: ${noticed}`)
+            if (bestMove === best) count++
+          }
+          counts.push(count)
+        }
+        assert.equal(counts[0], 30, 'Level 1200 overlooks no capture.')
+        assert.ok(counts.every((count) => count > 0) && counts[3] < 30, `${counts}`)
+      }
+    } finally {
+      engine.dispose()
+    }
+  })
+
+test('a higher level wins, also across the lowest Elo of Stockfish', async (t) => {
+  sameLuck(t)
+  const player: EngineProfile = { id: 'stockfish', name: 'x', bundled: true, options: {} }
+  /** The share of the points that the first of two levels gets. */
+  const play = async (levels: [number, number], games: number): Promise<number> => {
+    const engine = new UciEngine(player, enginePath)
+    let points = 0
+    try {
+      for (let round = 0; round < games; round++) {
+        const game = new Chess()
+        while (!game.isGameOver()) {
+          const first = (game.turn() === 'w') === (round % 2 === 0)
+          const { bestMove } = await engine.search(
+            {
+              id: 'game',
+              engineId: player.id,
+              channel: 'play',
+              fen: game.fen(),
+              depth: 30,
+              multiPV: 1,
+              moveTime: 800,
+              elo: levels[first ? 0 : 1]
+            },
+            player,
+            () => {}
+          )
+          game.move(bestMove)
+        }
+        const lost = game.isCheckmate() && (game.turn() === 'w') === (round % 2 === 0)
+        points += lost ? 0 : game.isCheckmate() ? 1 : 0.5
+      }
+    } finally {
+      engine.dispose()
+    }
+    return points / games
+  }
+  // These games are the same in every run. Stockfish's own levels draw their luck from the clock,
+  // so that match is one that the higher level cannot really lose.
+  const below = await play([1200, 600], 4)
+  const across = await play([1500, 800], 10)
+  assert.ok(below > 0.5 && across > 0.5, `${below} and ${across}`)
+})
 
 /** Answers every search with e4, under the name of Stockfish 19. */
 const FAKE_LITE = `
