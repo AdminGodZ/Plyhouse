@@ -1,8 +1,10 @@
 ## What's new in 1.8
 
-Checkers gets its own choice of pieces, and a broken connection no longer ends an update.
+Checkers gets its own choice of pieces, players get ratings and flags, and a broken connection no longer ends an update.
 
 - **Eight sets of checkers pieces.** **Customize → Pieces** has a switch for chess and checkers, and each game keeps its own set. Club, Boxwood, Stencil, Folded and Pixel match the chess sets of the same name. Tournament is red and ivory, and Regent is steel and marble for the two stone boards. Plain stays the default.
+- **Ratings and flags.** An imported game shows each player's rating and flag beside the board if the file has them. You can set both while importing, or later by clicking the player. The review grades each player by that rating. Plyhouse remembers the country for the next game with the same name.
+- **More queen sacrifices are brilliant.** A sacrifice now also counts when a second one would win too, or when the player wins everything back with checks. Sindarov's 33...Qe2+ against Gukesh in the 2026 World Championship is one of them.
 - **Updates go on by themselves.** When the connection breaks, Plyhouse stays in the app and tries again every minute, or at once with **Try again**. It normally loads only what changed. This works for updates that start from this version, on Windows and with the AppImage.
 - **Clearer credits.** The credit for the Cburnett chess pieces only shows where you choose pieces, and no longer beside every board.
 
