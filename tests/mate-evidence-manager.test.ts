@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { EngineManager } from '../src/main/engines'
 import { mateEvidenceUtilityPath } from '../src/main/mate-evidence-paths'
 import { Storage } from '../src/main/storage'
-import { createGame, addMove } from '../src/shared/game'
+import { createGame, addMove, removeNode } from '../src/shared/game'
 import { primaryReportSHA256 } from '../src/main/review-mate-evidence'
 import type { EngineProfile } from '../src/shared/types'
 
@@ -85,6 +85,15 @@ test(
       const saved = { ...game, review: result }
       await f.storage.saveGame(saved)
       assert.deepEqual((await f.storage.loadGame(game.id)).review!.mateEvidence, mateEvidence)
+      // A side line that comes and goes leaves the confirmation bound to its game and report.
+      const sideLine = addMove({ ...saved, currentId: game.rootId }, 'Rh8')
+      for (const study of [sideLine, removeNode(sideLine, sideLine.currentId)]) {
+        await f.storage.saveGame(study)
+        assert.deepEqual(
+          (await f.storage.loadGame(game.id)).review,
+          JSON.parse(JSON.stringify(result))
+        )
+      }
     } finally {
       manager.dispose()
       control.dispose()

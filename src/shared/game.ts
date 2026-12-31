@@ -219,10 +219,14 @@ export class LineBoard {
     return board
   }
 }
-/** Deletes a node and everything after it, leaving its parent as the current position. */
+/**
+ * Deletes a node and everything after it, leaving its parent as the current position. The review
+ * grades the main line, so it stays when only a side line goes.
+ */
 export function removeNode(game: GameDocument, nodeId: string): GameDocument {
   const node = game.nodes[nodeId]
   if (!node?.parentId) return game
+  const changesMainline = game.review && mainline(game).some((node) => node.id === nodeId)
   const nodes = { ...game.nodes }
   const drop = [nodeId]
   while (drop.length) {
@@ -236,7 +240,7 @@ export function removeNode(game: GameDocument, nodeId: string): GameDocument {
     ...game,
     nodes,
     currentId: parent.id,
-    review: undefined,
+    review: changesMainline ? undefined : game.review,
     updatedAt: new Date().toISOString()
   }
 }
